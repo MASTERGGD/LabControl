@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Recibo A4 horizontal de Cobranza — 2026-11-29
+
+El PDF de media carta quedaba reducido en papel A4. El recibo se genera directamente en A4 horizontal, con tipografía mayor y franjas dentro de los márgenes de impresión.
+
+Se verificaron las dimensiones del PDF, la descarga autorizada y el render de un pago normal y uno con textos extensos. Pendiente confirmar el despliegue y la impresión física.
+
+---
+
 ## [Preparado] — Recibo horizontal de Cobranza — 2026-11-29
 
 El recibo vertical se reorganizó en media carta horizontal con la paleta y el membrete institucionales, folio visible, tabla del servicio, total numérico y en letra, datos de pago y firma. La reimpresión usa los datos almacenados.

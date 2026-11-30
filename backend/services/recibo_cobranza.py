@@ -3,6 +3,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
@@ -63,19 +64,19 @@ def _pesos(centavos):
 def generar_recibo_pdf(recibo):
     buffer = BytesIO()
     doc = SimpleDocTemplate(
-        buffer, pagesize=(612, 396), leftMargin=14, rightMargin=14,
-        topMargin=12, bottomMargin=27, title=f"Recibo de pago {recibo['folio']}",
+        buffer, pagesize=landscape(A4), leftMargin=22, rightMargin=22,
+        topMargin=27, bottomMargin=52, title=f"Recibo de pago {recibo['folio']}",
         author="Universidad Tecnológica de Candelaria",
     )
-    normal = ParagraphStyle("Recibo", fontName="Helvetica", fontSize=9, leading=11, textColor=TEXTO)
-    etiqueta = ParagraphStyle("Etiqueta", parent=normal, fontSize=8, leading=10, textColor=SECUNDARIO)
+    normal = ParagraphStyle("Recibo", fontName="Helvetica", fontSize=12, leading=16, textColor=TEXTO)
+    etiqueta = ParagraphStyle("Etiqueta", parent=normal, fontSize=10, leading=13, textColor=SECUNDARIO)
     negrita = ParagraphStyle("Valor", parent=normal, fontName="Helvetica-Bold")
-    universidad = ParagraphStyle("Universidad", parent=negrita, fontSize=12, leading=15)
-    titulo = ParagraphStyle("Título", parent=negrita, fontSize=15, leading=18, textColor=VERDE)
-    total = ParagraphStyle("Total", parent=titulo, fontSize=18, leading=22, alignment=2)
+    universidad = ParagraphStyle("Universidad", parent=negrita, fontSize=17, leading=22)
+    titulo = ParagraphStyle("Título", parent=negrita, fontSize=22, leading=28, textColor=VERDE)
+    total = ParagraphStyle("Total", parent=titulo, fontSize=26, leading=32, alignment=2)
     centro = ParagraphStyle("Centro", parent=etiqueta, alignment=1)
-    folio = ParagraphStyle("Folio", parent=negrita, fontSize=12, leading=15, alignment=1, textColor=VERDE)
-    estado = ParagraphStyle("Estado", parent=folio, fontSize=9, leading=12)
+    folio = ParagraphStyle("Folio", parent=negrita, fontSize=17, leading=22, alignment=1, textColor=VERDE)
+    estado = ParagraphStyle("Estado", parent=folio, fontSize=12, leading=16)
     derecha = ParagraphStyle("Derecha", parent=normal, alignment=2)
     cabecera = ParagraphStyle("Cabecera", parent=negrita, textColor=colors.white)
     cabecera_derecha = ParagraphStyle("Cabecera derecha", parent=cabecera, alignment=2)
@@ -89,13 +90,13 @@ def generar_recibo_pdf(recibo):
         resultado = Table(filas, colWidths=[ancho * parte for parte in proporciones], hAlign="LEFT")
         resultado.setStyle(TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 8),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
             *reglas,
         ]))
         return resultado
 
-    logo = Image(str(LOGO), width=120, height=38, kind="proportional") if LOGO.is_file() else p("UTECAN", universidad)
+    logo = Image(str(LOGO), width=155, height=49, kind="proportional") if LOGO.is_file() else p("UTECAN", universidad)
     encabezado = tabla(
         [[logo, [p("Universidad Tecnológica de Candelaria", universidad),
                  p("Dirección de Administración y Finanzas", etiqueta),
@@ -144,7 +145,7 @@ def generar_recibo_pdf(recibo):
         ])
     administracion = tabla(
         [[pago, [p("Registró", etiqueta), p(recibo["cajero"], negrita),
-                 Spacer(1, 11), p("________________________________", centro),
+                 Spacer(1, 26), p("________________________________", centro),
                  p("Firma del responsable de caja", centro)]]],
         [.58, .42],
         [("LINEABOVE", (0, 0), (-1, -1), .6, BORDE)],
@@ -153,16 +154,17 @@ def generar_recibo_pdf(recibo):
     def decorar(canvas, documento):
         ancho_pagina, alto_pagina = documento.pagesize
         canvas.setFillColor(VERDE)
-        canvas.rect(0, alto_pagina - 5, ancho_pagina, 5, fill=1, stroke=0)
+        margen = documento.leftMargin + 6
+        canvas.rect(margen, alto_pagina - 22, ancho, 5, fill=1, stroke=0)
         canvas.setFillColor(CLARO)
-        canvas.rect(0, 0, ancho_pagina, 24, fill=1, stroke=0)
-        canvas.setFont("Helvetica", 7)
+        canvas.rect(margen, 18, ancho, 23, fill=1, stroke=0)
+        canvas.setFont("Helvetica", 9)
         canvas.setFillColor(SECUNDARIO)
-        canvas.drawString(20, 9, "Comprobante interno de pago")
-        canvas.drawRightString(ancho_pagina - 20, 9, f"SIGA UTECAN | {recibo['folio']} | Página {documento.page}")
+        canvas.drawString(margen + 6, 26, "Comprobante interno de pago")
+        canvas.drawRightString(ancho_pagina - margen - 6, 26, f"SIGA UTECAN | {recibo['folio']} | Página {documento.page}")
 
     doc.build([
-        encabezado, Spacer(1, 5), identificacion, Spacer(1, 5), estudiante, Spacer(1, 6),
-        conceptos, Spacer(1, 5), KeepTogether([resumen, Spacer(1, 6), administracion]),
+        encabezado, Spacer(1, 10), identificacion, Spacer(1, 10), estudiante, Spacer(1, 13),
+        conceptos, Spacer(1, 10), KeepTogether([resumen, Spacer(1, 13), administracion]),
     ], onFirstPage=decorar, onLaterPages=decorar)
     return buffer.getvalue()
