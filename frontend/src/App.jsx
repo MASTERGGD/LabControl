@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -537,6 +537,12 @@ function AppRoutes() {
   );
 }
 
+function AvisosAplicacion() {
+  const { pathname } = useLocation();
+  if (pathname.startsWith('/verificar-recibo/')) return null;
+  return <><PWAInstallBanner /><AppUpdateNotice /></>;
+}
+
 export default function App() {
   return (
     <PWAInstallProvider>
@@ -546,8 +552,7 @@ export default function App() {
           <PeriodoProvider>
             <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
               <AppRoutes />
-              <PWAInstallBanner />
-              <AppUpdateNotice />
+              <AvisosAplicacion />
             </BrowserRouter>
           </PeriodoProvider>
         </AuthProvider>
