@@ -1,3 +1,4 @@
+import { IconoSiga as Icono } from '../../components/IconoSiga';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -15,20 +16,6 @@ const tonal = 'bg-emerald-500/10 text-[color:var(--accent-success-ui)]';
 const botonTonal = boton + ' ' + tonal;
 const filtrosVacios = { q: '', desde: '', hasta: '', rango: '', periodo: '' };
 const resumenVacio = { importe_centavos: 0, cantidad: 0, promedio_centavos: 0 };
-const iconos = {
-  alumno: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
-  servicio: 'M9 5H5v16h14V5h-4M9 9h6M9 13h6M9 17h4M9 3h6v4H9Z',
-  pago: 'M3 6h18v12H3zM7 12h.01M17 12h.01M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
-  activo: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm-4-10 3 3 5-6',
-  edificio: 'M3 21h18M6 21V5h8v16m0-11h4v11M9 9h2m-2 4h2m-2 4h2',
-  total: 'M4 20h16M7 16v-4m5 4V8m5 8V4',
-};
-
-function Icono({ tipo }) {
-  return <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={iconos[tipo]} /></svg>;
-}
-
 function TituloTarjeta({ tipo, children }) {
   return <h2 className="flex items-center gap-2 text-base font-bold">
     <span className="text-[color:var(--accent-success-ui)]"><Icono tipo={tipo} /></span>{children}

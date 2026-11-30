@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Composición de Mi espacio de trabajo — 2026-11-30
+
+El inicio administrativo aprovecha hasta 1440 px, compacta el encabezado y presenta el resumen de Cobranza antes de las herramientas. La acción principal ocupa el ancho de la cuadrícula. Comunicación y Recursos internos usan filas con divisores y los accesos reutilizan iconos de SIGA.
+
+Ocho pruebas de interfaz y compilación Vite aprobadas. Pendientes publicación y revisión visual responsiva.
+
+---
+
 ## [Preparado] — Accesos de Departamentos — 2026-11-30
 
 El menú y la ruta directa de Departamentos usan las mismas reglas. La ficha ofrece Gestionar permisos al responsable del área activa y a Super Admin. Servicios Escolares y Materias conservan sus accesos autorizados. El modal distingue un rechazo de acceso de una lista vacía. La adscripción sigue visible en el inicio administrativo.
