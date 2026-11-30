@@ -65,6 +65,14 @@ def test_caja_valida_permiso_importe_y_reintento(db):
         assert pdf.headers["content-type"] == "application/pdf"
         assert recibo["folio"] in pdf.headers["content-disposition"]
         assert pdf.content.startswith(b"%PDF-")
+        for formato, dimensiones in (
+            ("media-carta", b"612 396"),
+            ("a4-individual", b"595.2756 841.8898"),
+            ("a4-doble", b"595.2756 841.8898"),
+        ):
+            variante = client.get(ruta_pdf, params={"formato": formato})
+            assert variante.status_code == 200
+            assert b"/MediaBox [ 0 0 " + dimensiones + b" ]" in variante.content
         pago_guardado = db.get(PagoServicio, recibo["id"])
         codigo = pago_guardado.codigo_verificacion
         assert len(codigo) == 32
@@ -76,6 +84,7 @@ def test_caja_valida_permiso_importe_y_reintento(db):
         assert verificacion.json() == {
             "folio": recibo["folio"], "fecha": recibo["fecha"], "concepto": "Constancia",
             "importe_centavos": 18000, "estado": "Pago registrado",
+            "importe_con_letra": "CIENTO OCHENTA PESOS 00/100 M.N.", "medio": "Efectivo",
         }
         assert client.get("/cobranza/verificar/" + "A" * 32).status_code == 404
         assert client.post(ruta + "/pagos", json=pago).json() == recibo

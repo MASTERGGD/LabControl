@@ -4,7 +4,10 @@ import { getPublicJson } from '../utils/publicApiBase';
 
 const moneda = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 const fecha = new Intl.DateTimeFormat('es-MX', {
-  dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Mexico_City',
+  dateStyle: 'long', timeZone: 'America/Mexico_City',
+});
+const hora = new Intl.DateTimeFormat('es-MX', {
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Mexico_City',
 });
 
 export default function VerificarRecibo() {
@@ -28,23 +31,56 @@ export default function VerificarRecibo() {
   const invalido = !/^[A-Za-z0-9_-]{32}$/.test(codigo) || actual?.error === 404;
   const recibo = actual?.recibo;
 
-  return <main className="min-h-screen bg-slate-50 px-4 py-12 text-slate-900">
-    <section className="mx-auto max-w-lg space-y-5 rounded-2xl border border-slate-200 bg-white p-6 sm:p-9">
-      <p className="text-sm font-semibold text-emerald-800">SIGA · UTECAN</p>
-      <h1 className="text-2xl font-bold">Verificación de recibo</h1>
+  const momento = recibo && new Date(recibo.fecha);
+  const detalles = recibo && [
+    ['Folio del recibo', recibo.folio],
+    ['Fecha del pago', fecha.format(momento)],
+    ['Hora del pago', hora.format(momento) + ' h'],
+    ['Concepto pagado', recibo.concepto],
+    ['Forma de pago', recibo.medio],
+  ];
+
+  return <main className="min-h-screen bg-[#f2f6f4] px-4 py-6 text-[#172b27] sm:py-10">
+    <header className="mx-auto mb-5 max-w-lg text-center">
+      <img className="mx-auto mb-3 h-12 w-auto mix-blend-multiply" src="/icons/utecan-logo.jpg" alt="UTECAN" />
+      <p className="font-semibold">Universidad Tecnológica de Candelaria</p>
+      <p className="text-sm text-[#435a53]">Dirección de Administración y Finanzas</p>
+    </header>
+    <section className="mx-auto max-w-lg space-y-5 rounded-2xl border border-[#ccdad4] bg-white p-5 sm:p-8">
+      {!recibo && <h1 className="text-xl font-bold">Verificación de recibo</h1>}
       {invalido && <p role="status">No se encontró un recibo para este código.</p>}
       {!invalido && actual?.error && <p role="status">No se pudo consultar SIGA. Vuelve a intentarlo en unos momentos.</p>}
       {!invalido && !actual && <p role="status">Consultando el recibo…</p>}
       {recibo && <>
-        <p className="inline-block rounded-full bg-emerald-100 px-3 py-1 text-sm font-semibold text-emerald-900">{recibo.estado}</p>
+        <div className="space-y-2 text-center" role="status">
+          <span aria-hidden="true" className="mx-auto grid size-12 place-items-center rounded-full bg-[#edf6f1] text-2xl font-bold text-[#075b47]">✓</span>
+          <h1 className="text-xl font-bold text-[#075b47]">Recibo verificado</h1>
+          <p className="text-sm text-[#435a53]">Comprobante localizado en SIGA UTECAN</p>
+          <p className="inline-block rounded-full bg-[#edf6f1] px-3 py-1 text-sm font-semibold text-[#075b47]">{recibo.estado}</p>
+        </div>
+        <div className="space-y-1 border-y border-[#ccdad4] py-4 text-center">
+          <p className="text-xs font-semibold uppercase text-[#435a53]">Total pagado</p>
+          <p className="text-2xl font-bold text-[#075b47]">{moneda.format(recibo.importe_centavos / 100)} MXN</p>
+          {recibo.importe_con_letra && <p className="text-xs text-[#435a53]">{recibo.importe_con_letra}</p>}
+        </div>
         <dl className="space-y-3">
-          <div><dt className="text-sm text-slate-600">Folio</dt><dd className="font-semibold">{recibo.folio}</dd></div>
-          <div><dt className="text-sm text-slate-600">Fecha del pago</dt><dd>{fecha.format(new Date(recibo.fecha))}</dd></div>
-          <div><dt className="text-sm text-slate-600">Servicio</dt><dd>{recibo.concepto}</dd></div>
-          <div><dt className="text-sm text-slate-600">Total pagado</dt><dd className="text-xl font-semibold">{moneda.format(recibo.importe_centavos / 100)} MXN</dd></div>
+          {detalles.filter(([, valor]) => valor).map(([etiqueta, valor]) => <div key={etiqueta}>
+            <dt className="text-sm text-[#435a53]">{etiqueta}</dt>
+            <dd className="break-words font-medium">{valor}</dd>
+          </div>)}
         </dl>
-        <p className="text-sm text-slate-600">Compara estos datos con los de tu recibo.</p>
+        <aside className="rounded-lg bg-[#edf6f1] p-3 text-sm">
+          <p className="font-semibold text-[#075b47]">Verificación del comprobante</p>
+          <p className="mt-1">Comprueba que el folio, la fecha, el concepto y el importe coincidan con tu recibo.</p>
+        </aside>
       </>}
     </section>
+    <footer className="mx-auto mt-4 max-w-lg space-y-2 text-center text-xs text-[#435a53]">
+      <p>Consulta con datos personales protegidos</p>
+      <div className="space-y-1 border-t border-[#ccdad4] pt-3">
+        <p className="font-semibold text-[#075b47]">SIGA · UTECAN</p>
+        <p>Servicio institucional de verificación de pagos</p>
+      </div>
+    </footer>
   </main>;
 }

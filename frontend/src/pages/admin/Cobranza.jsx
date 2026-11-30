@@ -18,6 +18,7 @@ function aCentavos(valor) {
 }
 
 function Recibo({ recibo, descargar, ocupado }) {
+  const [formato, setFormato] = useState('a4-horizontal');
   return <section className={panel} aria-label="Recibo de pago">
     <article className="space-y-3">
       <h2 className="text-lg font-bold">UTECAN · Recibo interno</h2>
@@ -36,7 +37,17 @@ function Recibo({ recibo, descargar, ocupado }) {
         <dt>Registró</dt><dd>{recibo.cajero}</dd>
       </dl>
     </article>
-    <button type="button" className={boton} disabled={ocupado} onClick={() => descargar(recibo)}>Descargar recibo PDF</button>
+    <div className="flex flex-wrap items-end gap-3">
+      <label>Formato del PDF
+        <select className="input-dark mt-1" value={formato} onChange={e => setFormato(e.target.value)}>
+          <option value="a4-horizontal">A4 horizontal</option>
+          <option value="media-carta">Media carta horizontal</option>
+          <option value="a4-individual">A4 vertical · un recibo</option>
+          <option value="a4-doble">A4 vertical · original y copia</option>
+        </select>
+      </label>
+      <button type="button" className={boton} disabled={ocupado} onClick={() => descargar(recibo, formato)}>Descargar recibo PDF</button>
+    </div>
   </section>;
 }
 
@@ -158,8 +169,8 @@ function Caja({ area }) {
     setSiguiente(data.siguiente);
   });
 
-  const descargarRecibo = pago => ejecutar(async () => {
-    const { data } = await api.get(base + '/pagos/' + pago.id + '/recibo.pdf', { responseType: 'blob' });
+  const descargarRecibo = (pago, formato) => ejecutar(async () => {
+    const { data } = await api.get(base + '/pagos/' + pago.id + '/recibo.pdf', { responseType: 'blob', params: { formato } });
     const url = URL.createObjectURL(data);
     const enlace = document.createElement('a');
     enlace.href = url;

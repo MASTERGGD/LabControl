@@ -17,7 +17,7 @@ from models.catalogo import CatalogoAlumno
 from models.cobranza import ConceptoCobro, PagoServicio
 from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
-from services.recibo_cobranza import generar_recibo_pdf
+from services.recibo_cobranza import MEDIOS, generar_recibo_pdf, importe_con_letra
 from services.user_permissions import PERM_COBRANZA, es_departamento_finanzas, tiene_permiso_departamento
 
 router = APIRouter(prefix="/cobranza", tags=["Cobranza"])
@@ -171,11 +171,13 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
 
 @router.get("/{dep_id}/pagos/{pago_id}/recibo.pdf", response_class=Response)
 def descargar_recibo(dep_id: int, pago_id: int, db: Session = Depends(get_db),
-                     usuario: Usuario = Depends(get_current_user)):
+                     usuario: Usuario = Depends(get_current_user),
+                     formato: Literal["a4-horizontal", "media-carta", "a4-individual", "a4-doble"] = "a4-horizontal"):
     pago = _pagos_visibles(db, usuario, dep_id).filter_by(id=pago_id).with_for_update().first()
     if not pago:
         raise HTTPException(404, "Recibo no encontrado")
     recibo = _recibo(pago)
+    recibo["reimpresion"] = bool(pago.codigo_verificacion)
     if not pago.codigo_verificacion:
         pago.codigo_verificacion = token_urlsafe(24)
     origen = os.getenv("FRONTEND_URL", "").strip().rstrip("/") or "https://siga-utecan.up.railway.app"
@@ -183,7 +185,7 @@ def descargar_recibo(dep_id: int, pago_id: int, db: Session = Depends(get_db),
     recibo["departamento"] = db.get(Departamento, dep_id).nombre
     db.commit()
     return Response(
-        generar_recibo_pdf(recibo), media_type="application/pdf",
+        generar_recibo_pdf(recibo, formato), media_type="application/pdf",
         headers={
             "Content-Disposition": f'attachment; filename="Recibo_{recibo["folio"]}.pdf"',
             "Cache-Control": "private, no-store",
@@ -202,6 +204,8 @@ def verificar_recibo(respuesta: Response, codigo: str = Path(pattern=r"^[A-Za-z0
     return {
         "folio": recibo["folio"], "fecha": recibo["fecha"], "concepto": recibo["concepto"],
         "importe_centavos": recibo["importe_centavos"], "estado": "Pago registrado",
+        "importe_con_letra": importe_con_letra(recibo["importe_centavos"]),
+        "medio": MEDIOS.get(recibo["medio"]),
     }
 
 

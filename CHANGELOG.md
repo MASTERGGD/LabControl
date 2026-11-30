@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Formatos de impresión y verificación móvil — 2026-11-29
+
+Cobranza conserva A4 horizontal y agrega media carta, A4 vertical individual y A4 vertical con original y copia. El recibo compacta el membrete y alinea los datos, QR y firma. La verificación pública conserva el código y presenta el importe, la fecha y hora de México, la forma de pago y los estados de consulta.
+
+Aprobadas la compilación, las pruebas HTTP y de interfaz, y las revisiones de los cuatro PDF con decodificación del QR. Pendiente confirmar el despliegue, la impresión física y el escaneo de un QR previamente emitido en producción. Leyenda fiscal y cancelaciones quedan pendientes.
+
+---
+
 ## [Preparado] — Verificación QR de recibos — 2026-11-29
 
 El recibo usaba un nombre de departamento fijo y carecía de verificación pública. El membrete usa el departamento de la operación. Al descargar se emite un código persistente por recibo, incluidos pagos anteriores. La pantalla pública devuelve únicamente folio, fecha, concepto, total y estado.
