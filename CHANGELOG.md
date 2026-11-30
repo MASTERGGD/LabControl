@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Cierre autenticado de sesiones — 2026-11-30
+
+Al salir, la limpieza local podía quitar el token antes de que el interceptor de Axios autenticara la solicitud de cierre. El cierre ahora envía el token capturado y mantiene la petición al navegar. Las respuestas atrasadas se descartan para el contador y un 401 de un acceso anterior no borra la sesión nueva. Los textos de la barra distinguen inicios de sesión independientes.
+
+Pasaron 11 pruebas de interfaz y la compilación Vite. Sin migraciones. Pendientes publicación y validación en una sesión real.
+
+---
+
 ## [Preparado] — Elección explícita en el piloto de Cobranza — 2026-11-30
 
 Registrar pago muestra primero el estado de la caja. En piloto, una caja libre permite abrir turno o elegir explícitamente Continuar sin turno antes de mostrar el formulario. Si aparece un turno, la caja se ocupa o falla la consulta, se reinicia la elección. El resumen de efectivo y el indicador de turno usan menos altura.

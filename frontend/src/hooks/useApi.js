@@ -8,6 +8,17 @@ const api = axios.create({
   baseURL: API_BASE,
 });
 
+export function notificarCierreSesion(token, sessionId) {
+  // La petición conserva el token capturado aunque SIGA limpie la sesión local
+  // o navegue al inicio de sesión inmediatamente.
+  return fetch(API_BASE.replace(/\/$/, '') + '/auth/sessions/logout', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_id: sessionId }),
+    keepalive: true,
+  });
+}
+
 const SESSION_KEYS = [
   'token',
   'usuario',
@@ -53,7 +64,10 @@ api.interceptors.request.use(config => {
 api.interceptors.response.use(
   response => response,
   error => {
-    if (error.response?.status === 401) {
+    const token = sessionStorage.getItem('token');
+    // Una respuesta retrasada de otro acceso no debe cerrar la sesión recién iniciada.
+    if (error.response?.status === 401 && token &&
+        error.config?.headers?.Authorization === `Bearer ${token}`) {
       SESSION_KEYS.forEach(key => sessionStorage.removeItem(key));
       if (!window.location.pathname.includes('/login')) {
         window.location.href = '/login';

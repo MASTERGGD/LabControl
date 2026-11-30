@@ -1,6 +1,6 @@
 import { lockOfflineData } from '../utils/offlineCrypto';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import api from '../hooks/useApi';
+import api, { notificarCierreSesion } from '../hooks/useApi';
 import { getOfflineAccessInfo, unlockOfflineAccess } from '../utils/offlineAccess';
 
 const AuthContext = createContext(null);
@@ -63,15 +63,16 @@ export function AuthProvider({ children }) {
   const [idleWarning, setIdleWarning] = useState(false);
   const [idleRemainingMs, setIdleRemainingMs] = useState(IDLE_TIMEOUT_MS);
   const lastActivityWriteRef = useRef(0);
+  const consultaSesiones = useRef(0);
 
   const notifyBackendLogout = useCallback(() => {
     const sessionId = store.getItem(SESSION_ID_KEY);
-    if (sessionId && store.getItem('token')) {
-      api.post('/auth/sessions/logout', { session_id: sessionId }).catch(() => {});
-    }
+    const token = store.getItem('token');
+    if (token) notificarCierreSesion(token, sessionId || getBrowserSessionId()).catch(() => {});
   }, []);
 
   const finishLocalSession = useCallback(() => {
+    ++consultaSesiones.current;
     clearStoredSession();
     setSessionInfo({ active_count: 1, active_sessions: [] });
     setIdleWarning(false);
@@ -146,10 +147,15 @@ export function AuthProvider({ children }) {
     if (!usuario || !store.getItem('token')) return undefined;
 
     const heartbeat = () => {
+      const token = store.getItem('token');
+      if (!token) return;
+      const consulta = ++consultaSesiones.current;
       api.post('/auth/sessions/heartbeat', {
         session_id: getBrowserSessionId(),
         path: window.location.pathname,
-      }).then(({ data }) => setSessionInfo(data)).catch(() => {});
+      }).then(({ data }) => {
+        if (consulta === consultaSesiones.current && token === store.getItem('token')) setSessionInfo(data);
+      }).catch(() => {});
     };
 
     heartbeat();
@@ -246,10 +252,15 @@ export function AuthProvider({ children }) {
   };
 
   const cerrarOtrasSesiones = async () => {
+    const token = store.getItem('token');
+    ++consultaSesiones.current;
     const { data } = await api.post('/auth/sessions/logout-others', {
       session_id: getBrowserSessionId(),
     });
-    setSessionInfo(data);
+    if (token === store.getItem('token')) {
+      ++consultaSesiones.current;
+      setSessionInfo(data);
+    }
     return data;
   };
 

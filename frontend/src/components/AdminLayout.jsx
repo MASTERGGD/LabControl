@@ -1261,11 +1261,11 @@ export default function AdminLayout({ children, seccion }) {
                 {mostrarSesiones && (
                   <div className="siga-sessions-popover absolute right-0 top-full z-[80] mt-2 w-80 rounded-2xl border p-3 shadow-2xl" style={{background:'var(--topbar-bg)', borderColor:'var(--topbar-border)', color:'var(--main-text)'}}>
                     <p className="text-sm font-semibold">Sesiones de tu cuenta</p>
-                    <p className="mt-0.5 text-xs text-slate-500">Las pestañas de este navegador se agrupan como una sola sesión.</p>
+                    <p className="mt-0.5 text-xs text-slate-500">Cada inicio de sesión independiente aparece por separado.</p>
                     <div className="mt-3 max-h-48 space-y-2 overflow-y-auto">
                       {sessionInfo.active_sessions.map(sesion => (
                         <div key={sesion.session_id} className="rounded-xl border px-3 py-2 text-xs" style={{borderColor:'var(--topbar-border)'}}>
-                          <div className="flex items-center justify-between gap-2"><span className="font-semibold">{sesion.current ? 'Este navegador' : 'Otro navegador o dispositivo'}</span>{sesion.current && <span className="text-emerald-600">Actual</span>}</div>
+                          <div className="flex items-center justify-between gap-2"><span className="font-semibold">{sesion.current ? 'Sesión actual' : 'Otro inicio de sesión'}</span>{sesion.current && <span className="text-emerald-600">Actual</span>}</div>
                           <p className="mt-1 truncate text-slate-500">{sesion.path || 'SIGA'} · actividad reciente</p>
                         </div>
                       ))}
@@ -1377,7 +1377,7 @@ export default function AdminLayout({ children, seccion }) {
             <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-2xl" role="status">
               <div className="flex items-start gap-3">
                 <svg className="mt-0.5 h-5 w-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v3.75m0 3.75h.008M10.3 3.9 1.8 18a1.75 1.75 0 0 0 1.5 2.6h17.4a1.75 1.75 0 0 0 1.5-2.6L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
-                <div className="min-w-0 flex-1"><p className="text-sm font-semibold">Tu cuenta está abierta en otro lugar</p><p className="mt-1 text-xs opacity-80">Puedes revisar las sesiones activas desde el indicador “{sessionInfo.active_count} sesiones” de la barra superior.</p></div>
+                <div className="min-w-0 flex-1"><p className="text-sm font-semibold">Tu cuenta tiene más de una sesión activa</p><p className="mt-1 text-xs opacity-80">Puedes revisar las sesiones activas desde el indicador “{sessionInfo.active_count} sesiones” de la barra superior.</p></div>
                 <button type="button" onClick={() => setAvisoSesiones(false)} className="rounded-lg p-1 hover:bg-amber-100" aria-label="Cerrar aviso">×</button>
               </div>
             </div>
