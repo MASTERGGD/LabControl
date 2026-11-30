@@ -123,3 +123,44 @@ test('los atajos reemplazan el efectivo y bloquean cuando el importe es insufici
     jest.useRealTimers();
   }
 });
+
+test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle', async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const abrirAnterior = HTMLDialogElement.prototype.showModal;
+  const cerrarAnterior = HTMLDialogElement.prototype.close;
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+    this.dispatchEvent(new Event('close'));
+  };
+  const recibo = {
+    id: 12, folio: 'CJ-00000012', fecha: '2026-11-29T15:04:00Z', alumno: 'Alumna Ejemplo',
+    matricula: 'TEST007', concepto: 'Constancia', medio: 'EFECTIVO', importe_centavos: 15000,
+  };
+  api.get.mockImplementation(url => {
+    if (url === '/cobranza') return Promise.resolve({ data: [{ id: 1 }] });
+    if (url.endsWith('/conceptos')) return Promise.resolve({ data: [] });
+    return Promise.resolve({ data: { recibos: [recibo], siguiente: 12,
+      resumen: { cantidad: 31, importe_centavos: 465000, promedio_centavos: 15000 } } });
+  });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent === texto);
+  try {
+    await act(async () => root.render(<Cobranza />));
+    await act(async () => boton('Historial').click());
+    await act(async () => boton('Hoy').click());
+    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', { params: { rango: 'hoy' } });
+    expect(host.textContent).toContain('Mostrando 1 de 31 recibos');
+    await act(async () => boton('Ver recibo').click());
+    expect(host.querySelector('dialog[open]').getAttribute('aria-label')).toBe('Detalle del pago');
+    await act(async () => boton('Cerrar').click());
+    expect(host.querySelector('dialog')).toBeNull();
+    expect(boton('Hoy').getAttribute('aria-pressed')).toBe('true');
+    expect(host.textContent).toContain('Mostrando 1 de 31 recibos');
+  } finally {
+    act(() => root.unmount());
+    HTMLDialogElement.prototype.showModal = abrirAnterior;
+    HTMLDialogElement.prototype.close = cerrarAnterior;
+  }
+});

@@ -254,8 +254,13 @@ def _pagos_visibles(db, usuario, dep_id):
 @router.get("/{dep_id}/pagos")
 def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
               q: str = Query(default="", max_length=120), desde: date | None = None, hasta: date | None = None,
+              rango: Literal["hoy", "semana", "mes"] | None = None,
               db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     filas = _pagos_visibles(db, usuario, dep_id)
+    if rango:
+        hoy = today_mx()
+        desde = {"hoy": hoy, "semana": hoy - timedelta(days=hoy.weekday()), "mes": hoy.replace(day=1)}[rango]
+        hasta = hoy
     termino = q.strip()
     if termino:
         filtros = [PagoServicio.matricula.icontains(termino, autoescape=True),
@@ -271,10 +276,17 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
     if hasta and hasta < date.max:
         limite = datetime.combine(hasta + timedelta(days=1), time.min, MEXICO_TZ).astimezone(timezone.utc)
         filas = filas.filter(PagoServicio.creado_en < limite)
+    total, cantidad = filas.with_entities(
+        func.coalesce(func.sum(PagoServicio.importe_centavos), 0), func.count(PagoServicio.id),
+    ).one()
+    promedio = (2 * total + cantidad) // (2 * cantidad) if cantidad else 0
     if antes:
         filas = filas.filter(PagoServicio.id < antes)
     pagos = filas.order_by(PagoServicio.id.desc()).limit(31).all()
-    return {"recibos": [_recibo(p) for p in pagos[:30]], "siguiente": pagos[29].id if len(pagos) > 30 else None}
+    return {
+        "recibos": [_recibo(p) for p in pagos[:30]], "siguiente": pagos[29].id if len(pagos) > 30 else None,
+        "resumen": {"importe_centavos": total, "cantidad": cantidad, "promedio_centavos": promedio},
+    }
 
 
 @router.get("/{dep_id}/operaciones/{operacion}")

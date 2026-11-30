@@ -67,6 +67,11 @@ def test_caja_valida_permiso_importe_y_reintento(db, monkeypatch):
         assert recibo["origen_departamento"] == "Servicios Escolares"
         assert client.get(ruta + "/operaciones/" + pago["operacion"]).json() == recibo
         assert client.get(ruta + "/pagos", params={"q": recibo["folio"]}).json()["recibos"] == [recibo]
+        hoy = client.get(ruta + "/pagos", params={"rango": "hoy"}).json()
+        assert hoy["resumen"] == {"importe_centavos": 18000, "cantidad": 1, "promedio_centavos": 18000}
+        antes = client.get(ruta + "/pagos", params={"rango": "hoy", "antes": recibo["id"]}).json()
+        assert antes["recibos"] == []
+        assert antes["resumen"] == hoy["resumen"]
         assert client.get(ruta + "/pagos", params={"q": "TEST001"}).json()["recibos"] == [recibo]
         assert client.get(ruta + "/pagos", params={"hasta": "2000-01-01"}).json()["recibos"] == []
         actor = responsable

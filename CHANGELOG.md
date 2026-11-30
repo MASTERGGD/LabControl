@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Refinamiento visual de Cobranza — 2026-11-29
+
+La terminal separa al estudiante del servicio, guía los pasos de registro y mantiene el espacio para cambio o faltante. Historial agrega filtros rápidos, indicadores del conjunto filtrado y detalle lateral. El tabulador identifica claves y áreas pendientes y muestra vigencias reales en un panel lateral.
+
+Aprobadas las pruebas de interfaz y API y la compilación Vite. Sin migraciones. Pendiente confirmar Railway y la revisión con sesión de caja. Control de caja sigue como etapa posterior.
+
+---
+
 ## [Preparado] — Tabulador institucional y terminal de efectivo — 2026-11-29
 
 El tabulador incorpora búsqueda y filtros, alta de conceptos con clave única y tarifas con vigencia. Los cambios se registran como nuevas tarifas y el servidor comprueba la vigente al cobrar. Los conceptos previos conservan su tarifa inicial, sin inventar vigencias históricas. La terminal muestra datos académicos disponibles, área responsable y atajos de efectivo. El historial desplaza la vista al recibo seleccionado.
