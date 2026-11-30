@@ -1,17 +1,39 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy.orm import relationship
 from database import Base
 
 
 class ConceptoCobro(Base):
     __tablename__ = "cobranza_conceptos"
+    __table_args__ = (UniqueConstraint("departamento_id", "clave", name="uq_cobranza_concepto_clave"),)
 
     id = Column(Integer, primary_key=True)
     departamento_id = Column(Integer, ForeignKey("departamentos.id"), nullable=False)
     origen_departamento_id = Column(Integer, ForeignKey("departamentos.id", ondelete="SET NULL",
                                                         name="fk_cobranza_concepto_origen"), nullable=True)
     nombre = Column(String(150), nullable=False)
+    clave = Column(String(40), nullable=True)
+    categoria = Column(String(100), nullable=True)
+    descripcion = Column(String(500), nullable=True)
     importe_centavos = Column(Integer, nullable=False)
     activo = Column(Boolean, nullable=False, default=True)
+    tarifas = relationship("TarifaCobro", order_by="TarifaCobro.inicio", back_populates="concepto")
+
+
+class TarifaCobro(Base):
+    __tablename__ = "cobranza_tarifas"
+    __table_args__ = (
+        CheckConstraint("importe_centavos > 0", name="ck_cobranza_tarifa_importe"),
+        CheckConstraint("fin IS NULL OR fin >= inicio", name="ck_cobranza_tarifa_fechas"),
+        UniqueConstraint("concepto_id", "inicio", name="uq_cobranza_tarifa_inicio"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    concepto_id = Column(Integer, ForeignKey("cobranza_conceptos.id"), nullable=False)
+    importe_centavos = Column(Integer, nullable=False)
+    inicio = Column(Date, nullable=False)
+    fin = Column(Date, nullable=True)
+    concepto = relationship("ConceptoCobro", back_populates="tarifas")
 
 
 class PagoServicio(Base):

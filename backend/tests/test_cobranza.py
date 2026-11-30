@@ -1,3 +1,4 @@
+from datetime import timedelta
 from uuid import uuid4
 
 from fastapi import FastAPI
@@ -10,9 +11,10 @@ from models.cobranza import PagoServicio
 from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
 from routers import cobranza, departamentos
+from services.timezone import today_mx
 
 
-def test_caja_valida_permiso_importe_y_reintento(db):
+def test_caja_valida_permiso_importe_y_reintento(db, monkeypatch):
     area = Departamento(nombre="Dirección de Administración y Finanzas", clave="DAF")
     escolares = Departamento(nombre="Servicios Escolares", clave="DSE")
     db.add_all([area, escolares])
@@ -44,9 +46,10 @@ def test_caja_valida_permiso_importe_y_reintento(db):
         actor = responsable
         assert client.patch(permisos, json=asignacion).json()["puede_cobrar"]
         tarifa = {"nombre": "Constancia", "importe_centavos": 18000}
-        alta = client.post(ruta + "/conceptos", json={**tarifa, "origen_departamento_id": escolares.id})
+        alta = client.post(ruta + "/conceptos", json={**tarifa, "origen_departamento_id": escolares.id, "clave": "DOC-001"})
         assert alta.status_code == 201
         concepto_id = alta.json()["id"]
+        assert client.post(ruta + "/conceptos", json={**tarifa, "clave": "doc-001"}).status_code == 409
         actor = cajero
         assert client.post(ruta + "/conceptos", json=tarifa).status_code == 403
         busqueda = client.get(ruta + "/alumnos", params={"matricula": "test001"})
@@ -103,11 +106,33 @@ def test_caja_valida_permiso_importe_y_reintento(db):
         actor = responsable
         assert client.put(ruta + f"/conceptos/{concepto_id}", json={
             **tarifa, "importe_centavos": 20000,
-        }).status_code == 200
+        }).status_code == 409
         actor = cajero
-        assert client.post(ruta + "/pagos", json={**pago, "operacion": str(uuid4())}).status_code == 409
         assert client.get(ruta + "/pagos").json()["recibos"] == [recibo]
         actor = responsable
+        hoy = today_mx()
+        tarifas = ruta + f"/conceptos/{concepto_id}/tarifas"
+        assert client.post(tarifas, json={"importe_centavos": 21000, "inicio": (hoy + timedelta(days=1)).isoformat()}).status_code == 201
+        assert client.post(tarifas, json={"importe_centavos": 23000, "inicio": (hoy + timedelta(days=2)).isoformat()}).status_code == 409
+        catalogo = client.get(ruta + "/conceptos").json()
+        assert catalogo[0]["importe_centavos"] == 18000
+        assert catalogo[0]["tarifas"][0]["importe_centavos"] == 21000
+        actor = cajero
+        assert client.post(ruta + "/pagos", json={**pago, "operacion": str(uuid4()),
+                                                "importe_centavos": 21000, "recibido_centavos": 21000}).status_code == 409
+        monkeypatch.setattr(cobranza, "today_mx", lambda: hoy + timedelta(days=1))
+        assert client.get(ruta + "/conceptos").json()[0]["importe_centavos"] == 21000
+        assert client.post(ruta + "/pagos", json={**pago, "operacion": str(uuid4())}).status_code == 409
+        assert client.get(ruta + "/operaciones/" + pago["operacion"]).json() == recibo
+        actor = responsable
+        futuro = client.post(ruta + "/conceptos", json={
+            "nombre": "Servicio futuro", "clave": "FUT-001", "importe_centavos": 10000,
+            "inicio": (hoy + timedelta(days=3)).isoformat(),
+        })
+        assert futuro.status_code == 201
+        catalogo = {fila["id"]: fila for fila in client.get(ruta + "/conceptos").json()}
+        assert catalogo[futuro.json()["id"]]["importe_centavos"] is None
+        assert catalogo[futuro.json()["id"]]["tarifas"][0]["importe_centavos"] == 10000
         assert not client.patch(permisos, json={**asignacion, "activo": False}).json()["puede_cobrar"]
         actor = cajero
         assert client.get(ruta + "/pagos").status_code == 403

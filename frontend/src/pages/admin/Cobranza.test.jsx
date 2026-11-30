@@ -75,3 +75,51 @@ test('recupera el folio de una operación conservada al recargar, sin volver a c
     sessionStorage.removeItem(clave);
   }
 });
+
+test('los atajos reemplazan el efectivo y bloquean cuando el importe es insuficiente', async () => {
+  jest.useFakeTimers();
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  api.get.mockImplementation(url => {
+    if (url === '/cobranza') return Promise.resolve({ data: [{ id: 1 }] });
+    if (url.endsWith('/conceptos')) return Promise.resolve({ data: [{
+      id: 8, nombre: 'Constancia', importe_centavos: 15000, activo: true,
+    }] });
+    return Promise.resolve({ data: [{
+      id: 7, nombre: 'Alumna Ejemplo', matricula: 'TEST007', periodo: 'SEP-DIC 2026',
+      programa: 'Sistemas', grupo: 'A', cuatrimestre: 4, activo: true,
+    }] });
+  });
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent === texto);
+  try {
+    await act(async () => root.render(<Cobranza />));
+    const input = host.querySelector('input[type="search"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'TEST007');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => jest.advanceTimersByTime(300));
+    await act(async () => host.querySelector('[aria-label="Coincidencias de alumnos"] button').click());
+    expect(host.textContent).toContain('Sistemas');
+    expect(host.textContent).toContain('4° A');
+    await act(async () => {
+      const concepto = host.querySelector('fieldset select');
+      concepto.value = '8';
+      concepto.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => boton('$100.00').click());
+    expect(host.textContent).toContain('Faltan $50.00');
+    expect(boton('Confirmar pago y emitir recibo').disabled).toBe(true);
+    await act(async () => boton('$200.00').click());
+    expect(host.textContent).toContain('Cambio a entregar $50.00');
+    expect(boton('Confirmar pago y emitir recibo').disabled).toBe(false);
+    await act(async () => boton('Importe exacto').click());
+    expect(host.querySelector('input[type="number"]').value).toBe('150.00');
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    jest.useRealTimers();
+  }
+});

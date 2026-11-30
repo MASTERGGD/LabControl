@@ -9,16 +9,16 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from database import get_db
 from dependencies import get_current_user
 from models.catalogo import CatalogoAlumno
-from models.cobranza import ConceptoCobro, PagoServicio
+from models.cobranza import ConceptoCobro, PagoServicio, TarifaCobro
 from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
 from services.recibo_cobranza import MEDIOS, generar_recibo_pdf, importe_con_letra
-from services.timezone import MEXICO_TZ
+from services.timezone import MEXICO_TZ, today_mx
 from services.user_permissions import PERM_COBRANZA, es_departamento_finanzas, tiene_permiso_departamento
 
 router = APIRouter(prefix="/cobranza", tags=["Cobranza"])
@@ -44,6 +44,7 @@ def _acceso(db, usuario, departamento_id, gestionar=False):
 
 def _alumno(a):
     return {"id": a.id, "matricula": a.matricula, "periodo": a.periodo,
+            "programa": a.carrera, "grupo": a.grupo, "cuatrimestre": a.cuatrimestre, "activo": a.activo,
             "nombre": " ".join(filter(None, (a.nombres, a.apellido_paterno, a.apellido_materno)))}
 
 
@@ -60,9 +61,46 @@ def _recibo(p):
 
 class ConceptoIn(BaseModel):
     nombre: str = Field(min_length=2, max_length=150)
-    importe_centavos: int = Field(gt=0, le=MAX_CENTAVOS)
+    importe_centavos: int | None = Field(default=None, gt=0, le=MAX_CENTAVOS)
     activo: bool = True
     origen_departamento_id: int | None = Field(default=None, gt=0)
+    clave: str | None = Field(default=None, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    categoria: str | None = Field(default=None, max_length=100)
+    descripcion: str | None = Field(default=None, max_length=500)
+    inicio: date | None = None
+    fin: date | None = None
+
+
+class TarifaIn(BaseModel):
+    importe_centavos: int = Field(gt=0, le=MAX_CENTAVOS)
+    inicio: date
+    fin: date | None = None
+    cerrar_anterior: bool = False
+
+
+def _precio_vigente(concepto, hoy):
+    for tarifa in reversed(concepto.tarifas):
+        if tarifa.inicio <= hoy:
+            return tarifa.importe_centavos if tarifa.fin is None or hoy <= tarifa.fin else None
+    return concepto.importe_centavos or None
+
+
+def _agregar_tarifa(concepto, datos):
+    if datos.fin and datos.fin < datos.inicio:
+        raise HTTPException(422, "La vigencia final debe ser igual o posterior a la inicial")
+    anterior = None
+    for tarifa in concepto.tarifas:
+        if (datos.fin and datos.fin < tarifa.inicio) or (tarifa.fin and tarifa.fin < datos.inicio):
+            continue
+        if datos.cerrar_anterior and tarifa.fin is None and tarifa.inicio < datos.inicio:
+            anterior = tarifa
+        else:
+            raise HTTPException(409, "La vigencia se cruza con otra tarifa del servicio")
+    if anterior is not None:
+        anterior.fin = datos.inicio - timedelta(days=1)
+    nueva = TarifaCobro(importe_centavos=datos.importe_centavos, inicio=datos.inicio, fin=datos.fin)
+    concepto.tarifas.append(nueva)
+    return nueva
 
 
 class PagoIn(BaseModel):
@@ -118,28 +156,59 @@ def buscar_alumnos(dep_id: int, q: str = Query(default="", max_length=120),
 @router.get("/{dep_id}/conceptos")
 def conceptos(dep_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     gestionar = _acceso(db, usuario, dep_id)
-    rows = db.query(ConceptoCobro).filter_by(departamento_id=dep_id)
+    rows = db.query(ConceptoCobro).filter_by(departamento_id=dep_id).options(selectinload(ConceptoCobro.tarifas))
     if not gestionar:
         rows = rows.filter_by(activo=True)
-    return [{"id": c.id, "nombre": c.nombre, "importe_centavos": c.importe_centavos, "activo": c.activo,
-             "origen_departamento_id": c.origen_departamento_id}
-            for c in rows.order_by(ConceptoCobro.nombre)]
+    hoy = today_mx()
+    nombres_areas = dict(db.query(Departamento.id, Departamento.nombre).all())
+    result = []
+    for c in rows.order_by(ConceptoCobro.nombre):
+        precio = _precio_vigente(c, hoy)
+        if not gestionar and precio is None:
+            continue
+        fila = {"id": c.id, "nombre": c.nombre, "clave": c.clave, "categoria": c.categoria,
+                "descripcion": c.descripcion, "importe_centavos": precio, "activo": c.activo,
+                "origen_departamento_id": c.origen_departamento_id,
+                "origen_departamento": nombres_areas.get(c.origen_departamento_id)}
+        if gestionar:
+            fila["tarifas"] = [{"id": t.id, "importe_centavos": t.importe_centavos, "inicio": t.inicio, "fin": t.fin}
+                               for t in c.tarifas]
+            fila["tarifa_anterior_centavos"] = c.importe_centavos or None
+        result.append(fila)
+    return result
 
 
 def _guardar_concepto(db: Session, concepto: ConceptoCobro, data: ConceptoIn):
     nombre = data.nombre.strip()
     if len(nombre) < 2:
         raise HTTPException(422, "Escribe el nombre del concepto")
+    if concepto.id is not None and data.importe_centavos not in (None, concepto.importe_centavos):
+        raise HTTPException(409, "Registra una nueva tarifa para cambiar el importe")
     concepto.nombre = nombre
-    concepto.importe_centavos = data.importe_centavos
     concepto.activo = data.activo
+    for campo in ("clave", "categoria", "descripcion"):
+        if campo in data.model_fields_set:
+            valor = getattr(data, campo)
+            setattr(concepto, campo, (valor.upper() if campo == "clave" else valor.strip()) if valor else None)
     if "origen_departamento_id" in data.model_fields_set:
         origen = db.get(Departamento, data.origen_departamento_id) if data.origen_departamento_id else None
         if data.origen_departamento_id and (not origen or not origen.activo) and data.origen_departamento_id != concepto.origen_departamento_id:
             raise HTTPException(422, "Selecciona un departamento de origen activo")
         concepto.origen_departamento_id = origen.id if origen else None
     db.add(concepto)
-    db.commit()
+    if concepto.id is None:
+        if data.importe_centavos is None:
+            raise HTTPException(422, "Indica el importe de la tarifa")
+        if data.inicio:
+            concepto.importe_centavos = 0
+            _agregar_tarifa(concepto, TarifaIn(importe_centavos=data.importe_centavos, inicio=data.inicio, fin=data.fin))
+        else:
+            concepto.importe_centavos = data.importe_centavos
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "La clave ya está registrada o la tarifa cambió durante la edición")
     return {"id": concepto.id}
 
 
@@ -158,6 +227,20 @@ def actualizar_concepto(dep_id: int, concepto_id: int, data: ConceptoIn, db: Ses
     if concepto is None:
         raise HTTPException(404, "Concepto no encontrado")
     return _guardar_concepto(db, concepto, data)
+
+
+@router.post("/{dep_id}/conceptos/{concepto_id}/tarifas", status_code=201)
+def crear_tarifa(dep_id: int, concepto_id: int, datos: TarifaIn, db: Session = Depends(get_db),
+                 usuario: Usuario = Depends(get_current_user)):
+    _acceso(db, usuario, dep_id, gestionar=True)
+    concepto = db.query(ConceptoCobro).filter_by(id=concepto_id, departamento_id=dep_id).with_for_update().first()
+    if concepto is None:
+        raise HTTPException(404, "Concepto no encontrado")
+    if datos.inicio < today_mx():
+        raise HTTPException(422, "La nueva tarifa debe iniciar hoy o en una fecha posterior")
+    nueva = _agregar_tarifa(concepto, datos)
+    db.commit()
+    return {"id": nueva.id}
 
 
 def _pagos_visibles(db, usuario, dep_id):
@@ -274,7 +357,7 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
     anterior = operacion.first()
     if anterior:
         return repetir(anterior)
-    if not concepto or concepto.importe_centavos != data.importe_centavos:
+    if not concepto or _precio_vigente(concepto, today_mx()) != data.importe_centavos:
         raise HTTPException(409, "La tarifa cambió o ya no está activa. Actualiza el tabulador.")
     alumno = db.get(CatalogoAlumno, data.alumno_id)
     if not alumno:
@@ -283,7 +366,7 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
     pago = PagoServicio(departamento_id=dep_id, operacion=str(data.operacion), alumno_id=alumno.id,
                        concepto_id=concepto.id, cajero_id=usuario.id, matricula=alumno.matricula,
                        alumno=_alumno(alumno)["nombre"], periodo=alumno.periodo, concepto=concepto.nombre,
-                       cajero=usuario.nombre, importe_centavos=concepto.importe_centavos,
+                       cajero=usuario.nombre, importe_centavos=data.importe_centavos,
                        origen_departamento=origen.nombre if origen else None,
                        recibido_centavos=recibido, medio=data.medio, referencia=referencia,
                        creado_en=datetime.now(timezone.utc))
