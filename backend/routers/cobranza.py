@@ -419,15 +419,20 @@ def _serializar_turno(db, turno):
 
 
 @router.get("/{dep_id}/caja")
-def caja_actual(dep_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+def caja_actual(dep_id: int, respuesta: Response, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     gestionar = _acceso(db, usuario, dep_id)
     activo = _turno_abierto(db, dep_id)
     propio = activo is not None and activo.cajero_id == usuario.id
+    ultimo = None if propio else db.query(TurnoCaja).filter(
+        TurnoCaja.departamento_id == dep_id, TurnoCaja.cajero_id == usuario.id, TurnoCaja.cerrado_en.isnot(None),
+    ).order_by(TurnoCaja.id.desc()).first()
+    respuesta.headers["Cache-Control"] = "no-store"
     return {
         "nombre": "Caja principal", "requiere_turno": _requiere_turno(), "ocupada": activo is not None and not propio,
         "turno": _serializar_turno(db, activo) if propio else None,
         "turno_departamental": _serializar_turno(db, activo) if activo and gestionar and not propio else None,
         "denominaciones": DENOMINACIONES,
+        "ultimo_corte": _serializar_turno(db, ultimo) if ultimo else None,
     }
 
 
@@ -556,6 +561,8 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
     turno_id = activo.id if activo and activo.cajero_id == usuario.id else None
     if "turno_id" in data.model_fields_set and data.turno_id != turno_id:
         raise HTTPException(409, "El turno de caja cambió. Actualiza el estado antes de cobrar.")
+    if activo and turno_id is None:
+        raise HTTPException(409, "La caja principal está ocupada por otra persona.")
     if turno_id is None and _requiere_turno():
         raise HTTPException(409, "Abre tu turno de caja antes de cobrar.")
     concepto = db.query(ConceptoCobro).filter_by(id=data.concepto_id, departamento_id=dep_id, activo=True).with_for_update().first()

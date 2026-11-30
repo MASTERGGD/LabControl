@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Estados operativos y apertura de caja — 2026-11-30
+
+Registrar pago distingue caja disponible, turno propio, caja ocupada y último turno finalizado. La apertura usa un diálogo compacto desde el registro o Control de caja. Se consulta el último corte propio y el estado se actualiza cada 15 segundos con la pestaña visible y al volver a enfocarla. El servidor bloquea cobros nuevos si otra persona ocupa la caja, también en piloto. Cuando la caja está disponible, el piloto permite cobrar sin turno hasta que Finanzas apruebe el requisito. El arqueo conserva el turno y el saldo al comenzar el conteo y pide recontar si cambian.
+
+Pasaron 13 pruebas de interfaz, dos de API y compilación Vite. Sin migraciones. Pendientes confirmación del despliegue y jornada piloto con Finanzas.
+
+---
+
 ## [Preparado] — Control de caja en Cobranza — 2026-11-30
 
 Cobranza incorpora una caja principal por departamento financiero, apertura con fondo, vínculo automático del recibo al turno propio, consulta de movimientos, arqueo por importe o denominaciones y corte con observación si hay diferencia. El historial conserva recibos sin turno. Los operadores ven sus cortes y Finanzas puede consultarlos por departamento. El cierre y el cobro usan el mismo bloqueo en PostgreSQL. Mi espacio de trabajo muestra el turno propio.

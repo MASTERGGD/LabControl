@@ -1,6 +1,6 @@
-import ControlCaja from './ControlCaja';
+import ControlCaja, { AperturaCaja } from './ControlCaja';
 import { IconoSiga as Icono } from '../../components/IconoSiga';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { usePeriodo } from '../../context/PeriodoContext';
@@ -298,10 +298,13 @@ function Tabulador({ base, conceptos, departamentos, actualizar }) {
   </section>;
 }
 
-function Caja({ area, usuarioId, periodos, vistaInicial }) {
+function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const base = '/cobranza/' + area.id;
   const claveOperacion = `siga:cobranza:${usuarioId}:${area.id}`;
   const [estadoCaja, setEstadoCaja] = useState(null);
+  const [mostrarApertura, setMostrarApertura] = useState(false);
+  const [ultimoCorte, setUltimoCorte] = useState(null);
+  const consultaCaja = useRef(0);
   const [errorCaja, setErrorCaja] = useState(false);
   const [vista, setVista] = useState(() => leerOperacion(claveOperacion) ? 'pago' : vistaInicial);
   const [conceptos, setConceptos] = useState([]);
@@ -327,21 +330,37 @@ function Caja({ area, usuarioId, periodos, vistaInicial }) {
   const centavosRecibidos = aCentavos(recibido);
   const diferencia = centavosRecibidos - importe;
   const efectivoAtipico = Boolean(concepto && centavosRecibidos >= importe * 5 && diferencia >= 100000);
-  const puedeCobrar = alumno && concepto && diferencia >= 0 && estadoCaja && (!estadoCaja.requiere_turno || estadoCaja.turno);
+  const disponibleParaCobrar = estadoCaja && !errorCaja && !estadoCaja.ocupada && (!estadoCaja.requiere_turno || estadoCaja.turno);
+  const puedeCobrar = alumno && concepto && diferencia >= 0 && disponibleParaCobrar;
   const termino = busqueda.trim();
   const coincidencias = resultado?.termino === termino ? resultado : null;
 
-  const consultarCaja = async () => {
+  const consultarCaja = useCallback(async () => {
+    const consulta = ++consultaCaja.current;
     try {
       const { data } = await api.get(base + '/caja');
-      if (typeof data?.requiere_turno !== 'boolean') return;
+      if (consulta !== consultaCaja.current) return;
+      if (typeof data?.requiere_turno !== 'boolean') throw new Error('Estado de caja inválido');
       setEstadoCaja(data);
       setErrorCaja(false);
     } catch {
-      setErrorCaja(true);
+      if (consulta === consultaCaja.current) setErrorCaja(true);
     }
-  };
-  useEffect(() => { consultarCaja(); }, [base]);
+  }, [base]);
+  useEffect(() => {
+    if (!['caja', 'pago'].includes(vista)) return;
+    consultarCaja();
+    const alVolver = () => { if (!document.hidden) consultarCaja(); };
+    const intervalo = window.setInterval(alVolver, 15000);
+    window.addEventListener('focus', alVolver);
+    document.addEventListener('visibilitychange', alVolver);
+    return () => {
+      ++consultaCaja.current;
+      window.clearInterval(intervalo);
+      window.removeEventListener('focus', alVolver);
+      document.removeEventListener('visibilitychange', alVolver);
+    };
+  }, [consultarCaja, vista]);
 
   useEffect(() => {
     if (recibo && vista === 'pago') reciboRef.current?.scrollIntoView?.({ block: 'start' });
@@ -516,7 +535,6 @@ function Caja({ area, usuarioId, periodos, vistaInicial }) {
           className={vista === id ? botonTonal : boton} onClick={() => {
             setVista(id); setError(''); setRecibo(null);
             if (id === 'historial') cargarHistorial(null);
-            if (id === 'caja' || id === 'pago') consultarCaja();
           }}>{nombre}</button>)}
     </nav>
     {error && <p role="alert" className="rounded-lg border border-red-500/30 p-3">{error}</p>}
@@ -529,20 +547,31 @@ function Caja({ area, usuarioId, periodos, vistaInicial }) {
         <button type="button" className={boton} disabled={ocupado} onClick={registrar}>Reintentar el mismo cobro</button>
       </div>
     </section>}
-    {vista === 'caja' && <ControlCaja base={base} area={area} caja={estadoCaja} actualizar={consultarCaja} errorCaja={errorCaja} />}
+    {vista === 'caja' && <ControlCaja base={base} area={area} caja={estadoCaja} actualizar={consultarCaja} errorCaja={errorCaja}
+      abrirCaja={() => setMostrarApertura(true)} registrarPago={() => setVista('pago')}
+      consultarUltimoCorte={() => setUltimoCorte(estadoCaja.ultimo_corte)} />}
     {vista === 'pago' && !operacion && <>
-      {!estadoCaja && <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
-        {errorCaja ? 'No se pudo consultar el estado de caja.' : 'Consultando el estado de caja…'}
+      {(!estadoCaja || errorCaja) ? <section className={panel} aria-label="Estado de caja">
+        <p role="status">{errorCaja ? 'No se pudo consultar el estado de caja.' : 'Consultando el estado de caja…'}</p>
         {errorCaja && <button type="button" className={boton} onClick={consultarCaja}>Volver a consultar</button>}
-      </div>}
-      {estadoCaja && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--surface-border)] p-3 text-sm">
-        <div>
-          <EstadoSiga tono={estadoCaja.turno ? 'ok' : 'neutro'}>{estadoCaja.turno ? 'Caja principal · Turno activo' : 'Sin turno asociado'}</EstadoSiga>
-          {estadoCaja.turno && <p className="mt-1">{estadoCaja.turno.folio} · Apertura {fecha(estadoCaja.turno.abierto_en)}</p>}
-          {!estadoCaja.turno && estadoCaja.requiere_turno && <p className="mt-1">Abre tu turno para registrar pagos.</p>}
+      </section> : estadoCaja.turno ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--surface-border)] p-3 text-sm">
+        <div><EstadoSiga>Caja abierta · Mi turno</EstadoSiga>
+          <p className="mt-1">{estadoCaja.turno.folio} · Apertura {fecha(estadoCaja.turno.abierto_en)}</p></div>
+        <button type="button" className={boton} onClick={() => setVista('caja')}>Ver caja</button>
+      </div> : <section aria-label="Estado de caja" className={panel + ' text-center'}>
+        <span aria-hidden="true" className="mx-auto grid size-10 place-items-center rounded-full bg-amber-500/10 text-[color:var(--accent-warning-ui)]"><Icono tipo="candado" /></span>
+        <h2 className="text-lg font-bold">{estadoCaja.ocupada ? 'Caja ocupada por otro usuario' : estadoCaja.ultimo_corte ? 'Turno finalizado' : estadoCaja.requiere_turno ? 'No tienes una caja abierta' : 'Caja disponible'}</h2>
+        <p className="text-sm text-[color:var(--text-secondary)]" role="status">
+          {estadoCaja.ocupada ? 'Podrás cobrar cuando la caja esté disponible y puedas abrir tu turno.'
+            : estadoCaja.requiere_turno ? 'Abre un turno para registrar pagos y emitir recibos.'
+              : 'Modo piloto. Los cobros hechos sin turno se registran en el historial.'}
+        </p>
+        <div className="flex flex-wrap justify-center gap-2">
+          {!estadoCaja.ocupada && <button type="button" className={botonPrincipal} onClick={() => setMostrarApertura(true)}>{estadoCaja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
+          {estadoCaja.ultimo_corte && <button type="button" className={boton} onClick={() => setUltimoCorte(estadoCaja.ultimo_corte)}>Consultar último corte</button>}
         </div>
-        <button type="button" className={boton} onClick={() => { setVista('caja'); consultarCaja(); }}>Ver caja</button>
-      </div>}
+      </section>}
+      {disponibleParaCobrar && <>
       <ol aria-label="Pasos del cobro" className="flex flex-wrap gap-2 text-sm">
         {[
           ['Estudiante', Boolean(alumno), !alumno],
@@ -639,7 +668,7 @@ function Caja({ area, usuarioId, periodos, vistaInicial }) {
         </div>}
         <button className={botonPrincipal + ' w-full'} disabled={ocupado || !puedeCobrar}>Confirmar pago y emitir recibo</button>
       </section>
-    </form></>}
+    </form></>}</>}
     {vista === 'tabulador' && <Tabulador base={base} conceptos={conceptos} departamentos={departamentos} actualizar={setConceptos} />}
     {vista === 'historial' && <section className={panel}>
       <h2 className="text-xl font-bold">Historial de pagos</h2>
@@ -705,6 +734,20 @@ function Caja({ area, usuarioId, periodos, vistaInicial }) {
       </p>}
       {siguiente && <button type="button" className={boton} disabled={ocupado} onClick={() => cargarHistorial(siguiente)}>Ver más</button>}
     </section>}
+    {mostrarApertura && estadoCaja && <AperturaCaja base={base} area={area} caja={estadoCaja} responsable={responsable}
+      actualizar={consultarCaja} cerrar={() => setMostrarApertura(false)} />}
+    {ultimoCorte && <PanelLateral titulo={'Último corte · ' + ultimoCorte.folio} cerrar={() => setUltimoCorte(null)}>
+      <div className={panel}>
+        <p>Turno cerrado el {fecha(ultimoCorte.cerrado_en)}</p>
+        <dl className="grid grid-cols-2 gap-2 text-sm">
+          <dt>Efectivo esperado</dt><dd>{dinero(ultimoCorte.esperado_centavos)}</dd>
+          <dt>Efectivo contado</dt><dd>{dinero(ultimoCorte.contado_centavos)}</dd>
+          <dt>Diferencia</dt><dd>{dinero(ultimoCorte.diferencia_centavos)}</dd>
+        </dl>
+        {ultimoCorte.nota_corte && <p>{ultimoCorte.nota_corte}</p>}
+        <button type="button" className={boton} onClick={() => { setUltimoCorte(null); setVista('caja'); }}>Ir a Control de caja</button>
+      </div>
+    </PanelLateral>}
     {recibo && vista === 'historial' && <PanelLateral titulo="Detalle del pago" cerrar={() => setRecibo(null)}>
       {error && <p role="alert" className="mb-3 text-sm">{error}</p>}
       <Recibo key={recibo.id} recibo={recibo} descargar={obtenerRecibo} imprimir={imprimirRecibo} ocupado={ocupado} />
@@ -742,7 +785,7 @@ export default function Cobranza() {
       {areas?.length > 1 && <label>Departamento<select className="input-dark mt-1" value={areaId} onChange={e => setAreaId(e.target.value)}>
         {areas.map(item => <option key={item.id} value={item.id}>{item.nombre}</option>)}
       </select></label>}
-      {area && usuario && <Caja key={usuario.id + ':' + area.id + ':' + vistaInicial} area={area} usuarioId={usuario.id} periodos={periodos} vistaInicial={vistaInicial} />}
+      {area && usuario && <Caja key={usuario.id + ':' + area.id + ':' + vistaInicial} area={area} usuarioId={usuario.id} responsable={usuario.nombre} periodos={periodos} vistaInicial={vistaInicial} />}
     </div>
   </AdminLayout>;
 }

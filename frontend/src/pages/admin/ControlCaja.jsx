@@ -32,7 +32,69 @@ function Metricas({ turno }) {
   </dl>;
 }
 
-export default function ControlCaja({ base, area, caja, actualizar, errorCaja }) {
+export function AperturaCaja({ base, area, caja, responsable, actualizar, cerrar }) {
+  const dialogo = useRef(null);
+  const intento = useRef(null);
+  const enCurso = useRef(false);
+  const [monto, setMonto] = useState('');
+  const [nota, setNota] = useState('');
+  const [error, setError] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const fondo = aCentavos(monto);
+  const disponible = !caja.turno && !caja.ocupada;
+  useEffect(() => { dialogo.current.showModal(); }, []);
+
+  async function abrir(e) {
+    e.preventDefault();
+    if (enCurso.current || fondo === null || !disponible) return;
+    if (!intento.current || intento.current.fondo_centavos !== fondo || intento.current.nota !== nota) {
+      intento.current = { fondo_centavos: fondo, nota, operacion: crypto.randomUUID() };
+    }
+    enCurso.current = true;
+    setOcupado(true);
+    setError('');
+    try {
+      await api.post(base + '/caja/abrir', intento.current);
+      await actualizar();
+      cerrar();
+    } catch (e) {
+      const detalle = e.response?.data?.detail;
+      setError(typeof detalle === 'string' ? detalle : 'No se pudo confirmar la apertura. Vuelve a intentar para comprobar la misma operación.');
+      if (e.response?.status === 409) await actualizar();
+    } finally {
+      enCurso.current = false;
+      setOcupado(false);
+    }
+  }
+
+  return <dialog ref={dialogo} aria-labelledby="titulo-apertura-caja" onCancel={e => { if (enCurso.current) e.preventDefault(); }}
+    onClose={cerrar} className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] text-[color:var(--text-primary)] backdrop:bg-black/50">
+    <form onSubmit={abrir} className="space-y-4 p-5">
+      <h2 id="titulo-apertura-caja" className="text-lg font-semibold">Abrir caja</h2>
+      <div className="rounded-xl bg-emerald-500/10 p-3">
+        <p className="font-semibold">{caja.nombre}</p><p className={secundario}>{area.nombre}</p>
+      </div>
+      <p className={secundario}>Responsable del turno <strong className="block text-[color:var(--text-primary)]">{responsable}</strong></p>
+      <label className="block text-sm">Fondo inicial (MXN)
+        <input className="input-dark mt-1" type="number" min="0" max="1000000" step="0.01" required
+          placeholder="0.00" value={monto} onChange={e => setMonto(e.target.value)} />
+      </label>
+      <p className={secundario}>{fondo !== null && <strong className="block">{dinero(fondo)} MXN</strong>}Efectivo disponible para dar cambio. Se registra como fondo, separado de los ingresos por cobros.</p>
+      <label className="block text-sm">Observación (opcional)
+        <textarea className="input-dark mt-1" maxLength={500} value={nota} onChange={e => setNota(e.target.value)} />
+      </label>
+      {(error || !disponible) && <p role="alert" className="text-sm text-[color:var(--accent-warning-ui)]">
+        {error || 'El estado de la caja cambió. Cierra esta ventana para consultarlo.'}
+      </p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className={boton} disabled={ocupado} onClick={() => dialogo.current.close()}>Cancelar</button>
+        <button type="submit" className={principal} disabled={ocupado || fondo === null || !disponible}>Confirmar apertura</button>
+      </div>
+    </form>
+  </dialog>;
+}
+
+export default function ControlCaja({ base, area, caja, actualizar, errorCaja, abrirCaja, registrarPago, consultarUltimoCorte }) {
   const [formulario, setFormulario] = useState('');
   const [monto, setMonto] = useState('');
   const [nota, setNota] = useState('');
@@ -44,11 +106,11 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja })
   const [confirmacion, setConfirmacion] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const enCurso = useRef(false);
-  const apertura = useRef(null);
+  const [arqueo, setArqueo] = useState(null);
   const turno = caja?.turno;
   const observado = turno || caja?.turno_departamental;
   const contado = porDenominaciones ? Object.entries(cantidades).reduce((total, [valor, cantidad]) => total + Number(valor) * Number(cantidad), 0) : aCentavos(monto);
-  const diferencia = contado === null || !turno ? null : contado - turno.esperado_centavos;
+  const diferencia = contado === null || !turno ? null : contado - (arqueo?.esperado_centavos ?? turno.esperado_centavos);
 
   const ejecutar = async tarea => {
     if (enCurso.current) return;
@@ -62,9 +124,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja })
       setError(typeof detalle === 'string' ? detalle : 'No se pudo completar la operación. Consulta el estado antes de volver a intentarlo.');
       if (e.response?.status === 409) {
         if (formulario === 'cerrar') {
-          setMonto('');
-          setCantidades({});
-          setPorDenominaciones(false);
+          setFormulario('');
         }
         await actualizar();
       }
@@ -84,36 +144,23 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja })
     setMovimientos(prev => ({ ...data, turno: seleccion, recibos: antes ? [...prev.recibos, ...data.recibos] : data.recibos }));
   });
 
-  const abrirFormulario = tipo => {
-    setFormulario(tipo);
+  const iniciarArqueo = () => {
+    setFormulario('cerrar');
     setMonto('');
     setNota('');
     setCantidades({});
     setPorDenominaciones(false);
     setError('');
     setConfirmacion('');
-    apertura.current = null;
+    setArqueo({ id: turno.id, esperado_centavos: turno.esperado_centavos });
   };
 
   const guardar = e => {
     e.preventDefault();
-    if (formulario === 'abrir') {
-      const fondo = aCentavos(monto);
-      if (fondo === null) return;
-      const datos = { fondo_centavos: fondo, nota };
-      if (!apertura.current || apertura.current.fondo_centavos !== fondo || apertura.current.nota !== nota) {
-        apertura.current = { ...datos, operacion: crypto.randomUUID() };
-      }
-      ejecutar(async () => {
-        await api.post(base + '/caja/abrir', apertura.current);
-        setFormulario('');
-        setConfirmacion('Turno abierto.');
-        await actualizar();
-      });
-    } else if (turno && diferencia !== null) {
+    if (turno && turno.id === arqueo?.id && turno.esperado_centavos === arqueo.esperado_centavos && diferencia !== null) {
       ejecutar(async () => {
         const { data } = await api.post(base + '/caja/' + turno.id + '/cerrar', {
-          esperado_centavos: turno.esperado_centavos, nota,
+          esperado_centavos: arqueo.esperado_centavos, nota,
           ...(porDenominaciones ? { denominaciones: cantidades } : { contado_centavos: contado }),
         });
         setFormulario('');
@@ -125,8 +172,8 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja })
   };
 
   useEffect(() => {
-    if (!turno && formulario === 'cerrar') setFormulario('');
-  }, [turno, formulario]);
+    if (turno?.id !== arqueo?.id && formulario === 'cerrar') setFormulario('');
+  }, [turno?.id, arqueo?.id, formulario]);
 
   if (!caja) return <section className={panel}><h2 className="font-semibold">Control de caja</h2>
     <p role="status">{errorCaja ? 'No se pudo consultar la caja.' : 'Consultando caja…'}</p>
@@ -138,7 +185,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja })
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div><h2 className="text-lg font-semibold">Mi caja</h2><p className={secundario}>{caja.nombre} · {area.nombre}</p></div>
         <EstadoSiga tono={turno ? 'ok' : caja.ocupada ? 'pendiente' : 'neutro'}>
-          {turno ? 'Turno abierto' : caja.ocupada ? 'En uso por otra persona' : 'Caja disponible'}
+          {turno ? 'Caja abierta · Mi turno' : caja.ocupada ? 'Caja ocupada por otro usuario' : caja.ultimo_corte ? 'Turno finalizado' : 'Caja disponible'}
         </EstadoSiga>
       </header>
       {observado && <>
@@ -148,8 +195,10 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja })
       </>}
       <div className="flex flex-wrap gap-2">
         {observado && <button type="button" className={boton} disabled={ocupado} onClick={() => verMovimientos(observado)}>Ver movimientos</button>}
-        {turno && formulario !== 'cerrar' && <button type="button" className={principal} onClick={() => abrirFormulario('cerrar')}>Realizar corte</button>}
-        {!turno && !caja.ocupada && formulario !== 'abrir' && <button type="button" className={principal} onClick={() => abrirFormulario('abrir')}>Abrir caja</button>}
+        {turno && formulario !== 'cerrar' && <button type="button" className={principal} onClick={iniciarArqueo}>Realizar corte</button>}
+        {turno && <button type="button" className={principal} onClick={registrarPago}>Registrar pago</button>}
+        {!turno && !caja.ocupada && <button type="button" className={principal} onClick={abrirCaja}>{caja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
+        {!turno && caja.ultimo_corte && <button type="button" className={boton} onClick={consultarUltimoCorte}>Consultar último corte</button>}
         <button type="button" className={boton} onClick={actualizar}>Actualizar caja</button>
       </div>
       {caja.ocupada && !turno && <p className={secundario}>La persona que abrió el turno debe realizar su corte.</p>}
@@ -157,19 +206,20 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja })
       {error && <p role="alert" className="text-sm text-[color:var(--accent-warning-ui)]">{error}</p>}
       {confirmacion && <p role="status" className="text-sm text-[color:var(--accent-success-ui)]">{confirmacion}</p>}
 
-      {(formulario === 'abrir' && !turno && !caja.ocupada || formulario === 'cerrar' && turno) &&
+      {formulario === 'cerrar' && turno?.id === arqueo?.id && turno &&
         <form onSubmit={guardar} className="space-y-3 border-t border-[var(--surface-border)] pt-4">
-          <h3 className="font-semibold">{formulario === 'abrir' ? 'Apertura de caja' : 'Arqueo y cierre de turno'}</h3>
-          {formulario === 'cerrar' && <label className="flex items-center gap-2 text-sm">
+          <h3 className="font-semibold">Arqueo y cierre de turno</h3>
+          {turno.esperado_centavos !== arqueo.esperado_centavos && <p role="status" className={secundario}>El saldo cambió durante el arqueo. Antes de cerrar, cancela y vuelve a contar con el saldo actualizado.</p>}
+          <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={porDenominaciones} onChange={e => setPorDenominaciones(e.target.checked)} />
             Contar billetes y monedas por denominación
-          </label>}
-          {(formulario === 'abrir' || !porDenominaciones) && <label className="block max-w-xs text-sm">
-            {formulario === 'abrir' ? 'Fondo inicial (MXN)' : 'Efectivo contado (MXN)'}
-            <input className="input-dark mt-1" type="number" min="0" max={formulario === 'abrir' ? '1000000' : '100000000'}
+          </label>
+          {!porDenominaciones && <label className="block max-w-xs text-sm">
+            Efectivo contado (MXN)
+            <input className="input-dark mt-1" type="number" min="0" max="100000000"
               step="0.01" required value={monto} onChange={e => setMonto(e.target.value)} />
           </label>}
-          {formulario === 'cerrar' && porDenominaciones && <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {porDenominaciones && <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {caja.denominaciones.map(valor => <label key={valor} className="flex items-center gap-2 rounded-lg border border-[var(--surface-border)] p-2 text-sm">
               <span className="min-w-20">{dinero(valor)}</span>
               <input aria-label={'Cantidad de ' + dinero(valor)} type="number" min="0" max="100000" step="1"
@@ -178,18 +228,18 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja })
               <span className="min-w-16 text-right tabular-nums">{dinero(valor * (cantidades[valor] || 0))}</span>
             </label>)}
           </div>}
-          {diferencia !== null && formulario === 'cerrar' && <div role="status" className="rounded-lg bg-emerald-500/10 p-3">
+          {diferencia !== null && <div role="status" className="rounded-lg bg-emerald-500/10 p-3">
             <p>Contado <strong>{dinero(contado)}</strong></p>
             <p>{diferenciaTexto(diferencia)} <strong>{dinero(Math.abs(diferencia))}</strong></p>
           </div>}
           <label className="block text-sm">
-            {formulario === 'cerrar' && diferencia ? 'Observación de la diferencia (obligatoria)' : 'Observación (opcional)'}
-            <textarea className="input-dark mt-1" maxLength={500} required={formulario === 'cerrar' && Boolean(diferencia)}
+            {diferencia ? 'Observación de la diferencia (obligatoria)' : 'Observación (opcional)'}
+            <textarea className="input-dark mt-1" maxLength={500} required={Boolean(diferencia)}
               value={nota} onChange={e => setNota(e.target.value)} />
           </label>
           <div className="flex flex-wrap gap-2">
-            <button type="submit" className={principal} disabled={ocupado || (formulario === 'cerrar' && (diferencia === null || (diferencia !== 0 && !nota.trim())))}>
-              {formulario === 'abrir' ? 'Confirmar apertura' : 'Guardar corte y cerrar turno'}
+            <button type="submit" className={principal} disabled={ocupado || turno.esperado_centavos !== arqueo.esperado_centavos || diferencia === null || (diferencia !== 0 && !nota.trim())}>
+              Guardar corte y cerrar turno
             </button>
             <button type="button" className={boton} disabled={ocupado} onClick={() => setFormulario('')}>Cancelar</button>
           </div>

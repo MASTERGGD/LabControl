@@ -211,7 +211,13 @@ def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch):
 
         base_turno = ruta + f"/caja/{turno['id']}"
         actor = responsable
-        assert client.get(ruta + "/caja").json()["turno_departamental"]["id"] == turno["id"]
+        state = client.get(ruta + "/caja")
+        assert state.headers["cache-control"] == "no-store"
+        assert state.json()["turno_departamental"]["id"] == turno["id"]
+        assert state.json()["ultimo_corte"] is None
+        monkeypatch.delenv("COBRANZA_REQUIERE_TURNO")
+        assert client.post(ruta + "/pagos", json={**pago, "turno_id": None, "operacion": str(uuid4())}).status_code == 409
+        monkeypatch.setenv("COBRANZA_REQUIERE_TURNO", "1")
         assert client.get(base_turno + "/movimientos").json()["recibos"] == [recibo]
         cierre = {"esperado_centavos": 65000, "denominaciones": {"50000": 1, "10000": 1}}
         assert client.post(base_turno + "/cerrar", json=cierre).status_code == 404
@@ -222,6 +228,7 @@ def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch):
         corte = client.post(base_turno + "/cerrar", json=cierre).json()
         assert corte["diferencia_centavos"] == -5000
         assert corte["contado_centavos"] == 60000
+        assert client.get(ruta + "/caja").json()["ultimo_corte"] == corte
         assert client.post(base_turno + "/cerrar", json=cierre).json() == corte
         assert client.post(ruta + "/pagos", json=pago).json() == recibo
         assert client.post(ruta + "/pagos", json={**pago, "operacion": str(uuid4())}).status_code == 409

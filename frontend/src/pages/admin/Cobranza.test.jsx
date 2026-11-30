@@ -171,3 +171,31 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     HTMLDialogElement.prototype.close = cerrarAnterior;
   }
 });
+
+test('la caja disponible abre el diálogo y la caja ocupada bloquea el cobro', async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const abrirAnterior = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  let ocupada = false;
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/cobranza'
+    ? [{ id: 1, nombre: 'Finanzas' }]
+    : url.endsWith('/caja') ? { nombre: 'Caja principal', requiere_turno: true, ocupada, turno: null } : [] }));
+  const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent === texto);
+  try {
+    await act(async () => root.render(<Cobranza />));
+    expect(host.textContent).toContain('No tienes una caja abierta');
+    expect(host.querySelector('form')).toBeNull();
+    await act(async () => boton('Abrir caja').click());
+    expect(host.querySelector('dialog[open]').textContent).toContain('Fondo inicial (MXN)');
+    ocupada = true;
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    expect(host.textContent).toContain('Caja ocupada por otro usuario');
+    expect(boton('Confirmar apertura').disabled).toBe(true);
+    expect(boton('Confirmar pago y emitir recibo')).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+    HTMLDialogElement.prototype.showModal = abrirAnterior;
+  }
+});
