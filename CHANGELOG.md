@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Recibo horizontal de Cobranza — 2026-11-29
+
+El recibo vertical se reorganizó en media carta horizontal con la paleta y el membrete institucionales, folio visible, tabla del servicio, total numérico y en letra, datos de pago y firma. La reimpresión usa los datos almacenados.
+
+Prueba HTTP de descarga y permisos aprobada. Se renderizaron ejemplos ficticios de efectivo, transferencia y tarjeta con importes altos y textos extensos. Pendiente verificar el despliegue y descargar con una sesión de caja. QR, descuentos, cancelaciones, varios conceptos y datos académicos históricos requieren soporte adicional.
+
+---
+
 ## [Preparado] — Recibo institucional de Cobranza — 2026-11-27
 
 La impresión mostraba el encabezado y la dirección del navegador. SIGA genera un PDF de media carta con membrete UTECAN y datos del pago original desde el cobro o el historial. La descarga respeta el alcance del historial y conserva el folio.
