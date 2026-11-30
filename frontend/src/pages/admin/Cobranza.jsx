@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { usePeriodo } from '../../context/PeriodoContext';
+import { AutocompleteSiga, CampoBusquedaSiga, Coincidencia, EstadoSiga } from '../../components/ControlesSiga';
 import AdminLayout from '../../components/AdminLayout';
 import api from '../../hooks/useApi';
 
@@ -12,12 +14,20 @@ const botonPrincipal = boton + ' bg-emerald-700 text-white';
 const panel = 'space-y-4 rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-5';
 const tonal = 'bg-emerald-500/10 text-[color:var(--accent-success-ui)]';
 const botonTonal = boton + ' ' + tonal;
-const filtrosVacios = { q: '', desde: '', hasta: '', rango: '' };
+const filtrosVacios = { q: '', desde: '', hasta: '', rango: '', periodo: '' };
+const fechaHistorial = new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Mexico_City' });
+const fechaCorta = valor => valor ? valor.split('-').reverse().join('/') : '';
+const estiloNombre = texto => texto === texto.toLocaleUpperCase('es-MX')
+  ? texto.toLocaleLowerCase('es-MX').replace(/\p{L}[\p{L}\p{M}]*/gu, (palabra, inicio) =>
+      inicio && ['de', 'del', 'la', 'las', 'los', 'y', 'en'].includes(palabra) ? palabra : palabra[0].toLocaleUpperCase('es-MX') + palabra.slice(1))
+  : texto;
 const resumenVacio = { importe_centavos: 0, cantidad: 0, promedio_centavos: 0 };
 const iconos = {
   alumno: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
   servicio: 'M9 5H5v16h14V5h-4M9 9h6M9 13h6M9 17h4M9 3h6v4H9Z',
   pago: 'M3 6h18v12H3zM7 12h.01M17 12h.01M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+  activo: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm-4-10 3 3 5-6',
+  edificio: 'M3 21h18M6 21V5h8v16m0-11h4v11M9 9h2m-2 4h2m-2 4h2',
   total: 'M4 20h16M7 16v-4m5 4V8m5 8V4',
 };
 
@@ -38,7 +48,7 @@ function Indicadores({ filas }) {
       className="space-y-2 rounded-xl border border-[var(--surface-border)] p-3">
       <span className={'grid size-8 place-items-center rounded-lg ' + tonal}><Icono tipo={icono} /></span>
       <p className="text-sm text-[color:var(--text-secondary)]">{nombre}</p>
-      <p className="text-lg font-bold tabular-nums">{valor}</p>
+      <p className={'font-bold tabular-nums ' + (icono === 'pago' ? 'text-2xl' : 'text-lg')}>{valor}</p>
     </div>)}
   </div>;
 }
@@ -67,26 +77,37 @@ function aCentavos(valor) {
   return Number(pesos) * 100 + Number(fraccion.padEnd(2, '0'));
 }
 
-function Recibo({ recibo, descargar, ocupado }) {
+function Recibo({ recibo, descargar, imprimir, ocupado }) {
   const [formato, setFormato] = useState('a4-horizontal');
   return <section className={panel} aria-label="Recibo de pago">
-    <article className="space-y-3">
-      <h2 className="text-lg font-bold">UTECAN · Recibo interno</h2>
-      <p className="font-semibold">{recibo.folio} · {fecha(recibo.fecha)}</p>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-sm">
-        <dt>Alumno</dt><dd>{recibo.alumno} · {recibo.matricula}</dd>
-        <dt>Periodo del alumno</dt><dd>{recibo.periodo}</dd>
-        <dt>Concepto</dt><dd>{recibo.concepto}</dd>
-        <dt>Total pagado</dt><dd className="font-semibold">{dinero(recibo.importe_centavos)} MXN</dd>
-        <dt>Medio</dt><dd>{medios[recibo.medio]}</dd>
+    <div className={'space-y-1 rounded-xl p-4 ' + tonal}>
+      <EstadoSiga>Pago registrado</EstadoSiga>
+      <p className="text-4xl font-bold tabular-nums">{dinero(recibo.importe_centavos)} MXN</p>
+      <p className="font-semibold">{recibo.folio}</p>
+      <p className="text-sm text-[color:var(--text-secondary)]">{fecha(recibo.fecha)}</p>
+    </div>
+    <section className="space-y-1">
+      <h3 className="font-semibold">Información del estudiante</h3>
+      <p>{estiloNombre(recibo.alumno || "")}</p>
+      <p className="text-sm text-[color:var(--text-secondary)]">{recibo.matricula} · {recibo.periodo}</p>
+    </section>
+    <section className="space-y-1 border-t border-[var(--surface-border)] pt-3">
+      <h3 className="font-semibold">Información del servicio</h3>
+      <p>{recibo.concepto}</p>
+      {recibo.origen_departamento && <p className="text-sm text-[color:var(--text-secondary)]">{recibo.origen_departamento}</p>}
+    </section>
+    <section className="space-y-2 border-t border-[var(--surface-border)] pt-3">
+      <h3 className="font-semibold">Detalle de la operación</h3>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm [&>dd]:text-right [&>dt]:text-[color:var(--text-secondary)]">
+        <dt>Medio de pago</dt><dd>{medios[recibo.medio]}</dd>
         {recibo.referencia && <><dt>Referencia</dt><dd>{recibo.referencia}</dd></>}
         {recibo.medio === 'EFECTIVO' && <>
           <dt>Efectivo recibido</dt><dd>{dinero(recibo.recibido_centavos)}</dd>
-          <dt>Cambio</dt><dd>{dinero(recibo.cambio_centavos)}</dd>
+          <dt>Cambio entregado</dt><dd>{dinero(recibo.cambio_centavos)}</dd>
         </>}
         <dt>Registró</dt><dd>{recibo.cajero}</dd>
       </dl>
-    </article>
+    </section>
     <div className="flex flex-wrap items-end gap-3">
       <label>Formato del PDF
         <select className="input-dark mt-1" value={formato} onChange={e => setFormato(e.target.value)}>
@@ -96,7 +117,8 @@ function Recibo({ recibo, descargar, ocupado }) {
           <option value="a4-doble">A4 vertical · original y copia</option>
         </select>
       </label>
-      <button type="button" className={boton} disabled={ocupado} onClick={() => descargar(recibo, formato)}>Descargar recibo PDF</button>
+      <button type="button" className={botonPrincipal} disabled={ocupado} onClick={() => descargar(recibo, formato)}>Descargar recibo PDF</button>
+      <button type="button" className={boton} disabled={ocupado} onClick={() => imprimir(recibo, formato)}>Abrir PDF para imprimir</button>
     </div>
   </section>;
 }
@@ -172,11 +194,11 @@ function Tabulador({ base, conceptos, departamentos, actualizar }) {
     </div>
     <Indicadores filas={[
       ['servicio', 'Conceptos registrados', conceptos.length],
-      ['alumno', 'Conceptos activos', conceptos.filter(c => c.activo).length],
-      ['total', 'Áreas vinculadas', new Set(conceptos.map(c => c.origen_departamento_id).filter(Boolean)).size],
+      ['activo', 'Conceptos activos', conceptos.filter(c => c.activo).length],
+      ['edificio', 'Áreas vinculadas', new Set(conceptos.map(c => c.origen_departamento_id).filter(Boolean)).size],
     ]} />
     {incompletos > 0 && <aside className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-sm">
-      <p className="font-semibold">Datos por completar</p>
+      <EstadoSiga tono="pendiente">Datos por completar</EstadoSiga>
       <p>{incompletos === 1 ? '1 concepto tiene datos pendientes' : incompletos + ' conceptos tienen datos pendientes'} de clave o área responsable.</p>
     </aside>}
     <div className="grid gap-3 sm:grid-cols-3">
@@ -205,7 +227,7 @@ function Tabulador({ base, conceptos, departamentos, actualizar }) {
           <td className="p-2">{c.origen_departamento || <span className="text-[color:var(--accent-warning-ui)]">Falta área</span>}</td>
           <td className="p-2 tabular-nums">{c.importe_centavos == null ? 'Sin tarifa vigente' : dinero(c.importe_centavos)}
           </td>
-          <td className="p-2">{c.activo ? 'Activo' : 'Inactivo'}</td>
+          <td className="p-2"><EstadoSiga tono={c.activo ? "ok" : "neutro"}>{c.activo ? "Activo" : "Inactivo"}</EstadoSiga></td>
           <td className="p-2"><div className="flex flex-wrap gap-2">
             <button type="button" className={boton} onClick={() => empezar('editar', c)}>Editar</button>
             <button type="button" className={botonTonal} onClick={() => setTarifaDetalle(c)}>Historial de tarifas</button>
@@ -230,7 +252,7 @@ function Tabulador({ base, conceptos, departamentos, actualizar }) {
                 <strong className="tabular-nums">{dinero(t.importe_centavos)}</strong>
                 <span className={estadoTarifa === 'Vigente' ? 'rounded-full px-2 py-1 text-xs font-semibold ' + tonal : 'text-xs font-semibold'}>{estadoTarifa}</span>
               </div>
-              <p className="text-sm text-[color:var(--text-secondary)]">Desde {t.inicio}{t.fin ? ' hasta ' + t.fin : ' · Sin fecha final'}</p>
+              <p className="text-sm text-[color:var(--text-secondary)]">Desde {fechaCorta(t.inicio)}{t.fin ? ' hasta ' + fechaCorta(t.fin) : ' · Sin fecha final'}</p>
             </li>;
           })}
           {tarifaDetalle.tarifa_anterior_centavos != null && <li className="py-3 text-sm">
@@ -294,7 +316,7 @@ function Tabulador({ base, conceptos, departamentos, actualizar }) {
   </section>;
 }
 
-function Caja({ area, usuarioId }) {
+function Caja({ area, usuarioId, periodos }) {
   const base = '/cobranza/' + area.id;
   const claveOperacion = `siga:cobranza:${usuarioId}:${area.id}`;
   const [vista, setVista] = useState('pago');
@@ -318,7 +340,9 @@ function Caja({ area, usuarioId }) {
   const enCurso = useRef(false);
   const concepto = conceptos.find(c => String(c.id) === conceptoId && c.activo && c.importe_centavos != null);
   const importe = concepto?.importe_centavos || 0;
-  const diferencia = aCentavos(recibido) - importe;
+  const centavosRecibidos = aCentavos(recibido);
+  const diferencia = centavosRecibidos - importe;
+  const efectivoAtipico = Boolean(concepto && centavosRecibidos >= importe * 5 && diferencia >= 100000);
   const puedeCobrar = alumno && concepto && diferencia >= 0;
   const termino = busqueda.trim();
   const coincidencias = resultado?.termino === termino ? resultado : null;
@@ -451,15 +475,36 @@ function Caja({ area, usuarioId }) {
     cargarHistorial(null, criterios);
   };
 
-  const descargarRecibo = (pago, formato) => ejecutar(async () => {
-    const { data } = await api.get(base + '/pagos/' + pago.id + '/recibo.pdf', { responseType: 'blob', params: { formato } });
-    const url = URL.createObjectURL(data);
-    const enlace = document.createElement('a');
-    enlace.href = url;
-    enlace.download = 'Recibo_' + pago.folio + '.pdf';
-    enlace.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const obtenerRecibo = (pago, formato, ventana) => ejecutar(async () => {
+    try {
+      const { data } = await api.get(base + '/pagos/' + pago.id + '/recibo.pdf', { responseType: 'blob', params: { formato } });
+      const url = URL.createObjectURL(data);
+      if (ventana) {
+        ventana.location.href = url;
+        window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+        return;
+      }
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = 'Recibo_' + pago.folio + '.pdf';
+      enlace.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      ventana?.close();
+      throw error;
+    }
   });
+
+  const imprimirRecibo = (pago, formato) => {
+    if (enCurso.current) return;
+    const ventana = window.open('', '_blank');
+    if (!ventana) {
+      setError('Permite las ventanas emergentes para abrir el recibo o descarga el PDF.');
+      return;
+    }
+    ventana.opener = null;
+    obtenerRecibo(pago, formato, ventana);
+  };
 
   return <div className="space-y-5">
     <nav aria-label="Opciones de cobranza" className="flex flex-wrap gap-2">
@@ -487,7 +532,7 @@ function Caja({ area, usuarioId }) {
           ['Servicio', Boolean(concepto), Boolean(alumno && !concepto)],
           ['Pago', false, Boolean(alumno && concepto)],
         ].map(([nombre, listo, actual], indice) => <li key={nombre} aria-current={actual ? 'step' : undefined}
-          className={'flex items-center gap-2 rounded-full border px-3 py-1.5 ' + (listo || actual ? tonal : '')}>
+          className={'flex items-center gap-2 rounded-full border px-3 py-1.5 ' + (actual ? 'border-emerald-600 bg-emerald-700 text-white' : listo ? tonal : 'text-[color:var(--text-secondary)]')}>
           <span aria-hidden="true">{listo ? '✓' : indice + 1}</span>{nombre}
           {listo && <span className="sr-only">completado</span>}
         </li>)}
@@ -499,49 +544,39 @@ function Caja({ area, usuarioId }) {
       {alumno ? <div className="space-y-3 rounded-xl border border-[var(--surface-border)] bg-emerald-500/5 p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <p className="font-bold">{alumno.nombre}</p>
+            <p className="font-bold">{estiloNombre(alumno.nombre)}</p>
             <p className="text-sm text-[color:var(--text-secondary)]">{alumno.matricula}</p>
-            {alumno.activo != null && <p className="text-xs font-semibold">{alumno.activo ? 'Activo' : 'Inactivo'}</p>}
+            {alumno.activo != null && <EstadoSiga tono={alumno.activo ? "ok" : "neutro"}>{alumno.activo ? "Activo" : "Inactivo"}</EstadoSiga>}
           </div>
           <button type="button" className={botonTonal} disabled={ocupado}
             onClick={() => setAlumno(null)}>Cambiar alumno</button>
         </div>
         <dl className="grid gap-2 border-t border-[var(--surface-border)] pt-3 text-sm sm:grid-cols-2">
           {alumno.programa && <div className="sm:col-span-2">
-            <dt className="text-xs text-[color:var(--text-secondary)]">Programa educativo</dt><dd>{alumno.programa}</dd>
+            <dt className="text-xs text-[color:var(--text-secondary)]">Programa educativo</dt><dd>{estiloNombre(alumno.programa)}</dd>
           </div>}
           {alumno.grupo && <div><dt className="text-xs text-[color:var(--text-secondary)]">Grupo</dt>
             <dd>{[alumno.cuatrimestre && alumno.cuatrimestre + '°', alumno.grupo].filter(Boolean).join(' ')}</dd></div>}
           <div><dt className="text-xs text-[color:var(--text-secondary)]">Periodo escolar</dt><dd>{alumno.periodo}</dd></div>
         </dl>
-      </div> : <div className="space-y-2">
-        <label className="block">Matrícula, nombre o apellidos
-          <input className="input-dark mt-1" type="search" maxLength={120} disabled={ocupado || !!operacion} value={busqueda}
-            onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }}
-            onChange={e => {
-              if (e.target.value.trim() !== termino) setResultado(null);
-              setBusqueda(e.target.value);
-            }} />
-        </label>
-        {!termino && <p className="text-sm text-[color:var(--text-secondary)]">Busca un estudiante para iniciar el cobro.</p>}
-        {termino && <p role="status" className="text-sm text-[color:var(--text-secondary)]">
-          {!coincidencias ? 'Buscando alumnos…'
-            : coincidencias.error ? 'No se pudo buscar. Modifica el texto para volver a intentar.'
-              : !coincidencias.alumnos.length ? 'No se encontraron alumnos.'
-                : coincidencias.alumnos.length === 25 ? 'Se muestran hasta 25 resultados. Escribe más para precisar la búsqueda.'
-                  : 'Selecciona un alumno de la lista.'}
-        </p>}
-        {!!coincidencias?.alumnos?.length && <ul aria-label="Coincidencias de alumnos"
-          className="max-h-64 divide-y overflow-y-auto rounded-lg border border-[var(--surface-border)]">
-          {coincidencias.alumnos.map(a => <li key={a.id}>
-            <button type="button" className="block w-full px-3 py-2 text-left hover:bg-emerald-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
-              onClick={() => setAlumno(a)}>
-              <span className="block font-semibold">{a.nombre}</span>
-              <span className="block text-sm text-[color:var(--text-secondary)]">{a.matricula} · {a.periodo}</span>
-            </button>
-          </li>)}
-        </ul>}
-      </div>}
+      </div> : <AutocompleteSiga etiqueta="Matrícula, nombre o apellidos" valor={busqueda}
+        cambiar={setBusqueda} disabled={ocupado} opciones={coincidencias?.alumnos ?? []}
+        estado={!coincidencias ? 'Buscando alumnos…' : coincidencias.error
+          ? 'No se pudo buscar. Modifica el texto para volver a intentar.' : !coincidencias.alumnos.length
+            ? 'No se encontraron alumnos.' : coincidencias.alumnos.length === 25
+              ? 'Se muestran hasta 25 resultados. Escribe más para precisar la búsqueda.'
+              : coincidencias.alumnos.length + ' coincidencias'}
+        elegir={setAlumno} dibujar={a => <div className="flex items-center gap-3">
+          <span className={'grid size-8 shrink-0 place-items-center rounded-full ' + tonal}><Icono tipo="alumno" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold"><Coincidencia texto={estiloNombre(a.nombre)} consulta={termino} /></span>
+            <span className="block text-sm text-[color:var(--text-secondary)]">
+              <Coincidencia texto={a.matricula} consulta={termino} /> · {a.grupo ? 'Grupo ' + a.grupo : a.periodo}
+            </span>
+          </span>
+          <span aria-hidden="true">›</span>
+        </div>} />}
+      {!alumno && !termino && <p className="text-sm text-[color:var(--text-secondary)]">Busca un estudiante para iniciar el cobro.</p>}
       </section>
       <section className={panel}>
         <TituloTarjeta tipo="servicio">Servicio solicitado</TituloTarjeta>
@@ -574,12 +609,17 @@ function Caja({ area, usuarioId }) {
           {[100, 200, 500, 1000].map(valor => <button key={valor} type="button" className={boton} disabled={!concepto || ocupado}
             onClick={() => setRecibido(String(valor))}>{dinero(valor * 100)}</button>)}
         </div>
-        <p role="status" className={'flex min-h-12 items-center rounded-lg border border-[var(--surface-border)] px-3 text-sm font-semibold tabular-nums ' +
+        <div role="status" className={'min-h-[6rem] rounded-lg border border-[var(--surface-border)] p-4 ' +
           (concepto && recibido ? diferencia < 0 ? 'text-[color:var(--accent-warning-ui)]' : tonal : 'text-[color:var(--text-secondary)]')}>
-          {!concepto ? 'Selecciona un servicio' : !recibido ? 'Ingresa el efectivo recibido'
-            : diferencia < 0 ? 'Faltan ' + dinero(-diferencia)
-              : diferencia === 0 ? 'Importe exacto · cambio ' + dinero(0) : 'Cambio a entregar ' + dinero(diferencia)}
-        </p>
+          {concepto && recibido ? <>
+            <p className="text-xs font-semibold uppercase">{diferencia < 0 ? 'Efectivo insuficiente' : diferencia === 0 ? 'Importe exacto · cambio' : 'Cambio a entregar'}</p>
+            <p className="text-4xl font-bold tabular-nums">{diferencia < 0 ? 'Faltan ' + dinero(-diferencia) : dinero(diferencia)}</p>
+          </> : <p className="text-sm font-semibold">{concepto ? 'Ingresa el efectivo recibido' : 'Selecciona un servicio'}</p>}
+        </div>
+        {efectivoAtipico && <div role="status" className="rounded-lg bg-amber-500/10 p-3 text-sm text-[color:var(--accent-warning-ui)]">
+          <p className="font-semibold">Verifica el efectivo recibido</p>
+          <p>El importe capturado es considerablemente mayor al total. Comprueba la cantidad antes de confirmar.</p>
+        </div>}
         <button className={botonPrincipal + ' w-full'} disabled={ocupado || !puedeCobrar}>Confirmar pago y emitir recibo</button>
       </section>
     </form></>}
@@ -600,10 +640,14 @@ function Caja({ area, usuarioId }) {
         )}
       </div>
       <form className="flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); cargarHistorial(null, filtros); }}>
-        <label className="min-w-52 flex-1">Folio, matrícula o alumno
-          <input type="search" className="input-dark mt-1" maxLength={120} value={filtros.q}
-            onChange={e => setFiltros({ ...filtros, q: e.target.value })} />
-        </label>
+        <div className="min-w-52 flex-1"><CampoBusquedaSiga etiqueta="Folio, matrícula o alumno" maxLength={120}
+          valor={filtros.q} cambiar={q => setFiltros({ ...filtros, q })} /></div>
+        <label>Periodo escolar<select className="input-dark mt-1" value={filtros.periodo}
+          onChange={e => setFiltros({ ...filtros, periodo: e.target.value })}>
+          <option value="">Todos los periodos</option>
+          {[...new Set(periodos.map(p => p.clave).filter(Boolean))].map(clave =>
+            <option key={clave} value={clave}>{clave}</option>)}
+        </select></label>
         {['desde', 'hasta'].map(campo => <label key={campo}>{campo === 'desde' ? 'Desde' : 'Hasta'}
           <input type="date" className="input-dark mt-1" value={filtros[campo]}
             onChange={e => setFiltros({ ...filtros, [campo]: e.target.value, rango: '' })} />
@@ -614,13 +658,13 @@ function Caja({ area, usuarioId }) {
       {!!historial.length && <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead><tr className="border-b">{['Folio y fecha', 'Alumno', 'Servicio', 'Total', 'Estado', 'Recibo'].map(titulo =>
-            <th key={titulo} scope="col" className="p-2">{titulo}</th>)}</tr></thead>
+            <th key={titulo} scope="col" className={titulo === "Total" ? "p-2 text-right" : "p-2"}>{titulo}</th>)}</tr></thead>
           <tbody>{historial.map(p => <tr key={p.folio} className="border-b">
-            <td className="p-2"><strong>{p.folio}</strong><br />{fecha(p.fecha)}</td>
+            <td className="p-2"><strong>{p.folio}</strong><br />{fechaHistorial.format(new Date(p.fecha))}</td>
             <td className="p-2">{p.alumno}<br />{p.matricula}</td>
             <td className="p-2">{p.concepto}<br />{[p.origen_departamento, medios[p.medio]].filter(Boolean).join(' · ')}</td>
-            <td className="p-2 tabular-nums">{dinero(p.importe_centavos)}</td>
-            <td className="p-2"><span className={'rounded-full px-2 py-1 text-xs font-semibold ' + tonal}>Registrado</span></td>
+            <td className="p-2 text-right font-semibold tabular-nums">{dinero(p.importe_centavos)}</td>
+            <td className="p-2"><EstadoSiga>Registrado</EstadoSiga></td>
             <td className="p-2"><button type="button" className={boton} onClick={() => setRecibo(p)}>Ver recibo</button></td>
           </tr>)}</tbody>
         </table>
@@ -632,17 +676,18 @@ function Caja({ area, usuarioId }) {
     </section>}
     {recibo && vista === 'historial' && <PanelLateral titulo="Detalle del pago" cerrar={() => setRecibo(null)}>
       {error && <p role="alert" className="mb-3 text-sm">{error}</p>}
-      <Recibo key={recibo.id} recibo={recibo} descargar={descargarRecibo} ocupado={ocupado} />
+      <Recibo key={recibo.id} recibo={recibo} descargar={obtenerRecibo} imprimir={imprimirRecibo} ocupado={ocupado} />
     </PanelLateral>}
     {recibo && vista === 'pago' && <div ref={reciboRef} className="space-y-2 scroll-mt-4">
       <p role="status" className={'rounded-lg p-3 text-sm font-semibold ' + tonal}>Pago registrado. El recibo está disponible para descarga.</p>
-      <Recibo key={recibo.id} recibo={recibo} descargar={descargarRecibo} ocupado={ocupado} />
+      <Recibo key={recibo.id} recibo={recibo} descargar={obtenerRecibo} imprimir={imprimirRecibo} ocupado={ocupado} />
     </div>}
   </div>;
 }
 
 export default function Cobranza() {
   const { usuario } = useAuth();
+  const { periodos } = usePeriodo();
   const [areas, setAreas] = useState(null);
   const [areaId, setAreaId] = useState('');
   const [error, setError] = useState(false);
@@ -663,7 +708,7 @@ export default function Cobranza() {
       {areas?.length > 1 && <label>Departamento<select className="input-dark mt-1" value={areaId} onChange={e => setAreaId(e.target.value)}>
         {areas.map(item => <option key={item.id} value={item.id}>{item.nombre}</option>)}
       </select></label>}
-      {area && usuario && <Caja key={usuario.id + ':' + area.id} area={area} usuarioId={usuario.id} />}
+      {area && usuario && <Caja key={usuario.id + ':' + area.id} area={area} usuarioId={usuario.id} periodos={periodos} />}
     </div>
   </AdminLayout>;
 }

@@ -1,5 +1,6 @@
 from datetime import date, datetime, time, timedelta, timezone
 import os
+import unicodedata
 from secrets import token_urlsafe
 from typing import Literal
 from uuid import UUID
@@ -7,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_
+from sqlalchemy import String, case, cast, func, literal, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -129,25 +130,46 @@ def areas(db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_
     return result
 
 
+def _normalizar_busqueda(valor):
+    descompuesto = unicodedata.normalize("NFKD", valor or "")
+    return " ".join("".join(c for c in descompuesto if not unicodedata.combining(c)).lower().split())
+
+
 @router.get("/{dep_id}/alumnos")
 def buscar_alumnos(dep_id: int, q: str = Query(default="", max_length=120),
                    matricula: str = Query(default="", max_length=30),
                    db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     _acceso(db, usuario, dep_id)
-    termino = q.strip()
+    termino = _normalizar_busqueda(q)
     consulta = db.query(CatalogoAlumno)
-    matricula_exacta = func.lower(CatalogoAlumno.matricula) == (termino or matricula.strip()).lower()
+    if db.bind.dialect.name == "sqlite":
+        db.connection().connection.driver_connection.create_function(
+            "siga_normalizar_busqueda", 1, _normalizar_busqueda,
+        )
+        normalizar = func.siga_normalizar_busqueda
+    else:
+        def normalizar(campo):
+            return func.lower(func.translate(campo, "ÁÉÍÓÚÜÑáéíóúüñ", "AEIOUUNaeiouun"))
+    campos = [cast(normalizar(func.coalesce(campo, "")), String) for campo in (
+        CatalogoAlumno.matricula, CatalogoAlumno.nombres, CatalogoAlumno.apellido_paterno, CatalogoAlumno.apellido_materno,
+    )]
+    matricula_exacta = campos[0] == (termino or _normalizar_busqueda(matricula))
+    prioridad = case((matricula_exacta, 0), else_=1)
     if len(termino) >= 2:
-        campos = (CatalogoAlumno.matricula, CatalogoAlumno.nombres, CatalogoAlumno.apellido_paterno,
-                  CatalogoAlumno.apellido_materno)
         for palabra in termino.split():
-            consulta = consulta.filter(or_(*(campo.icontains(palabra, autoescape=True) for campo in campos)))
+            consulta = consulta.filter(or_(*(campo.contains(palabra, autoescape=True) for campo in campos)))
+        espacio = literal(" ")
+        nombre_completo = func.trim(campos[1] + espacio + campos[2] + espacio + campos[3])
+        nombre_invertido = func.trim(campos[2] + espacio + campos[3] + espacio + campos[1])
+        inicio_palabra = or_(*((espacio + campo).contains(" " + termino.split()[0], autoescape=True) for campo in campos[1:]))
+        prioridad = case((matricula_exacta, 0), (or_(nombre_completo == termino, nombre_invertido == termino), 1),
+                         (inicio_palabra, 2), else_=3)
     elif termino or matricula.strip():
         consulta = consulta.filter(matricula_exacta)
     else:
         return []
     alumnos = consulta.order_by(
-        matricula_exacta.desc(), CatalogoAlumno.activo.desc().nulls_last(), CatalogoAlumno.apellido_paterno,
+        prioridad, CatalogoAlumno.activo.desc().nulls_last(), CatalogoAlumno.apellido_paterno,
         CatalogoAlumno.apellido_materno, CatalogoAlumno.nombres, CatalogoAlumno.id.desc(),
     ).limit(25).all()
     return [_alumno(a) for a in alumnos]
@@ -255,8 +277,11 @@ def _pagos_visibles(db, usuario, dep_id):
 def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
               q: str = Query(default="", max_length=120), desde: date | None = None, hasta: date | None = None,
               rango: Literal["hoy", "semana", "mes"] | None = None,
+              periodo: str | None = Query(default=None, max_length=20),
               db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     filas = _pagos_visibles(db, usuario, dep_id)
+    if periodo:
+        filas = filas.filter(PagoServicio.periodo == periodo)
     if rango:
         hoy = today_mx()
         desde = {"hoy": hoy, "semana": hoy - timedelta(days=hoy.weekday()), "mes": hoy.replace(day=1)}[rango]

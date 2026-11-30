@@ -23,7 +23,7 @@ def test_caja_valida_permiso_importe_y_reintento(db, monkeypatch):
                           rol=RolUsuario.ADMINISTRATIVO, departamento_id=area.id)
     cajero = Usuario(nombre="Caja", email="caja@example.test", password_hash="test",
                      rol=RolUsuario.ADMINISTRATIVO, departamento_id=area.id)
-    alumno = CatalogoAlumno(matricula="TEST001", nombres="Alumno", apellido_paterno="Prueba",
+    alumno = CatalogoAlumno(matricula="TEST001", nombres="Álumno", apellido_paterno="Prueba",
                             apellido_materno="Caja", carrera="Sistemas", cuatrimestre=1, grupo="A",
                             periodo="SEP-DIC 2026")
     db.add_all([responsable, cajero, alumno])
@@ -69,6 +69,10 @@ def test_caja_valida_permiso_importe_y_reintento(db, monkeypatch):
         assert client.get(ruta + "/pagos", params={"q": recibo["folio"]}).json()["recibos"] == [recibo]
         hoy = client.get(ruta + "/pagos", params={"rango": "hoy"}).json()
         assert hoy["resumen"] == {"importe_centavos": 18000, "cantidad": 1, "promedio_centavos": 18000}
+        assert client.get(ruta + "/pagos", params={"periodo": alumno.periodo}).json()["resumen"] == hoy["resumen"]
+        otro_periodo = client.get(ruta + "/pagos", params={"periodo": "ENE-ABR 2026"}).json()
+        assert otro_periodo["recibos"] == []
+        assert otro_periodo["resumen"]["cantidad"] == 0
         antes = client.get(ruta + "/pagos", params={"rango": "hoy", "antes": recibo["id"]}).json()
         assert antes["recibos"] == []
         assert antes["resumen"] == hoy["resumen"]

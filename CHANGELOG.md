@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Controles compartidos de Cobranza — 2026-11-29
+
+La búsqueda muestra coincidencias priorizadas por matrícula y nombre, sin distinguir acentos. Incluye navegación con teclado y resaltado. La terminal distingue el paso actual, destaca el cambio y muestra un aviso ante efectivo atípico. El historial filtra también por periodo escolar, incluidos sus indicadores, y el detalle destaca folio, importe y estado con acceso a descarga e impresión. El tabulador reutiliza estilos de estado y ajusta los iconos.
+
+Aprobadas las pruebas de API y de interfaz y la compilación Vite. Sin migraciones. Pendiente verificar el despliegue y revisar visualmente con sesión de Finanzas.
+
+---
+
 ## [Preparado] — Refinamiento visual de Cobranza — 2026-11-29
 
 La terminal separa al estudiante del servicio, guía los pasos de registro y mantiene el espacio para cambio o faltante. Historial agrega filtros rápidos, indicadores del conjunto filtrado y detalle lateral. El tabulador identifica claves y áreas pendientes y muestra vigencias reales en un panel lateral.

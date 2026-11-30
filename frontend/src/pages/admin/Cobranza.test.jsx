@@ -1,3 +1,4 @@
+jest.mock('../../context/PeriodoContext', () => ({ usePeriodo: () => ({ periodos: [{ clave: 'SEP-DIC 2026' }] }) }));
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import api from '../../hooks/useApi';
@@ -21,7 +22,7 @@ test('muestra coincidencias al escribir e ignora respuestas de búsquedas anteri
     return Promise.resolve({ data: [{ id: 7, nombre: 'Alumna Ejemplo', matricula: 'TEST007', periodo: 'SEP-DIC 2026' }] });
   });
   const escribir = async valor => act(async () => {
-    const input = host.querySelector('input[type="search"]');
+    const input = host.querySelector('input[role="combobox"]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, valor);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
@@ -37,8 +38,8 @@ test('muestra coincidencias al escribir e ignora respuestas de búsquedas anteri
     const lista = host.querySelector('ul[aria-label="Coincidencias de alumnos"]');
     expect(lista.textContent).toContain('TEST007');
     expect(lista.textContent).not.toContain('TEST008');
-    await act(async () => lista.querySelector('button').click());
-    expect(host.querySelector('input[type="search"]')).toBeNull();
+    await act(async () => lista.querySelector('[role="option"]').click());
+    expect(host.querySelector('input[role="combobox"]')).toBeNull();
     expect(host.textContent).toContain('Cambiar alumno');
     expect(host.textContent).toContain('TEST007');
   } finally {
@@ -95,13 +96,13 @@ test('los atajos reemplazan el efectivo y bloquean cuando el importe es insufici
   const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent === texto);
   try {
     await act(async () => root.render(<Cobranza />));
-    const input = host.querySelector('input[type="search"]');
+    const input = host.querySelector('input[role="combobox"]');
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'TEST007');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await act(async () => jest.advanceTimersByTime(300));
-    await act(async () => host.querySelector('[aria-label="Coincidencias de alumnos"] button').click());
+    await act(async () => host.querySelector('[aria-label="Coincidencias de alumnos"] [role="option"]').click());
     expect(host.textContent).toContain('Sistemas');
     expect(host.textContent).toContain('4° A');
     await act(async () => {
@@ -113,7 +114,8 @@ test('los atajos reemplazan el efectivo y bloquean cuando el importe es insufici
     expect(host.textContent).toContain('Faltan $50.00');
     expect(boton('Confirmar pago y emitir recibo').disabled).toBe(true);
     await act(async () => boton('$200.00').click());
-    expect(host.textContent).toContain('Cambio a entregar $50.00');
+    expect(host.textContent).toContain('Cambio a entregar');
+    expect(host.textContent).toContain('$50.00');
     expect(boton('Confirmar pago y emitir recibo').disabled).toBe(false);
     await act(async () => boton('Importe exacto').click());
     expect(host.querySelector('input[type="number"]').value).toBe('150.00');
