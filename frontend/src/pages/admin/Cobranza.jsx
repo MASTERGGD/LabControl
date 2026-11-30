@@ -302,6 +302,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const base = '/cobranza/' + area.id;
   const claveOperacion = `siga:cobranza:${usuarioId}:${area.id}`;
   const [estadoCaja, setEstadoCaja] = useState(null);
+  const [continuarSinTurno, setContinuarSinTurno] = useState(false);
   const [mostrarApertura, setMostrarApertura] = useState(false);
   const [ultimoCorte, setUltimoCorte] = useState(null);
   const consultaCaja = useRef(0);
@@ -330,7 +331,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const centavosRecibidos = aCentavos(recibido);
   const diferencia = centavosRecibidos - importe;
   const efectivoAtipico = Boolean(concepto && centavosRecibidos >= importe * 5 && diferencia >= 100000);
-  const disponibleParaCobrar = estadoCaja && !errorCaja && !estadoCaja.ocupada && (!estadoCaja.requiere_turno || estadoCaja.turno);
+  const permitePiloto = Boolean(estadoCaja && !errorCaja && !estadoCaja.ocupada && !estadoCaja.requiere_turno && !estadoCaja.turno);
+  const disponibleParaCobrar = estadoCaja && !errorCaja && !estadoCaja.ocupada && (estadoCaja.turno || (permitePiloto && continuarSinTurno));
   const puedeCobrar = alumno && concepto && diferencia >= 0 && disponibleParaCobrar;
   const termino = busqueda.trim();
   const coincidencias = resultado?.termino === termino ? resultado : null;
@@ -342,9 +344,13 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       if (consulta !== consultaCaja.current) return;
       if (typeof data?.requiere_turno !== 'boolean') throw new Error('Estado de caja inválido');
       setEstadoCaja(data);
+      if (data.ocupada || data.requiere_turno || data.turno) setContinuarSinTurno(false);
       setErrorCaja(false);
     } catch {
-      if (consulta === consultaCaja.current) setErrorCaja(true);
+      if (consulta === consultaCaja.current) {
+        setErrorCaja(true);
+        setContinuarSinTurno(false);
+      }
     }
   }, [base]);
   useEffect(() => {
@@ -554,21 +560,32 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       {(!estadoCaja || errorCaja) ? <section className={panel} aria-label="Estado de caja">
         <p role="status">{errorCaja ? 'No se pudo consultar el estado de caja.' : 'Consultando el estado de caja…'}</p>
         {errorCaja && <button type="button" className={boton} onClick={consultarCaja}>Volver a consultar</button>}
-      </section> : estadoCaja.turno ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--surface-border)] p-3 text-sm">
-        <div><EstadoSiga>Caja abierta · Mi turno</EstadoSiga>
-          <p className="mt-1">{estadoCaja.turno.folio} · Apertura {fecha(estadoCaja.turno.abierto_en)}</p></div>
-        <button type="button" className={boton} onClick={() => setVista('caja')}>Ver caja</button>
-      </div> : <section aria-label="Estado de caja" className={panel + ' text-center'}>
-        <span aria-hidden="true" className="mx-auto grid size-10 place-items-center rounded-full bg-amber-500/10 text-[color:var(--accent-warning-ui)]"><Icono tipo="candado" /></span>
-        <h2 className="text-lg font-bold">{estadoCaja.ocupada ? 'Caja ocupada por otro usuario' : estadoCaja.ultimo_corte ? 'Turno finalizado' : estadoCaja.requiere_turno ? 'No tienes una caja abierta' : 'Caja disponible'}</h2>
-        <p className="text-sm text-[color:var(--text-secondary)]" role="status">
-          {estadoCaja.ocupada ? 'Podrás cobrar cuando la caja esté disponible y puedas abrir tu turno.'
-            : estadoCaja.requiere_turno ? 'Abre un turno para registrar pagos y emitir recibos.'
-              : 'Modo piloto. Los cobros hechos sin turno se registran en el historial.'}
-        </p>
+      </section> : estadoCaja.turno ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--surface-border)] px-3 py-2 text-sm">
+        <div className="flex items-center gap-2">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-emerald-500/10 text-[color:var(--accent-success-ui)]"><Icono tipo="pago" /></span>
+          <div><strong className="text-[color:var(--accent-success-ui)]">Caja abierta · Mi turno</strong>
+            <p className="text-xs text-[color:var(--text-secondary)]">{estadoCaja.nombre || 'Caja principal'} · {estadoCaja.turno.folio} · {fecha(estadoCaja.turno.abierto_en)}</p></div>
+        </div>
+        <button type="button" className={boton + ' !py-1.5'} onClick={() => setVista('caja')}>Ver mi caja</button>
+      </div> : <section aria-label="Estado de caja" className={permitePiloto
+        ? 'flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--surface-border)] bg-amber-500/5 p-3'
+        : panel + ' text-center'}>
+        <div>
+          {!permitePiloto && <span aria-hidden="true" className="mx-auto mb-2 grid size-10 place-items-center rounded-full bg-amber-500/10 text-[color:var(--accent-warning-ui)]"><Icono tipo="candado" /></span>}
+          <h2 className={permitePiloto ? 'text-sm font-bold' : 'text-lg font-bold'}>
+            {estadoCaja.ocupada ? 'Caja ocupada por otro usuario' : estadoCaja.ultimo_corte ? 'Turno finalizado' : estadoCaja.requiere_turno ? 'No tienes una caja abierta' : 'Caja disponible'}
+          </h2>
+          <p className="text-sm text-[color:var(--text-secondary)]" role="status">
+            {estadoCaja.ocupada ? 'Podrás cobrar cuando la caja esté disponible y puedas abrir tu turno.'
+              : estadoCaja.requiere_turno ? 'Abre un turno para registrar pagos y emitir recibos.'
+                : continuarSinTurno ? 'Modo piloto. Los recibos de esta operación quedarán sin turno asociado.'
+                  : 'Modo piloto. Abre caja para vincular tus cobros a un turno.'}
+          </p>
+        </div>
         <div className="flex flex-wrap justify-center gap-2">
-          {!estadoCaja.ocupada && <button type="button" className={botonPrincipal} onClick={() => setMostrarApertura(true)}>{estadoCaja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
-          {estadoCaja.ultimo_corte && <button type="button" className={boton} onClick={() => setUltimoCorte(estadoCaja.ultimo_corte)}>Consultar último corte</button>}
+          {!estadoCaja.ocupada && <button type="button" className={botonPrincipal + ' !py-1.5'} onClick={() => setMostrarApertura(true)}>{estadoCaja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
+          {permitePiloto && !continuarSinTurno && <button type="button" className={boton + ' !py-1.5'} onClick={() => setContinuarSinTurno(true)}>Continuar sin turno</button>}
+          {estadoCaja.ultimo_corte && <button type="button" className={boton + ' !py-1.5'} onClick={() => setUltimoCorte(estadoCaja.ultimo_corte)}>Consultar último corte</button>}
         </div>
       </section>}
       {disponibleParaCobrar && <>
@@ -639,11 +656,11 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
         </fieldset>
       </section>
       </div>
-      <section className={panel} aria-label="Resumen del cobro">
+      <section className={panel + ' !space-y-3 !p-4'} aria-label="Resumen del cobro">
         <TituloTarjeta tipo="pago">Pago en efectivo</TituloTarjeta>
-        <div className={'rounded-lg p-4 ' + tonal}>
+        <div className={'rounded-lg px-3 py-2.5 ' + tonal}>
           <p className="text-xs font-semibold uppercase">Total a cobrar</p>
-          <p className="text-4xl font-bold tabular-nums">{concepto ? dinero(importe) : '—'}</p>
+          <p className="text-3xl font-bold tabular-nums">{concepto ? dinero(importe) : '—'}</p>
         </div>
         <label className="block">Efectivo recibido
           <input className="input-dark mt-1" type="number" min="0.01" max="1000000" step="0.01" required disabled={ocupado}
@@ -651,11 +668,11 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
         </label>
         <button type="button" className={boton} disabled={!concepto || ocupado}
           onClick={() => setRecibido((importe / 100).toFixed(2))}>Importe exacto</button>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-1.5 xl:grid-cols-4">
           {[100, 200, 500, 1000].map(valor => <button key={valor} type="button" className={boton} disabled={!concepto || ocupado}
             onClick={() => setRecibido(String(valor))}>{dinero(valor * 100)}</button>)}
         </div>
-        <div role="status" className={'rounded-lg border border-[var(--surface-border)] ' + (concepto ? 'min-h-[5rem] p-3 ' : 'px-3 py-2 ') +
+        <div role="status" className={'rounded-lg border border-[var(--surface-border)] ' + (concepto ? 'px-3 py-2.5 ' : 'px-3 py-2 ') +
           (concepto && recibido ? diferencia < 0 ? 'text-[color:var(--accent-warning-ui)]' : tonal : 'text-[color:var(--text-secondary)]')}>
           {concepto && recibido ? <>
             <p className="text-xs font-semibold uppercase">{diferencia < 0 ? 'Efectivo insuficiente' : diferencia === 0 ? 'Importe exacto · cambio' : 'Cambio a entregar'}</p>

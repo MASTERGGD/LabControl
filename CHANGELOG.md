@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Elección explícita en el piloto de Cobranza — 2026-11-30
+
+Registrar pago muestra primero el estado de la caja. En piloto, una caja libre permite abrir turno o elegir explícitamente Continuar sin turno antes de mostrar el formulario. Si aparece un turno, la caja se ocupa o falla la consulta, se reinicia la elección. El resumen de efectivo y el indicador de turno usan menos altura.
+
+Pasaron 13 pruebas de interfaz, dos de API y compilación Vite. Sin migraciones. Pendientes confirmación del despliegue y validación visual con Finanzas.
+
+---
+
 ## [Preparado] — Estados operativos y apertura de caja — 2026-11-30
 
 Registrar pago distingue caja disponible, turno propio, caja ocupada y último turno finalizado. La apertura usa un diálogo compacto desde el registro o Control de caja. Se consulta el último corte propio y el estado se actualiza cada 15 segundos con la pestaña visible y al volver a enfocarla. El servidor bloquea cobros nuevos si otra persona ocupa la caja, también en piloto. Cuando la caja está disponible, el piloto permite cobrar sin turno hasta que Finanzas apruebe el requisito. El arqueo conserva el turno y el saldo al comenzar el conteo y pide recontar si cambian.

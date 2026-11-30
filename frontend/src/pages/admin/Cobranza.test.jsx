@@ -30,6 +30,8 @@ test('muestra coincidencias al escribir e ignora respuestas de búsquedas anteri
   });
   try {
     await act(async () => root.render(<Cobranza />));
+    expect(host.querySelector('input[role="combobox"]')).toBeNull();
+    await act(async () => [...host.querySelectorAll('button')].find(el => el.textContent === 'Continuar sin turno').click());
     await escribir('Al');
     await act(async () => jest.advanceTimersByTime(300));
     await escribir('Alumna');
@@ -100,6 +102,8 @@ test('los atajos reemplazan el efectivo y bloquean cuando el importe es insufici
   const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent === texto);
   try {
     await act(async () => root.render(<Cobranza />));
+    expect(host.querySelector('input[role="combobox"]')).toBeNull();
+    await act(async () => [...host.querySelectorAll('button')].find(el => el.textContent === 'Continuar sin turno').click());
     const input = host.querySelector('input[role="combobox"]');
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'TEST007');
