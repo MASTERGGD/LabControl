@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Beneficios documentados de reinscripción — 2026-11-30
+
+Cobranza permite que el cajero autorizado aplique manualmente una beca del tabulador o capture un porcentaje especial respaldado por una autorización. SIGA conserva tarifa, descuento, total y referencia y limita cada estudiante a un beneficio por cuatrimestre. Las exenciones emiten comprobante y aportan cero al efectivo. La migración ef39c7b24d10 conserva los cobros anteriores.
+
+Validación local con pruebas de API, pruebas de interfaz, compilación Vite y migración sobre SQLite. Pendiente validar con Finanzas antes de publicar en producción y habilitar la carga de respaldos cuando proceda. La fase manual conserva el folio documental.
+
+---
+
 ## [Preparado] — Cierre autenticado de sesiones — 2026-11-30
 
 Al salir, la limpieza local podía quitar el token antes de que el interceptor de Axios autenticara la solicitud de cierre. El cierre ahora envía el token capturado y mantiene la petición al navegar. Las respuestas atrasadas se descartan para el contador y un 401 de un acceso anterior no borra la sesión nueva. Los textos de la barra distinguen inicios de sesión independientes.

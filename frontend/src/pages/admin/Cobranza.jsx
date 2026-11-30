@@ -1,3 +1,4 @@
+import BeneficiosCobranza, { puntosBase } from './BeneficiosCobranza';
 import ControlCaja, { AperturaCaja } from './ControlCaja';
 import { IconoSiga as Icono } from '../../components/IconoSiga';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -9,7 +10,7 @@ import { AutocompleteSiga, CampoBusquedaSiga, Coincidencia, EstadoSiga } from '.
 import AdminLayout from '../../components/AdminLayout';
 import api from '../../hooks/useApi';
 
-const medios = { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia', TARJETA: 'Tarjeta' };
+const medios = { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia', TARJETA: 'Tarjeta', EXENTO: 'Exención de pago' };
 const boton = 'rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50';
 const botonPrincipal = boton + ' bg-emerald-700 text-[#fff]';
 const panel = 'space-y-4 rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-5';
@@ -62,7 +63,7 @@ function Recibo({ recibo, descargar, imprimir, ocupado }) {
   const [formato, setFormato] = useState('a4-horizontal');
   return <section className={panel} aria-label="Recibo de pago">
     <div className={'space-y-1 rounded-xl p-4 ' + tonal}>
-      <EstadoSiga>Pago registrado</EstadoSiga>
+      <EstadoSiga>{recibo.medio === 'EXENTO' ? 'Exención aplicada' : 'Pago registrado'}</EstadoSiga>
       <p className="text-4xl font-bold tabular-nums">{dinero(recibo.importe_centavos)} <span className="text-xs font-semibold">MXN</span></p>
       <p className="font-semibold">{recibo.folio}</p>
       <p className="text-sm text-[color:var(--text-secondary)]">{fecha(recibo.fecha)}</p>
@@ -80,6 +81,13 @@ function Recibo({ recibo, descargar, imprimir, ocupado }) {
     <section className="space-y-2 border-t border-[var(--surface-border)] pt-3">
       <h3 className="font-semibold">Detalle de la operación</h3>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm [&>dd]:text-right [&>dt]:text-[color:var(--text-secondary)]">
+        {recibo.beneficio && <>
+          <dt>Tarifa original</dt><dd>{dinero(recibo.beneficio.tarifa_centavos)}</dd>
+          <dt>Beneficio</dt><dd>{recibo.beneficio.nombre} · {recibo.beneficio.puntos_base / 100} %</dd>
+          <dt>Importe descontado</dt><dd>{dinero(recibo.beneficio.descuento_centavos)}</dd>
+          <dt>Documento</dt><dd>{recibo.beneficio.referencia}</dd>
+          <dt>Autoridad</dt><dd>{recibo.beneficio.autoridad}</dd>
+        </>}
         <dt>Medio de pago</dt><dd>{medios[recibo.medio]}</dd>
         {recibo.referencia && <><dt>Referencia</dt><dd>{recibo.referencia}</dd></>}
         {recibo.medio === 'EFECTIVO' && <>
@@ -314,6 +322,12 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const [resultado, setResultado] = useState(null);
   const [alumno, setAlumno] = useState(null);
   const [conceptoId, setConceptoId] = useState('');
+  const [beneficios, setBeneficios] = useState([]);
+  const [beneficioId, setBeneficioId] = useState('');
+  const [referenciaBeca, setReferenciaBeca] = useState('');
+  const [autoridad, setAutoridad] = useState('');
+  const [porcentaje, setPorcentaje] = useState('');
+  const [tabBeneficios, setTabBeneficios] = useState(false);
   const [recibido, setRecibido] = useState('');
   const [operacion, setOperacion] = useState(() => leerOperacion(claveOperacion));
   const [recibo, setRecibo] = useState(null);
@@ -327,13 +341,23 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const [ocupado, setOcupado] = useState(false);
   const enCurso = useRef(false);
   const concepto = conceptos.find(c => String(c.id) === conceptoId && c.activo && c.importe_centavos != null);
-  const importe = concepto?.importe_centavos || 0;
+  const tarifa = concepto?.importe_centavos || 0;
+  const compatibles = beneficios.filter(b => b.concepto_id === concepto?.id);
+  const beneficio = compatibles.find(b => String(b.id) === beneficioId);
+  const especial = beneficio && beneficio.puntos_base == null;
+  const puntos = beneficio ? (especial ? puntosBase(porcentaje) : beneficio.puntos_base) : 0;
+  const descuento = Math.floor((tarifa * (puntos || 0) + 5000) / 10000);
+  const importe = tarifa - descuento;
+  const exento = Boolean(beneficio && puntos === 10000);
+  const beneficioValido = !beneficioId || Boolean(beneficio && referenciaBeca.trim() && puntos && (!especial || autoridad.trim()));
+  const resetBeneficio = () => { setBeneficioId(''); setReferenciaBeca(''); setAutoridad(''); setPorcentaje(''); };
+
   const centavosRecibidos = aCentavos(recibido);
   const diferencia = centavosRecibidos - importe;
   const efectivoAtipico = Boolean(concepto && centavosRecibidos >= importe * 5 && diferencia >= 100000);
   const permitePiloto = Boolean(estadoCaja && !errorCaja && !estadoCaja.ocupada && !estadoCaja.requiere_turno && !estadoCaja.turno);
   const disponibleParaCobrar = estadoCaja && !errorCaja && !estadoCaja.ocupada && (estadoCaja.turno || (permitePiloto && continuarSinTurno));
-  const puedeCobrar = alumno && concepto && diferencia >= 0 && disponibleParaCobrar;
+  const puedeCobrar = alumno && concepto && beneficioValido && (exento || (importe > 0 && diferencia >= 0)) && disponibleParaCobrar;
   const termino = busqueda.trim();
   const coincidencias = resultado?.termino === termino ? resultado : null;
 
@@ -353,6 +377,15 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       }
     }
   }, [base]);
+  useEffect(() => {
+    if (vista !== 'pago') return;
+    let vigente = true;
+    api.get(base + '/beneficios', { params: {} }).then(({ data }) => {
+      if (vigente && Array.isArray(data)) setBeneficios(data);
+    }).catch(() => { if (vigente) setBeneficios([]); });
+    return () => { vigente = false; };
+  }, [base, vista]);
+
   useEffect(() => {
     if (!['caja', 'pago'].includes(vista)) return;
     consultarCaja();
@@ -437,6 +470,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     guardarOperacion(null);
     setRecibido('');
     setConceptoId('');
+    resetBeneficio();
     setResultado(null);
     setAlumno(null);
     setBusqueda('');
@@ -458,7 +492,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     ejecutar(async () => {
       const solicitud = operacion || {
         operacion: crypto.randomUUID(), alumno_id: alumno.id, concepto_id: concepto.id,
-        importe_centavos: importe, medio: 'EFECTIVO', recibido_centavos: aCentavos(recibido),
+        importe_centavos: importe, medio: 'EFECTIVO', recibido_centavos: exento ? 0 : aCentavos(recibido),
+        ...(beneficio ? { beneficio: { id: beneficio.id, referencia: referenciaBeca.trim(), ...(especial ? { autoridad: autoridad.trim(), puntos_base: puntos } : {}) } } : {}),
         ...(estadoCaja ? { turno_id: estadoCaja.turno?.id ?? null } : {}),
       };
       guardarOperacion(solicitud);
@@ -473,6 +508,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
           if (e.response.status === 409) {
             consultarCaja();
             setConceptoId('');
+            resetBeneficio();
             const { data } = await api.get(base + '/conceptos');
             setConceptos(data);
           }
@@ -489,7 +525,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     const { data } = await api.get(base + '/pagos', { params });
     setFiltrosAplicados(criterios);
     setHistorial(prev => antes ? [...prev, ...data.recibos] : data.recibos);
-    setResumenHistorial(data.resumen ?? resumenVacio);
+    setResumenHistorial({ ...(data.resumen ?? resumenVacio), beneficios: data.beneficios });
     setSiguiente(data.siguiente);
   });
 
@@ -612,7 +648,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
             {alumno.activo != null && <EstadoSiga tono={alumno.activo ? "ok" : "neutro"}>{alumno.activo ? "Activo" : "Inactivo"}</EstadoSiga>}
           </div>
           <button type="button" className={botonTonal} disabled={ocupado}
-            onClick={() => setAlumno(null)}>Cambiar alumno</button>
+            onClick={() => { setAlumno(null); resetBeneficio(); }}>Cambiar alumno</button>
         </div>
         <dl className="grid gap-2 border-t border-[var(--surface-border)] pt-3 text-sm sm:grid-cols-2">
           {alumno.programa && <div className="sm:col-span-2">
@@ -644,24 +680,45 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       <section className={panel}>
         <TituloTarjeta tipo="servicio">Servicio solicitado</TituloTarjeta>
         <fieldset disabled={ocupado} className="space-y-2">
-          <label>Concepto<select className="input-dark mt-1" value={conceptoId} onChange={e => setConceptoId(e.target.value)} required>
+          <label>Concepto<select className="input-dark mt-1" value={conceptoId} onChange={e => { setConceptoId(e.target.value); resetBeneficio(); }} required>
             <option value="">Selecciona un concepto</option>
             {conceptos.filter(c => c.activo && c.importe_centavos != null).map(c => <option key={c.id} value={c.id}>{c.nombre} · {dinero(c.importe_centavos)}</option>)}
           </select></label>
           {concepto && <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
             {concepto.clave && <><dt>Clave</dt><dd>{concepto.clave}</dd></>}
             {concepto.origen_departamento && <><dt>Área responsable</dt><dd>{concepto.origen_departamento}</dd></>}
-            <dt>Tarifa vigente</dt><dd className="font-semibold">{dinero(importe)}</dd>
+            <dt>Tarifa vigente</dt><dd className="font-semibold">{dinero(tarifa)}</dd>
           </dl>}
+          {compatibles.length > 0 && <section className="space-y-2 border-t border-[var(--surface-border)] pt-3">
+            <label className="block font-medium">Beneficio autorizado
+              <select className="input-dark mt-1" value={beneficioId} onChange={e => { resetBeneficio(); setBeneficioId(e.target.value); }}>
+                <option value="">Sin descuento</option>
+                {compatibles.map(b => <option key={b.id} value={b.id}>{b.nombre} · {b.puntos_base == null ? 'Porcentaje autorizado' : b.puntos_base / 100 + ' %'}</option>)}
+              </select>
+            </label>
+            {beneficio && <>
+              {beneficio.requisitos && <p className="text-sm text-[color:var(--text-secondary)]">{beneficio.requisitos}</p>}
+              <label className="block">Folio o referencia del documento<input className="input-dark" required maxLength={150} value={referenciaBeca} onChange={e => setReferenciaBeca(e.target.value)} /></label>
+              {especial && <>
+                <label className="block">Autoridad que autorizó<input className="input-dark" required maxLength={150} value={autoridad} onChange={e => setAutoridad(e.target.value)} /></label>
+                <label className="block">Porcentaje autorizado<input className="input-dark" required type="number" min="0.01" max="100" step="0.01" value={porcentaje} onChange={e => setPorcentaje(e.target.value)} /></label>
+              </>}
+            </>}
+          </section>}
         </fieldset>
       </section>
       </div>
       <section className={panel + ' !space-y-3 !p-4'} aria-label="Resumen del cobro">
-        <TituloTarjeta tipo="pago">Pago en efectivo</TituloTarjeta>
+        <TituloTarjeta tipo="pago">{exento ? 'Exención de pago' : 'Pago en efectivo'}</TituloTarjeta>
+        {beneficio && <dl className="grid grid-cols-2 gap-1 text-sm">
+          <dt>Tarifa original</dt><dd className="text-right">{dinero(tarifa)}</dd>
+          <dt>Descuento {puntos ? '(' + puntos / 100 + ' %)' : ''}</dt><dd className="text-right">{dinero(descuento)}</dd>
+        </dl>}
         <div className={'rounded-lg px-3 py-2.5 ' + tonal}>
           <p className="text-xs font-semibold uppercase">Total a cobrar</p>
           <p className="text-3xl font-bold tabular-nums">{concepto ? dinero(importe) : '—'}</p>
         </div>
+        {!exento && <>
         <label className="block">Efectivo recibido
           <input className="input-dark mt-1" type="number" min="0.01" max="1000000" step="0.01" required disabled={ocupado}
             value={recibido} onChange={e => setRecibido(e.target.value)} />
@@ -683,10 +740,17 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
           <p className="font-semibold">Verifica el efectivo recibido</p>
           <p>El importe capturado es considerablemente mayor al total. Comprueba la cantidad antes de confirmar.</p>
         </div>}
-        <button className={botonPrincipal + ' w-full'} disabled={ocupado || !puedeCobrar}>Confirmar pago y emitir recibo</button>
+        </>}
+        <button className={botonPrincipal + ' w-full'} disabled={ocupado || !puedeCobrar}>{exento ? 'Registrar exención y emitir comprobante' : 'Confirmar pago y emitir recibo'}</button>
       </section>
     </form></>}</>}
-    {vista === 'tabulador' && <Tabulador base={base} conceptos={conceptos} departamentos={departamentos} actualizar={setConceptos} />}
+    {vista === 'tabulador' && <div className="space-y-3">
+      <nav className="flex flex-wrap gap-2" aria-label="Secciones del tabulador">
+        <button type="button" aria-pressed={!tabBeneficios} className={!tabBeneficios ? botonTonal : boton} onClick={() => setTabBeneficios(false)}>Servicios y tarifas</button>
+        <button type="button" aria-pressed={tabBeneficios} className={tabBeneficios ? botonTonal : boton} onClick={() => setTabBeneficios(true)}>Becas y descuentos</button>
+      </nav>
+      {tabBeneficios ? <BeneficiosCobranza base={base} conceptos={conceptos} /> : <Tabulador base={base} conceptos={conceptos} departamentos={departamentos} actualizar={setConceptos} />}
+    </div>}
     {vista === 'historial' && <section className={panel}>
       <h2 className="text-xl font-bold">Historial de pagos</h2>
       {resumenHistorial && <Indicadores filas={[
@@ -694,6 +758,9 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
         ['servicio', 'Recibos emitidos', resumenHistorial.cantidad],
         ['total', 'Importe promedio', dinero(resumenHistorial.promedio_centavos)],
       ]} />}
+      {resumenHistorial?.beneficios?.descuento_centavos > 0 && <p className="text-sm text-[color:var(--text-secondary)]">
+        Tarifa original {dinero(resumenHistorial.beneficios.tarifa_centavos)} · Descuentos {dinero(resumenHistorial.beneficios.descuento_centavos)} · Exenciones {resumenHistorial.beneficios.exenciones}
+      </p>}
       <div className="flex flex-wrap gap-2" aria-label="Filtros rápidos de fecha">
         {[['hoy', 'Hoy'], ['semana', 'Esta semana'], ['mes', 'Este mes'], ['', 'Todas las fechas']].map(([rango, etiqueta]) =>
           <button key={rango} type="button" disabled={ocupado} aria-pressed={filtrosAplicados.rango === rango &&
@@ -741,7 +808,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
             <td className="p-2"><strong className="block font-semibold">{estiloNombre(p.alumno)}</strong><span className="text-[color:var(--text-secondary)]">{p.matricula}</span></td>
             <td className="p-2">{p.concepto}<br />{[p.origen_departamento, medios[p.medio]].filter(Boolean).join(' · ')}</td>
             <td className="p-2 text-right font-semibold tabular-nums">{dinero(p.importe_centavos)}</td>
-            <td className="p-2"><EstadoSiga>Registrado</EstadoSiga></td>
+            <td className="p-2"><EstadoSiga>{p.medio === 'EXENTO' ? 'Exento' : 'Registrado'}</EstadoSiga></td>
             <td className="p-2"><button type="button" className={boton} onClick={() => setRecibo(p)}>Ver recibo</button></td>
           </tr>)}</tbody>
         </table>
@@ -770,7 +837,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       <Recibo key={recibo.id} recibo={recibo} descargar={obtenerRecibo} imprimir={imprimirRecibo} ocupado={ocupado} />
     </PanelLateral>}
     {recibo && vista === 'pago' && <div ref={reciboRef} className="space-y-2 scroll-mt-4">
-      <p role="status" className={'rounded-lg p-3 text-sm font-semibold ' + tonal}>Pago registrado. El recibo está disponible para descarga.</p>
+      <p role="status" className={'rounded-lg p-3 text-sm font-semibold ' + tonal}>{recibo.medio === 'EXENTO' ? 'Exención aplicada. El comprobante está disponible para descarga.' : 'Pago registrado. El recibo está disponible para descarga.'}</p>
       <Recibo key={recibo.id} recibo={recibo} descargar={obtenerRecibo} imprimir={imprimirRecibo} ocupado={ocupado} />
     </div>}
   </div>;

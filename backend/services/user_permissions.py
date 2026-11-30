@@ -10,6 +10,8 @@ from models.usuario import RolUsuario, Usuario
 from models.usuario_permiso import UsuarioPermiso
 
 PERM_COBRANZA = "cobranza:operar"
+PERM_BECA = "cobranza:aplicar_beca"
+PERM_ESPECIAL = "cobranza:aplicar_especial"
 PERM_COMUNICADOS_WRITE = "comunicados:write"
 PERM_INVENTARIO_WRITE = "inventario:write"
 PERM_INVENTARIO_VALIDATE = "inventario:validar"

@@ -235,3 +235,67 @@ def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch):
         assert client.get(ruta + "/caja/cortes").json()["cortes"] == [corte]
         actor = responsable
         assert client.get(ruta + "/caja/cortes").json()["cortes"] == [corte]
+
+
+def test_beneficios_de_reinscripcion_se_aplican_una_vez_por_cuatrimestre(db, monkeypatch):
+    monkeypatch.delenv("COBRANZA_REQUIERE_TURNO", raising=False)
+    area = Departamento(nombre="Finanzas", clave="DAF")
+    db.add(area)
+    db.flush()
+    responsable = Usuario(nombre="Responsable", email="becas@prueba.test", password_hash="test",
+                          rol=RolUsuario.ADMINISTRATIVO, departamento_id=area.id)
+    db.add(responsable)
+    db.flush()
+    area.responsable_id = responsable.id
+    alumnos = [CatalogoAlumno(matricula=f"BECA{i}", nombres="Alumno", apellido_paterno="Prueba",
+                              apellido_materno="Beca", carrera="Sistemas", cuatrimestre=1, grupo="A",
+                              periodo="SEP-DIC 2026") for i in range(5)]
+    db.add_all(alumnos)
+    db.commit()
+    app = FastAPI()
+    app.include_router(cobranza.router)
+    app.include_router(departamentos.router)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: responsable
+    ruta = f"/cobranza/{area.id}"
+
+    with TestClient(app) as client:
+        concepto = client.post(ruta + "/conceptos", json={"nombre": "Reinscripción", "importe_centavos": 150000}).json()
+        inicio = today_mx().isoformat()
+        ofertas = [None]
+        for clave, puntos in (("BANDA", 3000), ("PROMEDIO", 5000), ("EXENTO", 10000), ("ESPECIAL", None)):
+            alta = client.post(ruta + "/beneficios", json={"concepto_id": concepto["id"], "clave": clave,
+                               "nombre": clave, "puntos_base": puntos, "area_responsable": "Servicios Escolares", "inicio": inicio})
+            assert alta.status_code == 201
+            ofertas.append(alta.json())
+        assert client.get(ruta + "/beneficios").json() == []
+        denegado = {"operacion": str(uuid4()), "alumno_id": alumnos[0].id, "concepto_id": concepto["id"],
+                    "medio": "EFECTIVO", "importe_centavos": 105000, "recibido_centavos": 105000,
+                    "beneficio": {"id": ofertas[1]["id"], "referencia": "Prueba"}}
+        assert client.post(ruta + "/pagos", json=denegado).status_code == 403
+        for permiso in ("cobranza:aplicar_beca", "cobranza:aplicar_especial"):
+            assert client.patch(f"/departamentos/{area.id}/permisos", json={
+                "usuario_id": responsable.id, "permiso": permiso, "activo": True,
+            }).status_code == 200
+        assert len(client.get(ruta + "/beneficios").json()) == 4
+        recibos = []
+        for i, neto in enumerate((150000, 105000, 75000, 0, 116250)):
+            pago = {"operacion": str(uuid4()), "alumno_id": alumnos[i].id, "concepto_id": concepto["id"],
+                    "medio": "EFECTIVO", "importe_centavos": neto, "recibido_centavos": neto}
+            if i:
+                pago["beneficio"] = {"id": ofertas[i]["id"], "referencia": f"Folio-{i}"}
+            if i == 4:
+                pago["beneficio"].update({"autoridad": "Rectoría", "puntos_base": 2250})
+            alta = client.post(ruta + "/pagos", json=pago)
+            assert alta.status_code == 200, alta.text
+            recibos.append(alta.json())
+            assert alta.json()["importe_centavos"] == neto
+            if i:
+                assert alta.json()["beneficio"]["descuento_centavos"] == 150000 - neto
+                assert client.post(ruta + "/pagos", json=pago).json() == alta.json()
+                assert client.post(ruta + "/pagos", json={**pago, "operacion": str(uuid4())}).status_code == 409
+            assert client.get(ruta + f"/pagos/{alta.json()['id']}/recibo.pdf").content.startswith(b"%PDF-")
+        assert recibos[3]["medio"] == "EXENTO"
+        historial = client.get(ruta + "/pagos").json()
+        assert historial["resumen"]["importe_centavos"] == 446250
+        assert historial["beneficios"] == {"exenciones": 1, "descuento_centavos": 303750, "tarifa_centavos": 750000}

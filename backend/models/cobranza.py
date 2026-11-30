@@ -61,14 +61,36 @@ class TurnoCaja(Base):
     denominaciones = Column(JSON, nullable=True)
 
 
+class BeneficioCobro(Base):
+    __tablename__ = "cobranza_beneficios"
+    __table_args__ = (UniqueConstraint("concepto_id", "clave", name="uq_cobranza_beneficio_clave"),)
+
+    id = Column(Integer, primary_key=True)
+    concepto_id = Column(Integer, ForeignKey("cobranza_conceptos.id"), nullable=False)
+    clave = Column(String(40), nullable=False)
+    nombre = Column(String(150), nullable=False)
+    puntos_base = Column(Integer, nullable=True)
+    area_responsable = Column(String(150), nullable=False)
+    requisitos = Column(String(500), nullable=True)
+    inicio = Column(Date, nullable=False)
+    fin = Column(Date, nullable=True)
+    activo = Column(Boolean, nullable=False, default=True)
+
+
 class PagoServicio(Base):
     __tablename__ = "cobranza_pagos"
-    __table_args__ = (UniqueConstraint("departamento_id", "operacion", name="uq_cobranza_operacion"),)
+    __table_args__ = (
+        UniqueConstraint("departamento_id", "operacion", name="uq_cobranza_operacion"),
+        Index("uq_cobranza_beneficio_alumno_periodo", "matricula", "periodo", unique=True,
+              postgresql_where=text("beneficio_id IS NOT NULL"), sqlite_where=text("beneficio_id IS NOT NULL")),
+    )
 
     id = Column(Integer, primary_key=True)
     departamento_id = Column(Integer, ForeignKey("departamentos.id"), nullable=False)
     operacion = Column(String(36), nullable=False)
     turno_id = Column(Integer, ForeignKey("cobranza_turnos.id", name="fk_cobranza_pago_turno"), nullable=True, index=True)
+    beneficio_id = Column(Integer, ForeignKey("cobranza_beneficios.id", name="fk_cobranza_pago_beneficio"), nullable=True)
+    beneficio = Column(JSON, nullable=True)
     codigo_verificacion = Column(String(32), nullable=True, unique=True, index=True)
     alumno_id = Column(Integer, ForeignKey("catalogo_alumnos.id", ondelete="SET NULL"), nullable=True)
     concepto_id = Column(Integer, ForeignKey("cobranza_conceptos.id"), nullable=False)

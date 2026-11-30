@@ -266,7 +266,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
   }, [onClose]);
 
   const toggle = async (usuario, permiso, campo, extra = {}) => {
-    if (usuario.es_responsable && permiso !== 'inventario:validar') return;
+    if (usuario.es_responsable && !['inventario:validar', 'cobranza:aplicar_beca', 'cobranza:aplicar_especial'].includes(permiso)) return;
     const activo = !usuario[campo];
     if (permiso === 'cobranza:operar' && activo &&
       !window.confirm(`¿Conceder a ${usuario.nombre} permiso para registrar cobros y consultar sus recibos?`)) return;
@@ -334,6 +334,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                     {isSuperAdmin && <th className="px-3 py-3 text-center font-semibold" title="Consultar y validar activos con alcance institucional.">Institucional</th>}
                     {mostrarServiciosEscolares && <th className="px-3 py-3 text-center font-semibold" title="Gestionar alumnos y estudios socioeconómicos.">Escolares</th>}
                     {mostrarCobranza && <th className="px-3 py-3 text-center font-semibold" title="Registrar cobros en efectivo y consultar los recibos propios.">Cobranza</th>}
+                    {mostrarCobranza && <><th className="px-3 py-3 text-center">Becas</th><th className="px-3 py-3 text-center">Descuento especial</th></>}
                     {mostrarDivisionCarrera && <th className="px-3 py-3 text-center font-semibold" title="Gestionar el catálogo académico.">Materias</th>}
                     <th className="px-3 py-3 text-center font-semibold" title="Emitir y gestionar avisos oficiales del departamento.">Comunicados</th>
                   </tr>
@@ -414,6 +415,13 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                             onChange={() => toggle(u, 'cobranza:operar', 'puede_cobrar')} />
                         </td>
                       )}
+                      {mostrarCobranza && [['Becas', 'cobranza:aplicar_beca', 'puede_aplicar_beca'],
+                        ['Descuento especial', 'cobranza:aplicar_especial', 'puede_aplicar_especial']].map(([nombre, permiso, campo]) =>
+                        <td key={permiso} className="px-3 py-3 text-center">
+                          <input type="checkbox" className="accent-emerald-600" aria-label={nombre + ' para ' + u.nombre}
+                            checked={!!u[campo]} disabled={u.rol !== 'ADMINISTRATIVO' || savingId === u.id}
+                            onChange={() => toggle(u, permiso, campo)} />
+                        </td>)}
                       {mostrarDivisionCarrera && (
                         <td className="px-3 py-3 text-center">
                           <input

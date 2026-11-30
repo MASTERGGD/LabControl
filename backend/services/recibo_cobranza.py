@@ -18,7 +18,7 @@ TEXTO = colors.HexColor("#172B27")
 SECUNDARIO = colors.HexColor("#435A53")
 BORDE = colors.HexColor("#CCDAD4")
 CLARO = colors.HexColor("#EDF6F1")
-MEDIOS = {"EFECTIVO": "Efectivo", "TRANSFERENCIA": "Transferencia", "TARJETA": "Tarjeta"}
+MEDIOS = {"EFECTIVO": "Efectivo", "TRANSFERENCIA": "Transferencia", "TARJETA": "Tarjeta", "EXENTO": "Exención de pago"}
 
 UNIDADES = (
     "cero", "un", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve",
@@ -164,7 +164,7 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
     fecha = as_mx(recibo["fecha"]).strftime("%d/%m/%Y · %H:%M h")
     identificacion = tabla(
         [[[p("RECIBO INTERNO DE PAGO", titulo), p(f"Fecha del pago: {fecha}", etiqueta)],
-          recuadro(p("PAGO REGISTRADO", estado), ancho * .22 - 12)]],
+          recuadro(p("EXENCIÓN APLICADA" if recibo["medio"] == "EXENTO" else "PAGO REGISTRADO", estado), ancho * .22 - 12)]],
         [.78, .22],
         [("VALIGN", (1, 0), (1, 0), "MIDDLE")],
     )
@@ -177,10 +177,12 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
         [("SPAN", (0, 0), (2, 0)), ("BACKGROUND", (0, 0), (-1, 0), CLARO)],
     )
     pagado = _pesos(recibo["importe_centavos"])
+    beneficio = recibo.get("beneficio")
+    tarifa = _pesos(beneficio["tarifa_centavos"]) if beneficio else pagado
     conceptos = tabla(
         [[p("CONCEPTO", cabecera), p("CANT.", cabecera_derecha),
           p("PRECIO UNIT.", cabecera_derecha), p("IMPORTE", cabecera_derecha)],
-         [p(recibo["concepto"]), p("1", derecha), p(pagado, derecha), p(pagado, derecha)]],
+         [p(recibo["concepto"]), p("1", derecha), p(tarifa, derecha), p(tarifa, derecha)]],
         [.55, .10, .17, .18],
         [("BACKGROUND", (0, 0), (-1, 0), VERDE), ("BACKGROUND", (0, 1), (-1, 1), CLARO)],
     )
@@ -191,6 +193,9 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
         [("BACKGROUND", (1, 0), (2, 0), CLARO), ("VALIGN", (1, 0), (2, 0), "MIDDLE")],
     )
     campos_pago = [("Forma de pago", MEDIOS.get(recibo["medio"], recibo["medio"]))]
+    if beneficio:
+        campos_pago.append(("Beneficio", beneficio["nombre"]))
+        campos_pago.append(("Descuento", _pesos(beneficio["descuento_centavos"])))
     if recibo["referencia"]:
         campos_pago.append(("Referencia", recibo["referencia"]))
     if recibo["medio"] == "EFECTIVO":
