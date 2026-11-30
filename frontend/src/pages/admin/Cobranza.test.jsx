@@ -18,6 +18,7 @@ test('muestra coincidencias al escribir e ignora respuestas de búsquedas anteri
   let responderAnterior;
   api.get.mockImplementation((url, options) => {
     if (url === '/cobranza') return Promise.resolve({ data: [{ id: 1 }] });
+    if (url.endsWith('/caja')) return Promise.resolve({ data: { requiere_turno: false, turno: null } });
     if (url.endsWith('/conceptos')) return Promise.resolve({ data: [] });
     if (options.params.q === 'Al') return new Promise(resolve => { responderAnterior = resolve; });
     return Promise.resolve({ data: [{ id: 7, nombre: 'Alumna Ejemplo', matricula: 'TEST007', periodo: 'SEP-DIC 2026' }] });
@@ -57,6 +58,7 @@ test('recupera el folio de una operación conservada al recargar, sin volver a c
   sessionStorage.setItem(clave, JSON.stringify({ operacion, importe_centavos: 15000, recibido_centavos: 20000 }));
   api.get.mockImplementation(url => {
     if (url === '/cobranza') return Promise.resolve({ data: [{ id: 1 }] });
+    if (url.endsWith('/caja')) return Promise.resolve({ data: { requiere_turno: false, turno: null } });
     if (url.endsWith('/conceptos')) return Promise.resolve({ data: [] });
     return Promise.resolve({
       data: { folio: 'CJ-00000001', medio: 'EFECTIVO', fecha: '2026-11-27T18:00:00Z' },
@@ -83,6 +85,7 @@ test('los atajos reemplazan el efectivo y bloquean cuando el importe es insufici
   global.IS_REACT_ACT_ENVIRONMENT = true;
   api.get.mockImplementation(url => {
     if (url === '/cobranza') return Promise.resolve({ data: [{ id: 1 }] });
+    if (url.endsWith('/caja')) return Promise.resolve({ data: { requiere_turno: false, turno: null } });
     if (url.endsWith('/conceptos')) return Promise.resolve({ data: [{
       id: 8, nombre: 'Constancia', importe_centavos: 15000, activo: true,
     }] });
@@ -142,6 +145,7 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
   };
   api.get.mockImplementation(url => {
     if (url === '/cobranza') return Promise.resolve({ data: [{ id: 1 }] });
+    if (url.endsWith('/caja')) return Promise.resolve({ data: { requiere_turno: false, turno: null } });
     if (url.endsWith('/conceptos')) return Promise.resolve({ data: [] });
     return Promise.resolve({ data: { recibos: [recibo], siguiente: 12,
       resumen: { cantidad: 31, importe_centavos: 465000, promedio_centavos: 15000 } } });

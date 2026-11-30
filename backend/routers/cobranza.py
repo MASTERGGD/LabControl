@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 from database import get_db
 from dependencies import get_current_user
 from models.catalogo import CatalogoAlumno
-from models.cobranza import ConceptoCobro, PagoServicio, TarifaCobro
+from models.cobranza import ConceptoCobro, PagoServicio, TarifaCobro, TurnoCaja
 from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
 from services.recibo_cobranza import MEDIOS, generar_recibo_pdf, importe_con_letra
@@ -24,6 +24,8 @@ from services.user_permissions import PERM_COBRANZA, es_departamento_finanzas, t
 
 router = APIRouter(prefix="/cobranza", tags=["Cobranza"])
 MAX_CENTAVOS = 100_000_000
+MAX_ARQUEO_CENTAVOS = 10_000_000_000
+DENOMINACIONES = (100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5)
 
 
 def _acceso(db, usuario, departamento_id, gestionar=False):
@@ -54,7 +56,7 @@ def _recibo(p):
     return {
         "id": p.id, "folio": f"CJ-{p.id:08d}", "fecha": fecha, "alumno": p.alumno, "matricula": p.matricula,
         "periodo": p.periodo, "concepto": p.concepto, "origen_departamento": p.origen_departamento,
-        "cajero": p.cajero, "medio": p.medio,
+        "cajero": p.cajero, "medio": p.medio, "turno_id": p.turno_id,
         "importe_centavos": p.importe_centavos, "recibido_centavos": p.recibido_centavos,
         "cambio_centavos": p.recibido_centavos - p.importe_centavos, "referencia": p.referencia,
     }
@@ -112,6 +114,7 @@ class PagoIn(BaseModel):
     medio: Literal["EFECTIVO", "TRANSFERENCIA", "TARJETA"]
     recibido_centavos: int | None = Field(default=None, gt=0, le=MAX_CENTAVOS)
     referencia: str | None = Field(default=None, max_length=120)
+    turno_id: int | None = Field(default=None, gt=0)
 
 
 @router.get("")
@@ -365,9 +368,166 @@ def verificar_recibo(respuesta: Response, codigo: str = Path(pattern=r"^[A-Za-z0
     }
 
 
+class AperturaIn(BaseModel):
+    operacion: UUID
+    fondo_centavos: int = Field(ge=0, le=MAX_CENTAVOS, strict=True)
+    nota: str | None = Field(default=None, max_length=500)
+
+
+class CierreIn(BaseModel):
+    esperado_centavos: int = Field(ge=0, strict=True)
+    contado_centavos: int | None = Field(default=None, ge=0, le=MAX_ARQUEO_CENTAVOS, strict=True)
+    denominaciones: dict[int, int] | None = Field(default=None, max_length=len(DENOMINACIONES))
+    nota: str | None = Field(default=None, max_length=500)
+
+
+def _requiere_turno():
+    return os.getenv("COBRANZA_REQUIERE_TURNO", "").lower() in ("1", "true")
+
+
+def _bloquear_caja(db, usuario, dep_id):
+    # Apertura, cobro y cierre comparten el candado de la caja principal.
+    db.query(Departamento).filter_by(id=dep_id).populate_existing().with_for_update().first()
+    _acceso(db, usuario, dep_id)
+
+
+def _turno_abierto(db, dep_id):
+    return db.query(TurnoCaja).filter_by(departamento_id=dep_id, cerrado_en=None).first()
+
+
+def _fecha_utc(valor):
+    return valor.replace(tzinfo=timezone.utc) if valor and not valor.tzinfo else valor
+
+
+def _serializar_turno(db, turno):
+    if turno.cerrado_en:
+        cobros, recibos = turno.cobros_corte_centavos, turno.recibos_corte
+    else:
+        cobros, recibos = db.query(
+            func.coalesce(func.sum(PagoServicio.importe_centavos), 0), func.count(PagoServicio.id),
+        ).filter(PagoServicio.turno_id == turno.id).one()
+    esperado = turno.fondo_centavos + cobros
+    return {
+        "id": turno.id, "folio": f"TC-{turno.id:06d}", "cajero": turno.cajero,
+        "abierto_en": _fecha_utc(turno.abierto_en), "cerrado_en": _fecha_utc(turno.cerrado_en),
+        "fondo_centavos": turno.fondo_centavos, "cobros_centavos": cobros, "recibos": recibos,
+        "esperado_centavos": esperado, "contado_centavos": turno.contado_centavos,
+        "diferencia_centavos": turno.contado_centavos - esperado if turno.cerrado_en else None,
+        "nota_apertura": turno.nota_apertura, "nota_corte": turno.nota_corte,
+        "denominaciones": turno.denominaciones,
+    }
+
+
+@router.get("/{dep_id}/caja")
+def caja_actual(dep_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    gestionar = _acceso(db, usuario, dep_id)
+    activo = _turno_abierto(db, dep_id)
+    propio = activo is not None and activo.cajero_id == usuario.id
+    return {
+        "nombre": "Caja principal", "requiere_turno": _requiere_turno(), "ocupada": activo is not None and not propio,
+        "turno": _serializar_turno(db, activo) if propio else None,
+        "turno_departamental": _serializar_turno(db, activo) if activo and gestionar and not propio else None,
+        "denominaciones": DENOMINACIONES,
+    }
+
+
+@router.get("/{dep_id}/caja/cortes")
+def cortes_caja(dep_id: int, antes: int | None = Query(None, gt=0),
+                db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    gestionar = _acceso(db, usuario, dep_id)
+    consulta = db.query(TurnoCaja).filter(TurnoCaja.departamento_id == dep_id, TurnoCaja.cerrado_en.isnot(None))
+    if not gestionar:
+        consulta = consulta.filter_by(cajero_id=usuario.id)
+    if antes:
+        consulta = consulta.filter(TurnoCaja.id < antes)
+    filas = consulta.order_by(TurnoCaja.id.desc()).limit(21).all()
+    return {"cortes": [_serializar_turno(db, turno) for turno in filas[:20]],
+            "siguiente": filas[19].id if len(filas) > 20 else None}
+
+
+@router.post("/{dep_id}/caja/abrir")
+def abrir_caja(dep_id: int, data: AperturaIn, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    _bloquear_caja(db, usuario, dep_id)
+    nota = (data.nota or "").strip() or None
+    anterior = db.query(TurnoCaja).filter_by(departamento_id=dep_id, operacion=str(data.operacion)).first()
+    if anterior:
+        if (anterior.cajero_id, anterior.fondo_centavos, anterior.nota_apertura) != (usuario.id, data.fondo_centavos, nota):
+            raise HTTPException(409, "La referencia de apertura ya está en uso")
+        return _serializar_turno(db, anterior)
+    if _turno_abierto(db, dep_id):
+        raise HTTPException(409, "La caja principal ya tiene un turno abierto")
+    turno = TurnoCaja(departamento_id=dep_id, cajero_id=usuario.id, cajero=usuario.nombre,
+                      operacion=str(data.operacion), fondo_centavos=data.fondo_centavos,
+                      nota_apertura=nota, abierto_en=datetime.now(timezone.utc))
+    db.add(turno)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "La caja cambió. Actualiza su estado antes de volver a abrirla.")
+    return _serializar_turno(db, turno)
+
+
+def _obtener_turno(db, dep_id, turno_id, usuario, gestionar=False):
+    turno = db.query(TurnoCaja).filter_by(id=turno_id, departamento_id=dep_id).first()
+    if turno is None or (not gestionar and turno.cajero_id != usuario.id):
+        raise HTTPException(404, "Turno no encontrado")
+    return turno
+
+
+@router.get("/{dep_id}/caja/{turno_id}/movimientos")
+def movimientos_turno(dep_id: int, turno_id: int, antes: int | None = Query(None, gt=0),
+                      db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    gestionar = _acceso(db, usuario, dep_id)
+    _obtener_turno(db, dep_id, turno_id, usuario, gestionar)
+    consulta = db.query(PagoServicio).filter_by(departamento_id=dep_id, turno_id=turno_id)
+    if antes:
+        consulta = consulta.filter(PagoServicio.id < antes)
+    filas = consulta.order_by(PagoServicio.id.desc()).limit(31).all()
+    return {"recibos": [_recibo(pago) for pago in filas[:30]],
+            "siguiente": filas[29].id if len(filas) > 30 else None}
+
+
+@router.post("/{dep_id}/caja/{turno_id}/cerrar")
+def cerrar_caja(dep_id: int, turno_id: int, data: CierreIn,
+               db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    _bloquear_caja(db, usuario, dep_id)
+    turno = _obtener_turno(db, dep_id, turno_id, usuario)
+    denominaciones = None
+    contado = data.contado_centavos
+    if data.denominaciones is not None:
+        if contado is not None or any(
+            valor not in DENOMINACIONES or cantidad < 0 or cantidad > 100_000
+            for valor, cantidad in data.denominaciones.items()
+        ):
+            raise HTTPException(422, "Revisa las denominaciones y cantidades del arqueo")
+        denominaciones = {str(valor): cantidad for valor, cantidad in data.denominaciones.items() if cantidad}
+        contado = sum(int(valor) * cantidad for valor, cantidad in denominaciones.items())
+    if contado is None or contado > MAX_ARQUEO_CENTAVOS:
+        raise HTTPException(422, "Captura un total contado válido")
+    nota = (data.nota or "").strip() or None
+    resumen = _serializar_turno(db, turno)
+    if resumen["esperado_centavos"] != data.esperado_centavos:
+        raise HTTPException(409, "El efectivo esperado cambió. Revisa los movimientos y vuelve a contar.")
+    if turno.cerrado_en:
+        if (contado, denominaciones, nota) != (turno.contado_centavos, turno.denominaciones, turno.nota_corte):
+            raise HTTPException(409, "El turno ya tiene un corte registrado")
+        return resumen
+    if contado != data.esperado_centavos and not nota:
+        raise HTTPException(422, "Anota la diferencia encontrada durante el arqueo")
+    turno.cobros_corte_centavos = resumen["cobros_centavos"]
+    turno.recibos_corte = resumen["recibos"]
+    turno.contado_centavos = contado
+    turno.nota_corte = nota
+    turno.denominaciones = denominaciones
+    turno.cerrado_en = datetime.now(timezone.utc)
+    db.commit()
+    return _serializar_turno(db, turno)
+
+
 @router.post("/{dep_id}/pagos")
 def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
-    _acceso(db, usuario, dep_id)
+    _bloquear_caja(db, usuario, dep_id)
     efectivo = data.medio == "EFECTIVO"
     referencia = (data.referencia or "").strip() or None
     recibido = data.recibido_centavos if efectivo else data.importe_centavos
@@ -383,6 +543,8 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
             usuario.id, data.alumno_id, data.concepto_id, data.importe_centavos, recibido, data.medio, referencia
         ):
             raise HTTPException(409, "La referencia de operación ya está en uso")
+        if "turno_id" in data.model_fields_set and pago.turno_id != data.turno_id:
+            raise HTTPException(409, "La referencia pertenece a otro turno")
         return _recibo(pago)
 
     anterior = operacion.first()
@@ -390,6 +552,12 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
         return repetir(anterior)
     if not efectivo:
         raise HTTPException(422, "Los cobros nuevos se registran únicamente en efectivo")
+    activo = _turno_abierto(db, dep_id)
+    turno_id = activo.id if activo and activo.cajero_id == usuario.id else None
+    if "turno_id" in data.model_fields_set and data.turno_id != turno_id:
+        raise HTTPException(409, "El turno de caja cambió. Actualiza el estado antes de cobrar.")
+    if turno_id is None and _requiere_turno():
+        raise HTTPException(409, "Abre tu turno de caja antes de cobrar.")
     concepto = db.query(ConceptoCobro).filter_by(id=data.concepto_id, departamento_id=dep_id, activo=True).with_for_update().first()
     anterior = operacion.first()
     if anterior:
@@ -400,7 +568,7 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
     if not alumno:
         raise HTTPException(404, "Alumno no encontrado")
     origen = db.get(Departamento, concepto.origen_departamento_id) if concepto.origen_departamento_id else None
-    pago = PagoServicio(departamento_id=dep_id, operacion=str(data.operacion), alumno_id=alumno.id,
+    pago = PagoServicio(departamento_id=dep_id, turno_id=turno_id, operacion=str(data.operacion), alumno_id=alumno.id,
                        concepto_id=concepto.id, cajero_id=usuario.id, matricula=alumno.matricula,
                        alumno=_alumno(alumno)["nombre"], periodo=alumno.periodo, concepto=concepto.nombre,
                        cajero=usuario.nombre, importe_centavos=data.importe_centavos,

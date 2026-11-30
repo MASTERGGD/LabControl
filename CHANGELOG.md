@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Control de caja en Cobranza — 2026-11-30
+
+Cobranza incorpora una caja principal por departamento financiero, apertura con fondo, vínculo automático del recibo al turno propio, consulta de movimientos, arqueo por importe o denominaciones y corte con observación si hay diferencia. El historial conserva recibos sin turno. Los operadores ven sus cortes y Finanzas puede consultarlos por departamento. El cierre y el cobro usan el mismo bloqueo en PostgreSQL. Mi espacio de trabajo muestra el turno propio.
+
+Modo piloto. COBRANZA_REQUIERE_TURNO permite exigir el turno después de la prueba operativa y queda desactivado por defecto. La migración aditiva f5a142cb701e se verificó con datos simulados en SQLite y generación de SQL para PostgreSQL. La cadena completa desde cero en SQLite se detiene en una migración histórica de fichas ajena a Caja. Pasaron 12 pruebas de interfaz, dos de API y compilación Vite. Pendientes despliegue y jornada piloto con Finanzas.
+
+---
+
 ## [Preparado] — Listado y asistente de Comunicados — 2026-11-30
 
 El listado usa tarjetas compactas, búsqueda institucional, fechas dd/mm/aaaa y filtros de vigencia calculados antes de paginar. Ver lecturas permanece visible y las acciones secundarias y respaldos pasan a menús. El asistente conserva los cuatro pasos, vuelve explícita la selección de audiencia y corrige el conteo de docentes para Tutoría. Organiza las opciones y muestra una vista previa que comparte el estilo del contenido con la vista de lectura.

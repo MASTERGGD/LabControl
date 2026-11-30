@@ -159,3 +159,72 @@ def test_caja_valida_permiso_importe_y_reintento(db, monkeypatch):
         assert client.get(ruta_pdf).status_code == 403
         app.dependency_overrides.pop(get_current_user)
         assert client.get("/cobranza/verificar/" + codigo).status_code == 200
+
+
+def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch):
+    area = Departamento(nombre="Finanzas", clave="DAF")
+    db.add(area)
+    db.flush()
+    responsable = Usuario(nombre="Responsable", email="responsable@prueba.test", password_hash="test",
+                          rol=RolUsuario.ADMINISTRATIVO, departamento_id=area.id)
+    cajero = Usuario(nombre="Caja", email="caja@prueba.test", password_hash="test",
+                     rol=RolUsuario.ADMINISTRATIVO, departamento_id=area.id)
+    alumno = CatalogoAlumno(matricula="CAJA001", nombres="Alumno", apellido_paterno="Prueba", apellido_materno="Caja",
+                            carrera="Sistemas", cuatrimestre=1, grupo="A", periodo="SEP-DIC 2026")
+    db.add_all([responsable, cajero, alumno])
+    db.flush()
+    area.responsable_id = responsable.id
+    db.commit()
+
+    ruta = f"/cobranza/{area.id}"
+    app = FastAPI()
+    app.include_router(cobranza.router)
+    app.include_router(departamentos.router)
+    app.dependency_overrides[get_db] = lambda: db
+    actor = responsable
+    app.dependency_overrides[get_current_user] = lambda: actor
+    monkeypatch.delenv("COBRANZA_REQUIERE_TURNO", raising=False)
+
+    with TestClient(app) as client:
+        asignacion = {"usuario_id": cajero.id, "permiso": "cobranza:operar", "activo": True}
+        assert client.patch(f"/departamentos/{area.id}/permisos", json=asignacion).status_code == 200
+        concepto = client.post(ruta + "/conceptos", json={"nombre": "Constancia", "importe_centavos": 15000}).json()
+        actor = cajero
+        pago = {"operacion": str(uuid4()), "alumno_id": alumno.id, "concepto_id": concepto["id"],
+                "medio": "EFECTIVO", "importe_centavos": 15000, "recibido_centavos": 20000, "turno_id": None}
+        assert client.post(ruta + "/pagos", json=pago).json()["turno_id"] is None
+        monkeypatch.setenv("COBRANZA_REQUIERE_TURNO", "1")
+        pago["operacion"] = str(uuid4())
+        assert client.post(ruta + "/pagos", json=pago).status_code == 409
+        apertura = {"operacion": str(uuid4()), "fondo_centavos": 50000}
+        turno = client.post(ruta + "/caja/abrir", json=apertura).json()
+        assert client.post(ruta + "/caja/abrir", json=apertura).json() == turno
+        assert client.post(ruta + "/caja/abrir", json={**apertura, "operacion": str(uuid4())}).status_code == 409
+        assert client.post(ruta + "/pagos", json=pago).status_code == 409
+        pago["turno_id"] = turno["id"]
+        recibo = client.post(ruta + "/pagos", json=pago).json()
+        assert recibo["cambio_centavos"] == 5000
+        assert recibo["turno_id"] == turno["id"]
+        caja = client.get(ruta + "/caja").json()
+        assert caja["turno"]["esperado_centavos"] == 65000
+        assert caja["turno"]["recibos"] == 1
+
+        base_turno = ruta + f"/caja/{turno['id']}"
+        actor = responsable
+        assert client.get(ruta + "/caja").json()["turno_departamental"]["id"] == turno["id"]
+        assert client.get(base_turno + "/movimientos").json()["recibos"] == [recibo]
+        cierre = {"esperado_centavos": 65000, "denominaciones": {"50000": 1, "10000": 1}}
+        assert client.post(base_turno + "/cerrar", json=cierre).status_code == 404
+        actor = cajero
+        assert client.post(base_turno + "/cerrar", json={**cierre, "esperado_centavos": 50000}).status_code == 409
+        assert client.post(base_turno + "/cerrar", json=cierre).status_code == 422
+        cierre["nota"] = "Diferencia observada durante el conteo"
+        corte = client.post(base_turno + "/cerrar", json=cierre).json()
+        assert corte["diferencia_centavos"] == -5000
+        assert corte["contado_centavos"] == 60000
+        assert client.post(base_turno + "/cerrar", json=cierre).json() == corte
+        assert client.post(ruta + "/pagos", json=pago).json() == recibo
+        assert client.post(ruta + "/pagos", json={**pago, "operacion": str(uuid4())}).status_code == 409
+        assert client.get(ruta + "/caja/cortes").json()["cortes"] == [corte]
+        actor = responsable
+        assert client.get(ruta + "/caja/cortes").json()["cortes"] == [corte]

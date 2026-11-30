@@ -1,3 +1,4 @@
+import ControlCaja from './ControlCaja';
 import { IconoSiga as Icono } from '../../components/IconoSiga';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -86,6 +87,7 @@ function Recibo({ recibo, descargar, imprimir, ocupado }) {
           <dt>Cambio entregado</dt><dd>{dinero(recibo.cambio_centavos)}</dd>
         </>}
         <dt>Registró</dt><dd>{recibo.cajero}</dd>
+        <dt>Turno de caja</dt><dd>{recibo.turno_id ? 'TC-' + String(recibo.turno_id).padStart(6, '0') : 'Sin turno asociado'}</dd>
       </dl>
     </section>
     <div className="flex flex-wrap items-end gap-3">
@@ -299,6 +301,8 @@ function Tabulador({ base, conceptos, departamentos, actualizar }) {
 function Caja({ area, usuarioId, periodos, vistaInicial }) {
   const base = '/cobranza/' + area.id;
   const claveOperacion = `siga:cobranza:${usuarioId}:${area.id}`;
+  const [estadoCaja, setEstadoCaja] = useState(null);
+  const [errorCaja, setErrorCaja] = useState(false);
   const [vista, setVista] = useState(() => leerOperacion(claveOperacion) ? 'pago' : vistaInicial);
   const [conceptos, setConceptos] = useState([]);
   const [departamentos, setDepartamentos] = useState(null);
@@ -323,9 +327,21 @@ function Caja({ area, usuarioId, periodos, vistaInicial }) {
   const centavosRecibidos = aCentavos(recibido);
   const diferencia = centavosRecibidos - importe;
   const efectivoAtipico = Boolean(concepto && centavosRecibidos >= importe * 5 && diferencia >= 100000);
-  const puedeCobrar = alumno && concepto && diferencia >= 0;
+  const puedeCobrar = alumno && concepto && diferencia >= 0 && estadoCaja && (!estadoCaja.requiere_turno || estadoCaja.turno);
   const termino = busqueda.trim();
   const coincidencias = resultado?.termino === termino ? resultado : null;
+
+  const consultarCaja = async () => {
+    try {
+      const { data } = await api.get(base + '/caja');
+      if (typeof data?.requiere_turno !== 'boolean') return;
+      setEstadoCaja(data);
+      setErrorCaja(false);
+    } catch {
+      setErrorCaja(true);
+    }
+  };
+  useEffect(() => { consultarCaja(); }, [base]);
 
   useEffect(() => {
     if (recibo && vista === 'pago') reciboRef.current?.scrollIntoView?.({ block: 'start' });
@@ -418,16 +434,19 @@ function Caja({ area, usuarioId, periodos, vistaInicial }) {
       const solicitud = operacion || {
         operacion: crypto.randomUUID(), alumno_id: alumno.id, concepto_id: concepto.id,
         importe_centavos: importe, medio: 'EFECTIVO', recibido_centavos: aCentavos(recibido),
+        ...(estadoCaja ? { turno_id: estadoCaja.turno?.id ?? null } : {}),
       };
       guardarOperacion(solicitud);
       setRecibo(null);
       try {
         const { data } = await api.post(base + '/pagos', solicitud);
         mostrarRecibo(data);
+        consultarCaja();
       } catch (e) {
         if ([404, 409, 422].includes(e.response?.status)) {
           guardarOperacion(null);
           if (e.response.status === 409) {
+            consultarCaja();
             setConceptoId('');
             const { data } = await api.get(base + '/conceptos');
             setConceptos(data);
@@ -492,11 +511,12 @@ function Caja({ area, usuarioId, periodos, vistaInicial }) {
 
   return <div className="space-y-5">
     <nav aria-label="Opciones de cobranza" className="flex flex-wrap gap-2">
-      {Object.entries({ pago: 'Registrar pago', historial: 'Historial', ...(area.gestionar && { tabulador: 'Tabulador' }) })
+      {Object.entries({ pago: 'Registrar pago', caja: 'Control de caja', historial: 'Historial', ...(area.gestionar && { tabulador: 'Tabulador' }) })
         .map(([id, nombre]) => <button key={id} type="button" disabled={ocupado || !!operacion} aria-pressed={vista === id}
           className={vista === id ? botonTonal : boton} onClick={() => {
             setVista(id); setError(''); setRecibo(null);
             if (id === 'historial') cargarHistorial(null);
+            if (id === 'caja' || id === 'pago') consultarCaja();
           }}>{nombre}</button>)}
     </nav>
     {error && <p role="alert" className="rounded-lg border border-red-500/30 p-3">{error}</p>}
@@ -509,7 +529,20 @@ function Caja({ area, usuarioId, periodos, vistaInicial }) {
         <button type="button" className={boton} disabled={ocupado} onClick={registrar}>Reintentar el mismo cobro</button>
       </div>
     </section>}
+    {vista === 'caja' && <ControlCaja base={base} area={area} caja={estadoCaja} actualizar={consultarCaja} errorCaja={errorCaja} />}
     {vista === 'pago' && !operacion && <>
+      {!estadoCaja && <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
+        {errorCaja ? 'No se pudo consultar el estado de caja.' : 'Consultando el estado de caja…'}
+        {errorCaja && <button type="button" className={boton} onClick={consultarCaja}>Volver a consultar</button>}
+      </div>}
+      {estadoCaja && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--surface-border)] p-3 text-sm">
+        <div>
+          <EstadoSiga tono={estadoCaja.turno ? 'ok' : 'neutro'}>{estadoCaja.turno ? 'Caja principal · Turno activo' : 'Sin turno asociado'}</EstadoSiga>
+          {estadoCaja.turno && <p className="mt-1">{estadoCaja.turno.folio} · Apertura {fecha(estadoCaja.turno.abierto_en)}</p>}
+          {!estadoCaja.turno && estadoCaja.requiere_turno && <p className="mt-1">Abre tu turno para registrar pagos.</p>}
+        </div>
+        <button type="button" className={boton} onClick={() => { setVista('caja'); consultarCaja(); }}>Ver caja</button>
+      </div>}
       <ol aria-label="Pasos del cobro" className="flex flex-wrap gap-2 text-sm">
         {[
           ['Estudiante', Boolean(alumno), !alumno],
@@ -699,7 +732,7 @@ export default function Cobranza() {
   }, []);
   const area = areas?.find(item => String(item.id) === areaId);
   const destino = parametros.get('vista');
-  const vistaInicial = destino === 'historial' || (destino === 'tabulador' && area?.gestionar) ? destino : 'pago';
+  const vistaInicial = ['historial', 'caja'].includes(destino) || (destino === 'tabulador' && area?.gestionar) ? destino : 'pago';
   return <AdminLayout>
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">Cobranza</h1>

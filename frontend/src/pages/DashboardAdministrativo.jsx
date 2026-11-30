@@ -13,6 +13,7 @@ const tarjeta = contorno + ' bg-[var(--surface-panel)]';
 const secundario = 'text-sm text-[color:var(--text-secondary)]';
 const historial = '/admin/cobranza?vista=historial';
 const inventario = '/admin/inventario';
+const controlCaja = '/admin/cobranza?vista=caja';
 
 function Herramienta({ titulo, detalle, to, onClick, principal, icono, fila }) {
   const base = 'flex items-center justify-between gap-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600';
@@ -42,8 +43,12 @@ function ActividadCobranza({ usuarioId, departamentoId }) {
         const area = areas.find(item => String(item.id) === String(departamentoId));
         if (!vigente) return;
         if (!area) { setResultado({ sinAcceso: true }); return; }
-        const { data } = await api.get('/cobranza/' + area.id + '/pagos', { params: { rango: 'hoy' } });
-        if (vigente) setResultado({ ...data, delDepartamento: area.gestionar });
+        const base = '/cobranza/' + area.id;
+        const [{ data }, caja] = await Promise.all([
+          api.get(base + '/pagos', { params: { rango: 'hoy' } }),
+          api.get(base + '/caja').then(res => res.data).catch(() => null),
+        ]);
+        if (vigente) setResultado({ ...data, turno: caja?.turno, delDepartamento: area.gestionar });
       } catch {
         if (vigente) setResultado({ error: true });
       }
@@ -60,6 +65,18 @@ function ActividadCobranza({ usuarioId, departamentoId }) {
     </header>
     {!resultado && <p role="status" className={secundario}>Consultando operaciones de hoy…</p>}
     {resultado?.error && <p role="status" className={secundario}>No se pudo consultar la actividad de hoy.</p>}
+    {resultado?.turno && <div className={tarjeta + ' bg-emerald-500/5'}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h3 className="font-semibold">Mi turno de caja · {resultado.turno.folio}</h3>
+        <Link to={controlCaja} className="text-sm font-semibold text-[color:var(--accent-success-ui)]">Consultar mi caja</Link>
+      </div>
+      <p className={secundario}>Caja principal · Apertura {fecha(resultado.turno.abierto_en)}</p>
+      <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
+        <div><dt className={secundario}>Fondo inicial</dt><dd>{dinero(resultado.turno.fondo_centavos)}</dd></div>
+        <div><dt className={secundario}>Cobros del turno</dt><dd>{dinero(resultado.turno.cobros_centavos)}</dd></div>
+        <div><dt className={secundario}>Recibos del turno</dt><dd>{resultado.turno.recibos}</dd></div>
+      </dl>
+    </div>}
     {resultado?.resumen && <>
       <dl className="grid gap-3 sm:grid-cols-2">
         <div className="rounded-xl bg-emerald-500/10 p-3">
@@ -109,6 +126,7 @@ export default function DashboardAdministrativo() {
         <div className="grid gap-3 sm:grid-cols-2">
           {activos && can('inventario:validar') && <Herramienta icono={<IconoSiga tipo="activo" />} titulo="Validaciones pendientes" detalle="Revisar activos pendientes en tu ámbito autorizado" to={inventario + '?estado_admin=BORRADOR'} principal={responsable} />}
           {cobranza && <Herramienta icono={<IconoSiga tipo="pago" />} titulo="Registrar pago" detalle="Cobrar servicios universitarios en efectivo" to="/admin/cobranza" principal={!responsable} />}
+          {cobranza && <Herramienta icono={<IconoSiga tipo="pago" />} titulo="Control de caja" detalle="Abrir, consultar o cerrar tu turno" to={controlCaja} />}
           {cobranza && <Herramienta icono={<IconoSiga tipo="recibo" />} titulo="Historial de pagos" detalle={responsable ? 'Consultar los recibos del departamento' : 'Consultar tus recibos'} to={historial} />}
           {cobranza && responsable && <Herramienta icono={<IconoSiga tipo="servicio" />} titulo="Tabulador" detalle="Administrar conceptos y tarifas" to="/admin/cobranza?vista=tabulador" />}
           {activos && can('inventario:write') && <Herramienta icono={iconoMenu(inventario)} titulo="Capturar activos" detalle="Registrar bienes en tu ámbito autorizado" to={inventario + '?nuevo=1'} principal={!cobranza && !can('inventario:validar')} />}

@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import BigInteger, Index, JSON, text, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import relationship
 from database import Base
 
@@ -36,6 +36,31 @@ class TarifaCobro(Base):
     concepto = relationship("ConceptoCobro", back_populates="tarifas")
 
 
+class TurnoCaja(Base):
+    __tablename__ = "cobranza_turnos"
+    __table_args__ = (
+        Index("uq_cobranza_turno_abierto", "departamento_id", unique=True,
+              postgresql_where=text("cerrado_en IS NULL"), sqlite_where=text("cerrado_en IS NULL")),
+        Index("ix_cobranza_turnos_departamento_id", "departamento_id", "id"),
+        UniqueConstraint("departamento_id", "operacion", name="uq_cobranza_apertura_operacion"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    departamento_id = Column(Integer, ForeignKey("departamentos.id"), nullable=False)
+    cajero_id = Column(Integer, ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True)
+    cajero = Column(String(200), nullable=False)
+    operacion = Column(String(36), nullable=False)
+    fondo_centavos = Column(BigInteger, nullable=False)
+    abierto_en = Column(DateTime(timezone=True), nullable=False)
+    nota_apertura = Column(String(500), nullable=True)
+    cerrado_en = Column(DateTime(timezone=True), nullable=True)
+    cobros_corte_centavos = Column(BigInteger, nullable=True)
+    recibos_corte = Column(Integer, nullable=True)
+    contado_centavos = Column(BigInteger, nullable=True)
+    nota_corte = Column(String(500), nullable=True)
+    denominaciones = Column(JSON, nullable=True)
+
+
 class PagoServicio(Base):
     __tablename__ = "cobranza_pagos"
     __table_args__ = (UniqueConstraint("departamento_id", "operacion", name="uq_cobranza_operacion"),)
@@ -43,6 +68,7 @@ class PagoServicio(Base):
     id = Column(Integer, primary_key=True)
     departamento_id = Column(Integer, ForeignKey("departamentos.id"), nullable=False)
     operacion = Column(String(36), nullable=False)
+    turno_id = Column(Integer, ForeignKey("cobranza_turnos.id", name="fk_cobranza_pago_turno"), nullable=True, index=True)
     codigo_verificacion = Column(String(32), nullable=True, unique=True, index=True)
     alumno_id = Column(Integer, ForeignKey("catalogo_alumnos.id", ondelete="SET NULL"), nullable=True)
     concepto_id = Column(Integer, ForeignKey("cobranza_conceptos.id"), nullable=False)
