@@ -14,7 +14,8 @@ from routers import cobranza, departamentos
 
 def test_caja_valida_permiso_importe_y_reintento(db):
     area = Departamento(nombre="Dirección de Administración y Finanzas", clave="DAF")
-    db.add(area)
+    escolares = Departamento(nombre="Servicios Escolares", clave="DSE")
+    db.add_all([area, escolares])
     db.flush()
     responsable = Usuario(nombre="Responsable", email="responsable@example.test", password_hash="test",
                           rol=RolUsuario.ADMINISTRATIVO, departamento_id=area.id)
@@ -43,7 +44,7 @@ def test_caja_valida_permiso_importe_y_reintento(db):
         actor = responsable
         assert client.patch(permisos, json=asignacion).json()["puede_cobrar"]
         tarifa = {"nombre": "Constancia", "importe_centavos": 18000}
-        alta = client.post(ruta + "/conceptos", json=tarifa)
+        alta = client.post(ruta + "/conceptos", json={**tarifa, "origen_departamento_id": escolares.id})
         assert alta.status_code == 201
         concepto_id = alta.json()["id"]
         actor = cajero
@@ -56,8 +57,18 @@ def test_caja_valida_permiso_importe_y_reintento(db):
         assert client.get(ruta + "/alumnos", params={"q": "%%"}).json() == []
         pago = {"operacion": str(uuid4()), "alumno_id": alumno.id, "concepto_id": concepto_id,
                 "medio": "EFECTIVO", "importe_centavos": 18000, "recibido_centavos": 20000}
+        assert client.post(ruta + "/pagos", json={**pago, "medio": "TRANSFERENCIA",
+                                                   "referencia": "PRUEBA"}).status_code == 422
         assert client.post(ruta + "/pagos", json={**pago, "recibido_centavos": 10000}).status_code == 422
         recibo = client.post(ruta + "/pagos", json=pago).json()
+        assert recibo["origen_departamento"] == "Servicios Escolares"
+        assert client.get(ruta + "/operaciones/" + pago["operacion"]).json() == recibo
+        assert client.get(ruta + "/pagos", params={"q": recibo["folio"]}).json()["recibos"] == [recibo]
+        assert client.get(ruta + "/pagos", params={"q": "TEST001"}).json()["recibos"] == [recibo]
+        assert client.get(ruta + "/pagos", params={"hasta": "2000-01-01"}).json()["recibos"] == []
+        actor = responsable
+        assert client.get(ruta + "/operaciones/" + pago["operacion"]).status_code == 404
+        actor = cajero
         assert recibo["cambio_centavos"] == 2000
         ruta_pdf = ruta + f"/pagos/{recibo['id']}/recibo.pdf"
         pdf = client.get(ruta_pdf)

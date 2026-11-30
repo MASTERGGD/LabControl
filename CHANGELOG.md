@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Cobranza en efectivo y recuperación de operaciones — 2026-11-29
+
+La terminal separa alumno y concepto del resumen de efectivo, calcula el cambio y conserva la operación durante una recarga de la pestaña. El servidor permite recuperar el folio al cajero que lo registró y limita los cobros nuevos a efectivo. El historial filtra por folio, alumno, matrícula y fechas. El tabulador distingue el área que presta el servicio y conserva su nombre en los nuevos pagos.
+
+Aprobadas la compilación Vite, las pruebas de interfaz y API y la migración aditiva reversible da27b38fd651 en SQLite. Pendiente verificar Railway y revisar con sesión de caja. Apertura, arqueo, corte y cancelaciones quedan para las siguientes etapas.
+
+---
+
 ## [Preparado] — Formatos de impresión y verificación móvil — 2026-11-29
 
 Cobranza conserva A4 horizontal y agrega media carta, A4 vertical individual y A4 vertical con original y copia. El recibo compacta el membrete y alinea los datos, QR y firma. La verificación pública conserva el código y presenta el importe, la fecha y hora de México, la forma de pago y los estados de consulta.

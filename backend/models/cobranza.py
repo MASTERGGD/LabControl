@@ -7,6 +7,8 @@ class ConceptoCobro(Base):
 
     id = Column(Integer, primary_key=True)
     departamento_id = Column(Integer, ForeignKey("departamentos.id"), nullable=False)
+    origen_departamento_id = Column(Integer, ForeignKey("departamentos.id", ondelete="SET NULL",
+                                                        name="fk_cobranza_concepto_origen"), nullable=True)
     nombre = Column(String(150), nullable=False)
     importe_centavos = Column(Integer, nullable=False)
     activo = Column(Boolean, nullable=False, default=True)
@@ -27,6 +29,7 @@ class PagoServicio(Base):
     alumno = Column(String(300), nullable=False)
     periodo = Column(String(20), nullable=False)
     concepto = Column(String(150), nullable=False)
+    origen_departamento = Column(String(150), nullable=True)
     cajero = Column(String(200), nullable=False)
     importe_centavos = Column(Integer, nullable=False)
     recibido_centavos = Column(Integer, nullable=False)

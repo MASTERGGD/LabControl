@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 import os
 from secrets import token_urlsafe
 from typing import Literal
@@ -18,6 +18,7 @@ from models.cobranza import ConceptoCobro, PagoServicio
 from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
 from services.recibo_cobranza import MEDIOS, generar_recibo_pdf, importe_con_letra
+from services.timezone import MEXICO_TZ
 from services.user_permissions import PERM_COBRANZA, es_departamento_finanzas, tiene_permiso_departamento
 
 router = APIRouter(prefix="/cobranza", tags=["Cobranza"])
@@ -50,7 +51,8 @@ def _recibo(p):
     fecha = p.creado_en if p.creado_en.tzinfo else p.creado_en.replace(tzinfo=timezone.utc)
     return {
         "id": p.id, "folio": f"CJ-{p.id:08d}", "fecha": fecha, "alumno": p.alumno, "matricula": p.matricula,
-        "periodo": p.periodo, "concepto": p.concepto, "cajero": p.cajero, "medio": p.medio,
+        "periodo": p.periodo, "concepto": p.concepto, "origen_departamento": p.origen_departamento,
+        "cajero": p.cajero, "medio": p.medio,
         "importe_centavos": p.importe_centavos, "recibido_centavos": p.recibido_centavos,
         "cambio_centavos": p.recibido_centavos - p.importe_centavos, "referencia": p.referencia,
     }
@@ -60,6 +62,7 @@ class ConceptoIn(BaseModel):
     nombre: str = Field(min_length=2, max_length=150)
     importe_centavos: int = Field(gt=0, le=MAX_CENTAVOS)
     activo: bool = True
+    origen_departamento_id: int | None = Field(default=None, gt=0)
 
 
 class PagoIn(BaseModel):
@@ -118,7 +121,8 @@ def conceptos(dep_id: int, db: Session = Depends(get_db), usuario: Usuario = Dep
     rows = db.query(ConceptoCobro).filter_by(departamento_id=dep_id)
     if not gestionar:
         rows = rows.filter_by(activo=True)
-    return [{"id": c.id, "nombre": c.nombre, "importe_centavos": c.importe_centavos, "activo": c.activo}
+    return [{"id": c.id, "nombre": c.nombre, "importe_centavos": c.importe_centavos, "activo": c.activo,
+             "origen_departamento_id": c.origen_departamento_id}
             for c in rows.order_by(ConceptoCobro.nombre)]
 
 
@@ -129,6 +133,11 @@ def _guardar_concepto(db: Session, concepto: ConceptoCobro, data: ConceptoIn):
     concepto.nombre = nombre
     concepto.importe_centavos = data.importe_centavos
     concepto.activo = data.activo
+    if "origen_departamento_id" in data.model_fields_set:
+        origen = db.get(Departamento, data.origen_departamento_id) if data.origen_departamento_id else None
+        if data.origen_departamento_id and (not origen or not origen.activo) and data.origen_departamento_id != concepto.origen_departamento_id:
+            raise HTTPException(422, "Selecciona un departamento de origen activo")
+        concepto.origen_departamento_id = origen.id if origen else None
     db.add(concepto)
     db.commit()
     return {"id": concepto.id}
@@ -161,12 +170,39 @@ def _pagos_visibles(db, usuario, dep_id):
 
 @router.get("/{dep_id}/pagos")
 def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
+              q: str = Query(default="", max_length=120), desde: date | None = None, hasta: date | None = None,
               db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     filas = _pagos_visibles(db, usuario, dep_id)
+    termino = q.strip()
+    if termino:
+        filtros = [PagoServicio.matricula.icontains(termino, autoescape=True),
+                   PagoServicio.alumno.icontains(termino, autoescape=True)]
+        folio = termino.upper().removeprefix("CJ-")
+        if folio.isascii() and folio.isdigit() and len(folio) <= 10 and int(folio) <= 2_147_483_647:
+            filtros.append(PagoServicio.id == int(folio))
+        filas = filas.filter(or_(*filtros))
+    if desde and hasta and desde > hasta:
+        raise HTTPException(422, "La fecha inicial debe ser anterior o igual a la final")
+    if desde:
+        filas = filas.filter(PagoServicio.creado_en >= datetime.combine(desde, time.min, MEXICO_TZ).astimezone(timezone.utc))
+    if hasta and hasta < date.max:
+        limite = datetime.combine(hasta + timedelta(days=1), time.min, MEXICO_TZ).astimezone(timezone.utc)
+        filas = filas.filter(PagoServicio.creado_en < limite)
     if antes:
         filas = filas.filter(PagoServicio.id < antes)
     pagos = filas.order_by(PagoServicio.id.desc()).limit(31).all()
     return {"recibos": [_recibo(p) for p in pagos[:30]], "siguiente": pagos[29].id if len(pagos) > 30 else None}
+
+
+@router.get("/{dep_id}/operaciones/{operacion}")
+def recuperar_pago(dep_id: int, operacion: UUID, respuesta: Response, db: Session = Depends(get_db),
+                   usuario: Usuario = Depends(get_current_user)):
+    _acceso(db, usuario, dep_id)
+    pago = db.query(PagoServicio).filter_by(departamento_id=dep_id, cajero_id=usuario.id, operacion=str(operacion)).first()
+    if not pago:
+        raise HTTPException(404, "El cobro todavía no aparece registrado", headers={"Cache-Control": "no-store"})
+    respuesta.headers["Cache-Control"] = "no-store"
+    return _recibo(pago)
 
 
 @router.get("/{dep_id}/pagos/{pago_id}/recibo.pdf", response_class=Response)
@@ -232,16 +268,23 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
     anterior = operacion.first()
     if anterior:
         return repetir(anterior)
+    if not efectivo:
+        raise HTTPException(422, "Los cobros nuevos se registran únicamente en efectivo")
     concepto = db.query(ConceptoCobro).filter_by(id=data.concepto_id, departamento_id=dep_id, activo=True).with_for_update().first()
+    anterior = operacion.first()
+    if anterior:
+        return repetir(anterior)
     if not concepto or concepto.importe_centavos != data.importe_centavos:
         raise HTTPException(409, "La tarifa cambió o ya no está activa. Actualiza el tabulador.")
     alumno = db.get(CatalogoAlumno, data.alumno_id)
     if not alumno:
         raise HTTPException(404, "Alumno no encontrado")
+    origen = db.get(Departamento, concepto.origen_departamento_id) if concepto.origen_departamento_id else None
     pago = PagoServicio(departamento_id=dep_id, operacion=str(data.operacion), alumno_id=alumno.id,
                        concepto_id=concepto.id, cajero_id=usuario.id, matricula=alumno.matricula,
                        alumno=_alumno(alumno)["nombre"], periodo=alumno.periodo, concepto=concepto.nombre,
                        cajero=usuario.nombre, importe_centavos=concepto.importe_centavos,
+                       origen_departamento=origen.nombre if origen else None,
                        recibido_centavos=recibido, medio=data.medio, referencia=referencia,
                        creado_en=datetime.now(timezone.utc))
     db.add(pago)
