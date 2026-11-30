@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from database import get_db
 from dependencies import get_current_user
+from models.auditoria import AuditLog
 from models.catalogo import CatalogoAlumno
 from models.cobranza import PagoServicio
 from models.departamento import Departamento
@@ -119,6 +120,12 @@ def test_caja_valida_permiso_importe_y_reintento(db, monkeypatch):
         actor = cajero
         assert client.get(ruta + "/pagos").json()["recibos"] == [recibo]
         actor = responsable
+        otro_recibo = client.post(ruta + "/pagos", json={**pago, "operacion": str(uuid4())}).json()
+        assert otro_recibo["id"] != recibo["id"]
+        assert client.get(ruta + "/pagos", params={"rango": "hoy"}).json()["resumen"]["cantidad"] == 2
+        actor = cajero
+        assert client.get(ruta + "/pagos", params={"rango": "hoy"}).json()["resumen"]["cantidad"] == 1
+        actor = responsable
         hoy = today_mx()
         tarifas = ruta + f"/conceptos/{concepto_id}/tarifas"
         assert client.post(tarifas, json={"importe_centavos": 21000, "inicio": (hoy + timedelta(days=1)).isoformat()}).status_code == 201
@@ -143,6 +150,10 @@ def test_caja_valida_permiso_importe_y_reintento(db, monkeypatch):
         assert catalogo[futuro.json()["id"]]["importe_centavos"] is None
         assert catalogo[futuro.json()["id"]]["tarifas"][0]["importe_centavos"] == 10000
         assert not client.patch(permisos, json={**asignacion, "activo": False}).json()["puede_cobrar"]
+        cambios = db.query(AuditLog).filter_by(accion="CAMBIAR_PERMISO_DEPARTAMENTO", recurso_id=area.id).all()
+        assert [(r.usuario_id, r.detalle["usuario_id"], r.detalle["activo"]) for r in cambios] == [
+            (responsable.id, cajero.id, True), (responsable.id, cajero.id, False),
+        ]
         actor = cajero
         assert client.get(ruta + "/pagos").status_code == 403
         assert client.get(ruta_pdf).status_code == 403

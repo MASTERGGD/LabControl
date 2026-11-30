@@ -265,6 +265,8 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
   const toggle = async (usuario, permiso, campo, extra = {}) => {
     if (usuario.es_responsable && permiso !== 'inventario:validar') return;
     const activo = !usuario[campo];
+    if (permiso === 'cobranza:operar' && activo &&
+      !window.confirm(`¿Conceder a ${usuario.nombre} permiso para registrar cobros y consultar sus recibos?`)) return;
     setSavingId(usuario.id);
     try {
       const { data } = await api.patch(`/departamentos/${departamento.id}/permisos`, {
@@ -311,6 +313,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
           </button>
         </div>
         <div className="p-6 overflow-y-auto min-h-0">
+          <p className="mb-3 text-sm text-[color:var(--text-secondary)]">Las casillas marcadas indican permisos asignados. Las casillas deshabilitadas del responsable se conceden por su función, cuando aplican.</p>
           {loading ? (
             <div className="h-40 rounded-xl bg-white/5 animate-pulse" />
           ) : usuarios.length === 0 ? (
@@ -321,13 +324,13 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                 <thead className="sticky top-0 z-10 bg-slate-950/95 backdrop-blur border-b border-white/10">
                   <tr className="text-[11px] uppercase tracking-wide text-slate-400">
                     <th className="px-4 py-3 font-semibold">Usuario</th>
-                    <th className="px-3 py-3 text-center font-semibold">Captura</th>
-                    <th className="px-3 py-3 text-center font-semibold">Validacion</th>
-                    {isSuperAdmin && <th className="px-3 py-3 text-center font-semibold">Institucional</th>}
-                    {mostrarServiciosEscolares && <th className="px-3 py-3 text-center font-semibold">Escolares</th>}
-                    {mostrarCobranza && <th className="px-3 py-3 text-center font-semibold">Cobranza</th>}
-                    {mostrarDivisionCarrera && <th className="px-3 py-3 text-center font-semibold">Materias</th>}
-                    <th className="px-3 py-3 text-center font-semibold">Comunicados</th>
+                    <th className="px-3 py-3 text-center font-semibold" title="Registrar y editar activos del ámbito autorizado.">Captura</th>
+                    <th className="px-3 py-3 text-center font-semibold" title="Revisar y validar activos del departamento.">Validación</th>
+                    {isSuperAdmin && <th className="px-3 py-3 text-center font-semibold" title="Consultar y validar activos con alcance institucional.">Institucional</th>}
+                    {mostrarServiciosEscolares && <th className="px-3 py-3 text-center font-semibold" title="Gestionar alumnos y estudios socioeconómicos.">Escolares</th>}
+                    {mostrarCobranza && <th className="px-3 py-3 text-center font-semibold" title="Registrar cobros en efectivo y consultar los recibos propios.">Cobranza</th>}
+                    {mostrarDivisionCarrera && <th className="px-3 py-3 text-center font-semibold" title="Gestionar el catálogo académico.">Materias</th>}
+                    <th className="px-3 py-3 text-center font-semibold" title="Emitir y gestionar avisos oficiales del departamento.">Comunicados</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
@@ -355,7 +358,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                         <input
                           type="checkbox"
                           aria-label={`Captura inventario para ${u.nombre}`}
-                          className="w-4 h-4 rounded accent-emerald-500"
+                          className="w-4 h-4 rounded accent-emerald-600"
                           checked={!!u.puede_gestionar_inventario}
                           disabled={u.es_responsable || savingId === u.id}
                           onChange={() => toggle(u, 'inventario:write', 'puede_gestionar_inventario')}
@@ -365,7 +368,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                         <input
                           type="checkbox"
                           aria-label={`Validar inventario para ${u.nombre}`}
-                          className="w-4 h-4 rounded accent-amber-500"
+                          className="w-4 h-4 rounded accent-emerald-600"
                           checked={!!u.puede_validar_inventario}
                           disabled={savingId === u.id}
                           onChange={() => toggle(u, 'inventario:validar', 'puede_validar_inventario')}
@@ -377,7 +380,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                             type="checkbox"
                             aria-label={`Inventario institucional para ${u.nombre}`}
                             title="Permite ver y validar inventario de toda la universidad sin cambiar la adscripcion del usuario."
-                            className="w-4 h-4 rounded accent-emerald-500"
+                            className="w-4 h-4 rounded accent-emerald-600"
                             checked={!!u.puede_inventario_institucional}
                             disabled={savingId === u.id}
                             onChange={() => toggle(u, 'inventario:validar', 'puede_inventario_institucional', { scope_global: true })}
@@ -390,7 +393,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                             type="checkbox"
                             aria-label={`Servicios Escolares para ${u.nombre}`}
                             title="Permite gestionar alumnos y estudios socioeconomicos desde el modulo de Servicios Escolares."
-                            className="w-4 h-4 rounded accent-sky-500"
+                            className="w-4 h-4 rounded accent-emerald-600"
                             checked={!!u.puede_gestionar_servicios_escolares}
                             disabled={u.es_responsable || savingId === u.id}
                             onChange={() => toggle(u, PERM_SERVICIOS_ESCOLARES_MANAGE, 'puede_gestionar_servicios_escolares')}
@@ -399,7 +402,8 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                       )}
                       {mostrarCobranza && (
                         <td className="px-3 py-3 text-center">
-                          <input type="checkbox" aria-label={'Cobranza para ' + u.nombre}
+                          <input type="checkbox" className="w-4 h-4 rounded accent-emerald-600" aria-label={'Cobranza para ' + u.nombre}
+                            title={u.es_responsable ? 'Por responsabilidad del departamento' : 'Registrar cobros y consultar recibos propios'}
                             checked={!!u.puede_cobrar}
                             disabled={u.es_responsable || u.rol !== 'ADMINISTRATIVO' || savingId === u.id}
                             onChange={() => toggle(u, 'cobranza:operar', 'puede_cobrar')} />
@@ -411,7 +415,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                             type="checkbox"
                             aria-label={`Materias para ${u.nombre}`}
                             title="Permite administrar el catálogo de materias de Dirección de División de Carrera."
-                            className="w-4 h-4 rounded accent-violet-500"
+                            className="w-4 h-4 rounded accent-emerald-600"
                             checked={!!u.puede_gestionar_materias}
                             disabled={u.es_responsable || savingId === u.id}
                             onChange={() => toggle(u, PERM_DIVISION_CARRERA_MANAGE, 'puede_gestionar_materias')}
@@ -422,7 +426,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                         <input
                           type="checkbox"
                           aria-label={`Comunicados para ${u.nombre}`}
-                          className="w-4 h-4 rounded accent-blue-500"
+                          className="w-4 h-4 rounded accent-emerald-600"
                           checked={!!u.puede_enviar_comunicados}
                           disabled={u.es_responsable || savingId === u.id}
                           onChange={() => toggle(u, 'comunicados:write', 'puede_enviar_comunicados')}

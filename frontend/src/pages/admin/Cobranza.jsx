@@ -1,26 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { usePeriodo } from '../../context/PeriodoContext';
+import { dinero, fecha, fechaCorta, estiloNombre, estiloPrograma, fechaDeFiltro } from '../../utils/presentacionSiga';
 import { AutocompleteSiga, CampoBusquedaSiga, Coincidencia, EstadoSiga } from '../../components/ControlesSiga';
 import AdminLayout from '../../components/AdminLayout';
 import api from '../../hooks/useApi';
 
-const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
-const dinero = centavos => pesos.format(centavos / 100);
-const fecha = valor => new Date(valor).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
 const medios = { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia', TARJETA: 'Tarjeta' };
 const boton = 'rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50';
-const botonPrincipal = boton + ' bg-emerald-700 text-white';
+const botonPrincipal = boton + ' bg-emerald-700 text-[#fff]';
 const panel = 'space-y-4 rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-5';
 const tonal = 'bg-emerald-500/10 text-[color:var(--accent-success-ui)]';
 const botonTonal = boton + ' ' + tonal;
 const filtrosVacios = { q: '', desde: '', hasta: '', rango: '', periodo: '' };
-const fechaHistorial = new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Mexico_City' });
-const fechaCorta = valor => valor ? valor.split('-').reverse().join('/') : '';
-const estiloNombre = texto => texto === texto.toLocaleUpperCase('es-MX')
-  ? texto.toLocaleLowerCase('es-MX').replace(/\p{L}[\p{L}\p{M}]*/gu, (palabra, inicio) =>
-      inicio && ['de', 'del', 'la', 'las', 'los', 'y', 'en'].includes(palabra) ? palabra : palabra[0].toLocaleUpperCase('es-MX') + palabra.slice(1))
-  : texto;
 const resumenVacio = { importe_centavos: 0, cantidad: 0, promedio_centavos: 0 };
 const iconos = {
   alumno: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
@@ -82,7 +75,7 @@ function Recibo({ recibo, descargar, imprimir, ocupado }) {
   return <section className={panel} aria-label="Recibo de pago">
     <div className={'space-y-1 rounded-xl p-4 ' + tonal}>
       <EstadoSiga>Pago registrado</EstadoSiga>
-      <p className="text-4xl font-bold tabular-nums">{dinero(recibo.importe_centavos)} MXN</p>
+      <p className="text-4xl font-bold tabular-nums">{dinero(recibo.importe_centavos)} <span className="text-xs font-semibold">MXN</span></p>
       <p className="font-semibold">{recibo.folio}</p>
       <p className="text-sm text-[color:var(--text-secondary)]">{fecha(recibo.fecha)}</p>
     </div>
@@ -316,10 +309,10 @@ function Tabulador({ base, conceptos, departamentos, actualizar }) {
   </section>;
 }
 
-function Caja({ area, usuarioId, periodos }) {
+function Caja({ area, usuarioId, periodos, vistaInicial }) {
   const base = '/cobranza/' + area.id;
   const claveOperacion = `siga:cobranza:${usuarioId}:${area.id}`;
-  const [vista, setVista] = useState('pago');
+  const [vista, setVista] = useState(() => leerOperacion(claveOperacion) ? 'pago' : vistaInicial);
   const [conceptos, setConceptos] = useState([]);
   const [departamentos, setDepartamentos] = useState(null);
   const [busqueda, setBusqueda] = useState('');
@@ -469,6 +462,10 @@ function Caja({ area, usuarioId, periodos }) {
     setSiguiente(data.siguiente);
   });
 
+  useEffect(() => {
+    if (vistaInicial === 'historial' && !leerOperacion(claveOperacion)) cargarHistorial(null);
+  }, [vistaInicial, claveOperacion]);
+
   const elegirRango = rango => {
     const criterios = { ...filtros, rango, desde: '', hasta: '' };
     setFiltros(criterios);
@@ -532,7 +529,7 @@ function Caja({ area, usuarioId, periodos }) {
           ['Servicio', Boolean(concepto), Boolean(alumno && !concepto)],
           ['Pago', false, Boolean(alumno && concepto)],
         ].map(([nombre, listo, actual], indice) => <li key={nombre} aria-current={actual ? 'step' : undefined}
-          className={'flex items-center gap-2 rounded-full border px-3 py-1.5 ' + (actual ? 'border-emerald-600 bg-emerald-700 text-white' : listo ? tonal : 'text-[color:var(--text-secondary)]')}>
+          className={'flex items-center gap-2 rounded-full border px-3 py-1.5 ' + (actual ? 'border-emerald-600 bg-emerald-700 text-[#fff] font-semibold' : listo ? tonal : 'text-[color:var(--text-secondary)]')}>
           <span aria-hidden="true">{listo ? '✓' : indice + 1}</span>{nombre}
           {listo && <span className="sr-only">completado</span>}
         </li>)}
@@ -553,7 +550,7 @@ function Caja({ area, usuarioId, periodos }) {
         </div>
         <dl className="grid gap-2 border-t border-[var(--surface-border)] pt-3 text-sm sm:grid-cols-2">
           {alumno.programa && <div className="sm:col-span-2">
-            <dt className="text-xs text-[color:var(--text-secondary)]">Programa educativo</dt><dd>{estiloNombre(alumno.programa)}</dd>
+            <dt className="text-xs text-[color:var(--text-secondary)]">Programa educativo</dt><dd>{estiloPrograma(alumno.programa)}</dd>
           </div>}
           {alumno.grupo && <div><dt className="text-xs text-[color:var(--text-secondary)]">Grupo</dt>
             <dd>{[alumno.cuatrimestre && alumno.cuatrimestre + '°', alumno.grupo].filter(Boolean).join(' ')}</dd></div>}
@@ -609,12 +606,12 @@ function Caja({ area, usuarioId, periodos }) {
           {[100, 200, 500, 1000].map(valor => <button key={valor} type="button" className={boton} disabled={!concepto || ocupado}
             onClick={() => setRecibido(String(valor))}>{dinero(valor * 100)}</button>)}
         </div>
-        <div role="status" className={'min-h-[6rem] rounded-lg border border-[var(--surface-border)] p-4 ' +
+        <div role="status" className={'rounded-lg border border-[var(--surface-border)] ' + (concepto ? 'min-h-[5rem] p-3 ' : 'px-3 py-2 ') +
           (concepto && recibido ? diferencia < 0 ? 'text-[color:var(--accent-warning-ui)]' : tonal : 'text-[color:var(--text-secondary)]')}>
           {concepto && recibido ? <>
             <p className="text-xs font-semibold uppercase">{diferencia < 0 ? 'Efectivo insuficiente' : diferencia === 0 ? 'Importe exacto · cambio' : 'Cambio a entregar'}</p>
             <p className="text-4xl font-bold tabular-nums">{diferencia < 0 ? 'Faltan ' + dinero(-diferencia) : dinero(diferencia)}</p>
-          </> : <p className="text-sm font-semibold">{concepto ? 'Ingresa el efectivo recibido' : 'Selecciona un servicio'}</p>}
+          </> : <p className="text-sm font-semibold">{concepto ? 'Ingresa el efectivo recibido' : 'Selecciona un servicio para continuar.'}</p>}
         </div>
         {efectivoAtipico && <div role="status" className="rounded-lg bg-amber-500/10 p-3 text-sm text-[color:var(--accent-warning-ui)]">
           <p className="font-semibold">Verifica el efectivo recibido</p>
@@ -639,7 +636,16 @@ function Caja({ area, usuarioId, periodos }) {
               ? botonTonal : boton} onClick={() => elegirRango(rango)}>{etiqueta}</button>
         )}
       </div>
-      <form className="flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); cargarHistorial(null, filtros); }}>
+      <form className="flex flex-wrap items-end gap-3" onSubmit={e => {
+        e.preventDefault();
+        const desde = fechaDeFiltro(filtros.desde);
+        const hasta = fechaDeFiltro(filtros.hasta);
+        if (desde === null || hasta === null || (desde && hasta && desde > hasta)) {
+          setError('Escribe fechas válidas en formato dd/mm/aaaa. La fecha final debe ser igual o posterior a la inicial.');
+          return;
+        }
+        cargarHistorial(null, { ...filtros, desde, hasta });
+      }}>
         <div className="min-w-52 flex-1"><CampoBusquedaSiga etiqueta="Folio, matrícula o alumno" maxLength={120}
           valor={filtros.q} cambiar={q => setFiltros({ ...filtros, q })} /></div>
         <label>Periodo escolar<select className="input-dark mt-1" value={filtros.periodo}
@@ -649,10 +655,15 @@ function Caja({ area, usuarioId, periodos }) {
             <option key={clave} value={clave}>{clave}</option>)}
         </select></label>
         {['desde', 'hasta'].map(campo => <label key={campo}>{campo === 'desde' ? 'Desde' : 'Hasta'}
-          <input type="date" className="input-dark mt-1" value={filtros[campo]}
+          <input type="text" inputMode="text" placeholder="dd/mm/aaaa" aria-label={campo === 'desde' ? 'Desde (dd/mm/aaaa)' : 'Hasta (dd/mm/aaaa)'} maxLength={10} className="input-dark mt-1 w-36" value={filtros[campo]}
             onChange={e => setFiltros({ ...filtros, [campo]: e.target.value, rango: '' })} />
         </label>)}
         <button className={boton} disabled={ocupado}>Buscar recibos</button>
+        {(Object.values(filtros).some(Boolean) || Object.values(filtrosAplicados).some(Boolean)) &&
+          <button type="button" className={boton} disabled={ocupado} onClick={() => {
+            setFiltros(filtrosVacios);
+            cargarHistorial(null, filtrosVacios);
+          }}>Limpiar filtros</button>}
       </form>
       {!historial.length && !ocupado && !error && <p>No hay recibos con estos filtros.</p>}
       {!!historial.length && <div className="overflow-x-auto">
@@ -660,8 +671,8 @@ function Caja({ area, usuarioId, periodos }) {
           <thead><tr className="border-b">{['Folio y fecha', 'Alumno', 'Servicio', 'Total', 'Estado', 'Recibo'].map(titulo =>
             <th key={titulo} scope="col" className={titulo === "Total" ? "p-2 text-right" : "p-2"}>{titulo}</th>)}</tr></thead>
           <tbody>{historial.map(p => <tr key={p.folio} className="border-b">
-            <td className="p-2"><strong>{p.folio}</strong><br />{fechaHistorial.format(new Date(p.fecha))}</td>
-            <td className="p-2">{p.alumno}<br />{p.matricula}</td>
+            <td className="p-2"><strong>{p.folio}</strong><br /><span className="text-[color:var(--text-secondary)]">{fecha(p.fecha)}</span></td>
+            <td className="p-2"><strong className="block font-semibold">{estiloNombre(p.alumno)}</strong><span className="text-[color:var(--text-secondary)]">{p.matricula}</span></td>
             <td className="p-2">{p.concepto}<br />{[p.origen_departamento, medios[p.medio]].filter(Boolean).join(' · ')}</td>
             <td className="p-2 text-right font-semibold tabular-nums">{dinero(p.importe_centavos)}</td>
             <td className="p-2"><EstadoSiga>Registrado</EstadoSiga></td>
@@ -688,6 +699,7 @@ function Caja({ area, usuarioId, periodos }) {
 export default function Cobranza() {
   const { usuario } = useAuth();
   const { periodos } = usePeriodo();
+  const [parametros] = useSearchParams();
   const [areas, setAreas] = useState(null);
   const [areaId, setAreaId] = useState('');
   const [error, setError] = useState(false);
@@ -699,6 +711,8 @@ export default function Cobranza() {
     return () => { activa = false; };
   }, []);
   const area = areas?.find(item => String(item.id) === areaId);
+  const destino = parametros.get('vista');
+  const vistaInicial = destino === 'historial' || (destino === 'tabulador' && area?.gestionar) ? destino : 'pago';
   return <AdminLayout>
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">Cobranza</h1>
@@ -708,7 +722,7 @@ export default function Cobranza() {
       {areas?.length > 1 && <label>Departamento<select className="input-dark mt-1" value={areaId} onChange={e => setAreaId(e.target.value)}>
         {areas.map(item => <option key={item.id} value={item.id}>{item.nombre}</option>)}
       </select></label>}
-      {area && usuario && <Caja key={usuario.id + ':' + area.id} area={area} usuarioId={usuario.id} periodos={periodos} />}
+      {area && usuario && <Caja key={usuario.id + ':' + area.id + ':' + vistaInicial} area={area} usuarioId={usuario.id} periodos={periodos} vistaInicial={vistaInicial} />}
     </div>
   </AdminLayout>;
 }

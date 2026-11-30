@@ -4,11 +4,26 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Controles compartidos de Cobranza — 2026-11-29
+## [Preparado] — Mi espacio de trabajo administrativo — 2026-11-30
+
+El inicio administrativo prioriza herramientas autorizadas y comparte los accesos del menú lateral. La actividad diaria reutiliza el alcance del historial de Cobranza, individual para operadores y departamental para responsables. El panel enlaza al historial, al tabulador y a las tareas de inventario según los permisos vigentes. Comunicados y espacios conservan sus accesos propios.
+
+La matriz explica los permisos por función, confirma la concesión de Cobranza y registra asignaciones y retiros en la bitácora. Validación dirigida de interfaz y API y compilación Vite. Sin migraciones. Pendientes verificar publicación y revisión visual con cuentas reales.
+
+---
+## [Preparado] — Presentación de datos de Cobranza — 2026-11-29
+
+El historial mostraba nombres tal como estaban almacenados y el calendario nativo dependía del idioma del navegador. Cobranza comparte reglas de presentación para nombres, programas, importes y fechas. El historial distingue la matrícula, valida fechas dd/mm/aaaa y permite limpiar los filtros. El paso actual usa texto blanco, se compacta el resumen inicial del efectivo y MXN queda en segundo plano en el recibo.
+
+Siete pruebas de interfaz aprobadas, compilación Vite y comprobaciones de capitalización, hora de México y año bisiesto. Sin cambios de base de datos. Pendientes publicación y revisión visual con sesión de Finanzas.
+
+---
+
+## [487e8dc] — Controles compartidos de Cobranza — 2026-11-29
 
 La búsqueda muestra coincidencias priorizadas por matrícula y nombre, sin distinguir acentos. Incluye navegación con teclado y resaltado. La terminal distingue el paso actual, destaca el cambio y muestra un aviso ante efectivo atípico. El historial filtra también por periodo escolar, incluidos sus indicadores, y el detalle destaca folio, importe y estado con acceso a descarga e impresión. El tabulador reutiliza estilos de estado y ajusta los iconos.
 
-Aprobadas las pruebas de API y de interfaz y la compilación Vite. Sin migraciones. Pendiente verificar el despliegue y revisar visualmente con sesión de Finanzas.
+Aprobadas las pruebas de API y de interfaz y la compilación Vite. Sin migraciones. Publicado el 29 de noviembre de 2026. Railway confirmó ambos servicios y se verificó el JavaScript público. Pendiente revisar visualmente con sesión de Finanzas.
 
 ---
 

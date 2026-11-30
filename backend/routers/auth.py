@@ -12,7 +12,7 @@ from dependencies import get_current_user, crear_access_token, verificar_passwor
 from services.auditoria import registrar, Accion, Recurso
 from services.active_sessions import create_session, revoke_user_sessions, end_other_sessions, end_session, list_user_sessions, register_session
 from services.rate_limit import clear_login_failures, ensure_login_not_locked, register_login_failure
-from services.user_permissions import permisos_efectivos
+from services.user_permissions import permisos_efectivos, puede_validar_inventario_global
 from services.email import enviar_recuperacion_password
 from services.password_policy import password_policy_error
 from services.user_roles import rol_principal, roles_disponibles
@@ -49,6 +49,8 @@ class UsuarioResponse(BaseModel):
     departamento_id: int | None = None
     departamento_nombre: str | None = None
     departamento_clave: str | None = None
+    responsable_departamento: bool = False
+    inventario_global: bool = False
     permisos: list[str] = []
     activo: bool
     acceso_consultorio: bool = False
@@ -113,6 +115,8 @@ def _serializar_usuario(usuario: Usuario, db: Session) -> dict:
         "departamento_id": usuario.departamento_id,
         "departamento_nombre": dep.nombre if dep else None,
         "departamento_clave": dep.clave if dep else None,
+        "responsable_departamento": bool(dep and dep.activo and dep.responsable_id == usuario.id),
+        "inventario_global": puede_validar_inventario_global(db, usuario),
         "permisos": permisos_efectivos(db, usuario),
         "activo": usuario.activo,
         "acceso_consultorio": bool(usuario.acceso_consultorio),

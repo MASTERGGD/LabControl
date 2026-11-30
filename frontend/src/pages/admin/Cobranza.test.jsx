@@ -1,3 +1,4 @@
+jest.mock('react-router-dom', () => ({ useSearchParams: () => [new URLSearchParams()] }));
 jest.mock('../../context/PeriodoContext', () => ({ usePeriodo: () => ({ periodos: [{ clave: 'SEP-DIC 2026' }] }) }));
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';

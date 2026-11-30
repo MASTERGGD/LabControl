@@ -421,6 +421,10 @@ def actualizar_permiso_departamental(
             current_user.id,
         )
     db.commit()
+    _audit(db, accion=Accion.CAMBIAR_PERMISO_DEPARTAMENTO, recurso=Recurso.DEPARTAMENTO,
+           usuario=current_user, recurso_id=departamento_id,
+           detalle={"usuario_id": usuario.id, "permiso": data.permiso,
+                    "activo": data.activo, "alcance_institucional": data.scope_global})
     return _serializar_usuario_departamento(db, usuario, departamento_id)
 
 

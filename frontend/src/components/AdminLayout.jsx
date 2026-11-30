@@ -1361,7 +1361,7 @@ export default function AdminLayout({ children, seccion }) {
               )}
             </div>
           )}
-          {children}
+          {typeof children === 'function' ? children({ itemsVisibles, pendientesComunicados }) : children}
         </main>
       </div>
 
