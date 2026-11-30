@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Accesos de Departamentos — 2026-11-30
+
+El menú y la ruta directa de Departamentos usan las mismas reglas. La ficha ofrece Gestionar permisos al responsable del área activa y a Super Admin. Servicios Escolares y Materias conservan sus accesos autorizados. El modal distingue un rechazo de acceso de una lista vacía. La adscripción sigue visible en el inicio administrativo.
+
+Validación de perfiles, pruebas de interfaz y compilación Vite. Sin migraciones. Pendiente confirmar publicación y revisar con una sesión real.
+
+---
+
 ## [Preparado] — Mi espacio de trabajo administrativo — 2026-11-30
 
 El inicio administrativo prioriza herramientas autorizadas y comparte los accesos del menú lateral. La actividad diaria reutiliza el alcance del historial de Cobranza, individual para operadores y departamental para responsables. El panel enlaza al historial, al tabulador y a las tareas de inventario según los permisos vigentes. Comunicados y espacios conservan sus accesos propios.

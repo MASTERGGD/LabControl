@@ -76,6 +76,8 @@ import ReporteAcademicoGrupos from './pages/academico/ReporteAcademicoGrupos';
 import AsistenciaHoy from './pages/academico/AsistenciaHoy';
 import PracticasLaboratorio from './pages/laboratorios/PracticasLaboratorio';
 
+import { puedeAbrirDepartamentos } from './utils/accesosDepartamentos';
+
 const PERM_SERVICIOS_ESCOLARES_MANAGE = 'servicios_escolares:manage';
 const PERM_DIVISION_CARRERA_MANAGE = 'division_carrera:manage';
 const PERM_EXPEDIENTE_ACADEMICO_READ = 'expediente_academico:read';
@@ -85,7 +87,7 @@ const PERM_MATERIAS_MANAGE = 'materias:manage';
 // Usa ROUTE_PERMISSIONS de src/config/permissions.js como fuente de verdad.
 // También acepta rolesPermitidos explícito para casos especiales.
 
-function RutaProtegida({ children, rolesPermitidos, permisosPermitidos, path }) {
+function RutaProtegida({ children, rolesPermitidos, permisosPermitidos, path, acceso }) {
   const { usuario, offlineAccess } = useAuth();
 
   if (!usuario) {
@@ -101,6 +103,8 @@ function RutaProtegida({ children, rolesPermitidos, permisosPermitidos, path }) 
   if (usuario.debe_cambiar_password) {
     return <Navigate to="/cambiar-password" replace />;
   }
+
+  if (acceso && !acceso(usuario)) return <Navigate to={rutaInicialUsuario(usuario)} replace />;
 
   // Determinar roles permitidos: parámetro explícito > ROUTE_PERMISSIONS > libre
   const allowed = rolesPermitidos ?? (path ? ROUTE_PERMISSIONS[path] : null);
@@ -256,7 +260,7 @@ function AppRoutes() {
       <Route
         path="/admin/departamentos"
         element={
-          <RutaProtegida rolesPermitidos={['SUPER_ADMIN','ADMINISTRATIVO','SERVICIOS_ESCOLARES']} permisosPermitidos={[PERM_SERVICIOS_ESCOLARES_MANAGE, PERM_DIVISION_CARRERA_MANAGE]}>
+          <RutaProtegida acceso={puedeAbrirDepartamentos}>
             <Departamentos />
           </RutaProtegida>
         }

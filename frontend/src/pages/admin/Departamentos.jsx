@@ -1,3 +1,4 @@
+import { puedeAbrirEscolares, puedeAbrirMaterias, puedeGestionarPermisos } from '../../utils/accesosDepartamentos';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
@@ -234,6 +235,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
   const { usuario: usuarioActual } = useAuth();
   const [usuarios, setUsuarios] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [errorCarga, setErrorCarga] = useState('');
   const [savingId, setSavingId] = useState(null);
   const isSuperAdmin = usuarioActual?.rol === 'SUPER_ADMIN';
   const mostrarServiciosEscolares = esDepartamentoServiciosEscolares(departamento);
@@ -242,15 +244,16 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
 
   const cargar = useCallback(async () => {
     setLoading(true);
+    setErrorCarga('');
     try {
       const { data } = await api.get(`/departamentos/${departamento.id}/usuarios`);
       setUsuarios(Array.isArray(data) ? data : []);
     } catch (err) {
-      toast(err.response?.data?.detail || 'No se pudo cargar el personal', 'error');
+      setErrorCarga(err.response?.status === 403 ? 'Tu cuenta no puede gestionar los permisos de este departamento.' : 'No se pudo cargar el personal del departamento.');
     } finally {
       setLoading(false);
     }
-  }, [departamento.id, toast]);
+  }, [departamento.id]);
 
   useEffect(() => { cargar(); }, [cargar]);
 
@@ -316,6 +319,8 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
           <p className="mb-3 text-sm text-[color:var(--text-secondary)]">Las casillas marcadas indican permisos asignados. Las casillas deshabilitadas del responsable se conceden por su función, cuando aplican.</p>
           {loading ? (
             <div className="h-40 rounded-xl bg-white/5 animate-pulse" />
+          ) : errorCarga ? (
+            <p role="alert" className="py-6 text-sm text-[color:var(--text-secondary)]">{errorCarga}</p>
           ) : usuarios.length === 0 ? (
             <p className="text-sm text-slate-400 text-center py-10">No hay usuarios activos asignados a este departamento.</p>
           ) : (
@@ -619,6 +624,8 @@ export default function Departamentos() {
     : departamentos.filter(dep => (
       dep.responsable_id === usuario?.id || dep.id === usuario?.departamento_id
     ));
+  const funcionesAutorizadas = dep => funcionesDepartamento(dep).filter(({ path }) =>
+    path.startsWith('/servicios-escolares') ? puedeAbrirEscolares(usuario) : puedeAbrirMaterias(usuario));
   const visibles = departamentosPermitidos.filter(dep => {
     const q = busqueda.trim().toLowerCase();
     if (!q) return true;
@@ -721,9 +728,9 @@ export default function Departamentos() {
 
                 <div className="border-t border-white/5 pt-3">
                   <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-slate-500">Funciones del departamento</p>
-                  {funcionesDepartamento(dep).length > 0 ? (
+                  {funcionesAutorizadas(dep).length > 0 ? (
                     <div className="grid gap-2">
-                      {funcionesDepartamento(dep).map(funcion => (
+                      {funcionesAutorizadas(dep).map(funcion => (
                         <button
                           key={funcion.path}
                           type="button"
@@ -746,7 +753,7 @@ export default function Departamentos() {
                 </div>
 
                 <div className="flex justify-end gap-1 border-t border-white/5 pt-3">
-                  {dep.activo && (
+                  {puedeGestionarPermisos(usuario, dep) && (
                     <button
                       onClick={() => setModalPermisos(dep)}
                       className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-[color:var(--accent-success-ui)] transition-colors hover:bg-[rgba(16,185,129,0.10)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--accent-success-ui)]"
@@ -754,7 +761,7 @@ export default function Departamentos() {
                       <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4M7 4h10a2 2 0 012 2v14l-7-3-7 3V6a2 2 0 012-2z"/>
                       </svg>
-                      Permisos
+                      Gestionar permisos
                     </button>
                   )}
                   {isSuperAdmin && <button
@@ -804,7 +811,7 @@ export default function Departamentos() {
           onSaved={() => { setModalResponsable(null); cargar(); }}
         />
       )}
-      {modalPermisos && (
+      {modalPermisos && puedeGestionarPermisos(usuario, modalPermisos) && (
         <ModalPermisosComunicados
           departamento={modalPermisos}
           onClose={() => setModalPermisos(null)}
