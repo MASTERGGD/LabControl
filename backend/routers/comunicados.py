@@ -1109,7 +1109,18 @@ def listar_comunicados(
     usuario:   Usuario = Depends(require_roles(*ROLES_ADMIN)),
 ):
     q = _filtrar_comunicados_gestionables(db.query(Comunicado), db, usuario)
-    if estado:
+    if estado in ("PUBLICADO", "EXPIRADO", "PROGRAMADO"):
+        ahora = _utcnow()
+        q = q.filter(Comunicado.estado == EstadoComunicado.PUBLICADO)
+        if estado == "PROGRAMADO":
+            q = q.filter(Comunicado.fecha_publicacion > ahora)
+        else:
+            q = q.filter(or_(Comunicado.fecha_publicacion.is_(None), Comunicado.fecha_publicacion <= ahora))
+            if estado == "EXPIRADO":
+                q = q.filter(Comunicado.fecha_expiracion <= ahora)
+            else:
+                q = q.filter(or_(Comunicado.fecha_expiracion.is_(None), Comunicado.fecha_expiracion > ahora))
+    elif estado:
         q = q.filter(Comunicado.estado == estado)
     if categoria == "URGENTE" and not prioridad:
         prioridad = "URGENTE"

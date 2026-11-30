@@ -9,6 +9,10 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { createBlendy } from 'blendy';
+import ContenidoComunicado from '../../components/ContenidoComunicado';
+import { CampoBusquedaSiga, EstadoSiga } from '../../components/ControlesSiga';
+import { IconoSiga } from '../../components/IconoSiga';
+import { estiloNombre, fecha, fechaCorta } from '../../utils/presentacionSiga';
 import AdminLayout from '../../components/AdminLayout';
 import api from '../../hooks/useApi';
 import { useToast } from '../../context/ToastContext';
@@ -108,8 +112,6 @@ const rangoPeriodo = value => {
   };
   return rangos[periodo] || null;
 };
-const toTitleCase = s =>
-  s.toLowerCase().replace(/(?:^|\s)\S/g, c => c.toUpperCase());
 
 const TZ = 'America/Mexico_City';
 const fmtMX = (s, opts = {}) => {
@@ -283,11 +285,14 @@ function ModalComunicado({ comunicado, onClose, onSaved }) {
     if (!form.dest_tipo) return [];
     if (form.dest_tipo === 'TODOS') return usuarios;
     if (form.dest_tipo === 'PERSONAL') return usuarios.filter(u => u.activo !== false && u.rol !== 'ALUMNO');
-    if (form.dest_tipo === 'ROL') return usuarios.filter(u => (u.roles_disponibles || [u.rol]).some(rol => form.dest_roles.includes(rol)));
+    if (form.dest_tipo === 'ROL') {
+      const roles = esTutorAdmin ? ['DOCENTE'] : form.dest_roles;
+      return usuarios.filter(u => (u.roles_disponibles || [u.rol]).some(rol => roles.includes(rol)));
+    }
     if (form.dest_tipo === 'DEPARTAMENTO') return usuarios.filter(u => form.dest_departamentos.includes(String(u.departamento_id)));
     if (form.dest_tipo === 'USUARIO') return form.dest_usuarios;
     return [];
-  }, [form.dest_tipo, form.dest_roles, form.dest_departamentos, form.dest_usuarios, usuarios]);
+  }, [esTutorAdmin, form.dest_tipo, form.dest_roles, form.dest_departamentos, form.dest_usuarios, usuarios]);
   const totalDestinatarios = new Set(destinatariosCalculados.map(u => u.id)).size;
   const audienciaValida = buildDestinatarios().length > 0 && totalDestinatarios > 0;
 
@@ -412,9 +417,9 @@ function ModalComunicado({ comunicado, onClose, onSaved }) {
   const departamentoEmisorSeleccionado = esAdministrativo
     ? departamentoAsignado
     : departamentos.find(dep => dep.id === Number(form.departamento_emisor_id));
-  const nombreDepartamentoEmisor = esTutorAdmin ? 'Tutoría' : usuarioActual?.departamento_nombre
-    || departamentoEmisorSeleccionado?.nombre
-    || 'Departamento no asignado';
+  const nombreDepartamentoEmisor = esTutorAdmin ? 'Tutoría' : (esAdministrativo
+    ? usuarioActual?.departamento_nombre || departamentoAsignado?.nombre
+    : departamentoEmisorSeleccionado?.nombre) || 'Departamento no asignado';
   const claveDepartamentoEmisor = usuarioActual?.departamento_clave || departamentoEmisorSeleccionado?.clave;
   const emisorValido = esTutorAdmin || (esAdministrativo && Boolean(usuarioActual?.departamento_id)) || Boolean(form.departamento_emisor_id);
   const descripcionAudiencia = form.dest_tipo === 'TODOS'
@@ -422,7 +427,7 @@ function ModalComunicado({ comunicado, onClose, onSaved }) {
     : form.dest_tipo === 'PERSONAL'
       ? 'Todo el personal activo (sin alumnos)'
       : form.dest_tipo === 'ROL'
-      ? `Por rol · ${rolesDisponibles.filter(r => form.dest_roles.includes(r.v)).map(r => r.l).join(', ') || 'Sin roles seleccionados'}`
+      ? (esTutorAdmin ? 'Todos los docentes' : `Por rol · ${rolesDisponibles.filter(r => form.dest_roles.includes(r.v)).map(r => r.l).join(', ') || 'Sin roles seleccionados'}`)
       : form.dest_tipo === 'DEPARTAMENTO'
         ? `Por departamento · ${departamentos.filter(d => form.dest_departamentos.includes(String(d.id))).map(d => d.nombre).join(', ') || 'Sin departamentos seleccionados'}`
         : form.dest_tipo === 'USUARIO'
@@ -443,7 +448,7 @@ function ModalComunicado({ comunicado, onClose, onSaved }) {
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          {!comunicado && <nav className="grid grid-cols-4 border-b border-white/10" aria-label="Pasos del comunicado">{['Contenido', 'Destinatarios', 'Opciones', 'Revisar'].map((etiqueta, indice) => <button key={etiqueta} type="button" onClick={() => indice + 1 < paso && setPaso(indice + 1)} className={`border-b-2 px-2 py-3 text-xs font-semibold ${paso === indice + 1 ? 'border-emerald-400 text-emerald-300' : indice + 1 < paso ? 'border-transparent text-emerald-400' : 'border-transparent text-slate-500'}`}>{indice + 1 < paso ? '✓ ' : `${indice + 1} `}{etiqueta}</button>)}</nav>}
+          {!comunicado && <nav className="grid grid-cols-4 border-b border-white/10" aria-label="Pasos del comunicado">{['Contenido', 'Destinatarios', 'Opciones', 'Revisar'].map((etiqueta, indice) => <button key={etiqueta} type="button" aria-current={paso === indice + 1 ? 'step' : undefined} disabled={indice + 1 >= paso} onClick={() => setPaso(indice + 1)} className={`border-b-2 px-2 py-3 text-xs font-semibold ${paso === indice + 1 ? 'border-emerald-400 text-emerald-300' : indice + 1 < paso ? 'border-transparent text-emerald-400' : 'border-transparent text-slate-500'}`}>{indice + 1 < paso ? '✓ ' : `${indice + 1} `}{etiqueta}</button>)}</nav>}
           <div className={!comunicado && paso !== 1 ? 'hidden' : 'contents'}>
           {/* Título */}
           <div>
@@ -462,7 +467,7 @@ function ModalComunicado({ comunicado, onClose, onSaved }) {
           </div>
 
           {!comunicado && (esTutorAdmin || esAdministrativo ? (
-            <div className={`rounded-xl border p-4 text-sm ${emisorValido ? 'border-blue-500/20 bg-blue-500/[0.07] text-blue-200' : 'border-amber-500/30 bg-amber-500/10 text-amber-200'}`}>
+            <div className={`rounded-xl border p-4 text-sm ${emisorValido ? 'border-emerald-500/25 bg-emerald-500/10 text-[color:var(--accent-success-ui)]' : 'border-amber-500/30 bg-amber-500/10 text-amber-200'}`}>
               <b>Emisor:</b> {nombreDepartamentoEmisor}
               <span className="mt-1 block text-xs text-slate-400">Se obtiene de tu cuenta y queda registrado con el comunicado.</span>
               {!emisorValido && <span className="mt-2 block text-xs text-amber-300">Tu cuenta necesita un departamento asignado antes de publicar.</span>}
@@ -480,7 +485,7 @@ function ModalComunicado({ comunicado, onClose, onSaved }) {
           ))}
           </div>
 
-          {/* Categoría + Prioridad */}
+          {(!comunicado && paso === 3) && <h4 className="border-t border-[var(--surface-border)] pt-3 font-semibold">Clasificación</h4>}
           <div className={`${!comunicado && paso !== 3 ? 'hidden' : 'grid'} grid-cols-2 gap-3`}>
             <div>
               <label className="block text-sm text-slate-400 mb-1">Categoría</label>
@@ -550,7 +555,7 @@ function ModalComunicado({ comunicado, onClose, onSaved }) {
             </div>
           )}</div>}
 
-          {/* Fechas */}
+          {(!comunicado && paso === 3) && <h4 className="border-t border-[var(--surface-border)] pt-3 font-semibold">Vigencia</h4>}
           <div className={`${!comunicado && paso !== 3 ? 'hidden' : 'grid'} grid-cols-2 gap-3`}>
             <div>
               <label className="block text-sm text-slate-400 mb-1">Fecha de publicación</label>
@@ -571,7 +576,7 @@ function ModalComunicado({ comunicado, onClose, onSaved }) {
             </div>
           </div>
 
-          {/* Requiere confirmación */}
+          {(!comunicado && paso === 3) && <h4 className="border-t border-[var(--surface-border)] pt-3 font-semibold">Seguimiento y notificaciones</h4>}
           <label className={`${!comunicado && paso !== 3 ? 'hidden' : 'flex'} items-center gap-3 cursor-pointer`}>
             <input type="checkbox" className="w-4 h-4 accent-blue-500"
               checked={form.requiere_confirmacion}
@@ -643,9 +648,9 @@ function ModalComunicado({ comunicado, onClose, onSaved }) {
                 ))}
               </div>
             )}
-            <label className="block rounded-xl border border-dashed border-white/15 bg-black/20 px-4 py-3 text-center cursor-pointer hover:border-blue-500/40 transition-colors">
-              <span className="text-sm text-slate-300">Seleccionar archivos</span>
-              <input type="file" className="hidden" multiple accept=".pdf,image/jpeg,image/png,image/webp"
+            <label className="block rounded-xl border border-dashed border-emerald-500/50 bg-emerald-500/5 px-4 py-3 text-center cursor-pointer hover:bg-emerald-500/10 focus-within:outline-2 focus-within:outline-emerald-600">
+              <span className="text-sm font-semibold text-[color:var(--accent-success-ui)]">Seleccionar archivos</span>
+              <input type="file" className="sr-only" multiple accept=".pdf,image/jpeg,image/png,image/webp"
                 onChange={e => { elegirAdjuntos(e.target.files); e.target.value = ''; }} />
             </label>
           </div>
@@ -653,26 +658,28 @@ function ModalComunicado({ comunicado, onClose, onSaved }) {
           {/* Destinatarios */}
           <div className={`${!comunicado && paso !== 2 ? 'hidden' : 'block'} space-y-3 bg-white/5 rounded-xl p-4`}>
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Destinatarios</p>
-            <div className="flex gap-2 flex-wrap">
-              {tiposDestinatario.map(t => (
-                <button key={t} type="button"
-                  onClick={() => set('dest_tipo', t)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                    form.dest_tipo === t ? 'bg-blue-600' : 'bg-white/5 text-slate-400 hover:text-white'
-                  }`}
-                  style={form.dest_tipo === t ? { color: '#ffffff' } : undefined}>
-                  {t === 'PERSONAL'
-                    ? `Todo el personal activo${form.dest_tipo === t ? ` (${totalDestinatarios.toLocaleString('es-MX')})` : ''}`
-                    : esTutorAdmin && t === 'ROL'
-                      ? 'Todos los docentes'
-                      : esTutorAdmin && t === 'USUARIO'
-                        ? 'Docentes específicos'
-                        : t === 'TODOS' ? `Todos los usuarios (${usuarios.length.toLocaleString('es-MX')})` : t === 'ROL' ? `Por rol${form.dest_tipo === t ? ` (${totalDestinatarios.toLocaleString('es-MX')})` : ''}` : t === 'DEPARTAMENTO' ? `Por departamento${form.dest_tipo === t ? ` (${totalDestinatarios.toLocaleString('es-MX')})` : ''}` : `Usuarios específicos${form.dest_tipo === t ? ` (${totalDestinatarios.toLocaleString('es-MX')})` : ''}`}
-                </button>
-              ))}
-            </div>
-            {!form.dest_tipo && <p className="text-sm text-slate-400">Elige conscientemente quién recibirá el comunicado; ninguna audiencia viene seleccionada por defecto.</p>}
-            {form.dest_tipo === 'ROL' && (
+            <fieldset className="grid gap-2 sm:grid-cols-2">
+              <legend className="sr-only">Tipo de audiencia</legend>
+              {tiposDestinatario.map(tipo => {
+                const opciones = {
+                  TODOS: ['Todos los usuarios', 'Todas las cuentas activas incluidas en esta audiencia'],
+                  PERSONAL: ['Todo el personal activo', 'Personal activo, sin alumnos'],
+                  ROL: esTutorAdmin ? ['Todos los docentes', 'Personal con función docente'] : ['Por rol', 'Selecciona los roles que recibirán el aviso'],
+                  DEPARTAMENTO: ['Por departamento', 'Selecciona las áreas destinatarias'],
+                  USUARIO: esTutorAdmin ? ['Docentes específicos', 'Selecciona a cada docente'] : ['Usuarios específicos', 'Selecciona a cada destinatario'],
+                };
+                const [titulo, ayuda] = opciones[tipo];
+                return <label key={tipo} className={'flex cursor-pointer items-start gap-3 rounded-xl border p-3 ' +
+                  (form.dest_tipo === tipo ? 'border-emerald-500 bg-emerald-500/10' : 'border-[var(--surface-border)] bg-[var(--surface-panel)] hover:border-emerald-500/60')}>
+                  <input type="radio" name="audiencia-comunicado" value={tipo} checked={form.dest_tipo === tipo}
+                    onChange={() => set('dest_tipo', tipo)} className="mt-1 size-4 shrink-0 accent-emerald-600" />
+                  <span><span className="block text-sm font-semibold text-[color:var(--text-primary)]">{titulo}</span>
+                    <span className="text-xs text-[color:var(--text-secondary)]">{ayuda}</span></span>
+                </label>;
+              })}
+            </fieldset>
+            {!form.dest_tipo && <p className="text-sm text-slate-400">Selecciona quién recibirá el comunicado.</p>}
+            {form.dest_tipo === 'ROL' && !esTutorAdmin && (
               <div className="flex flex-wrap gap-2 mt-2">
                 {rolesDisponibles.map(r => (
                   <label key={r.v} className="flex items-center gap-2 cursor-pointer">
@@ -804,16 +811,21 @@ function ModalComunicado({ comunicado, onClose, onSaved }) {
               <b className="text-2xl text-emerald-400">{totalDestinatarios.toLocaleString('es-MX')}</b><span className="ml-1 text-sm text-slate-300">{etiquetaConteo}</span>
               <p className="mt-1 text-xs text-slate-400">{form.notificar_email ? `${totalDestinatarios.toLocaleString('es-MX')} ${totalDestinatarios === 1 ? 'recibirá' : 'recibirán'} además un aviso por correo.` : 'El comunicado aparecerá en su panel de SIGA.'}</p>
             </div>
+            <section aria-labelledby="vista-previa-comunicado" className="space-y-3 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h4 id="vista-previa-comunicado" className="text-sm font-semibold">Vista previa del comunicado</h4>
+                <button type="button" onClick={() => setPaso(1)} className="text-sm font-semibold text-[color:var(--accent-success-ui)]">Editar contenido</button>
+              </div>
+              <p className="text-xs text-[color:var(--text-secondary)]">{CAT_MAP[form.categoria]?.l} · {PRIO_MAP[form.prioridad]?.l}</p>
+              <ContenidoComunicado titulo={form.titulo.trim()} contenido={form.contenido.trim()} emisor={nombreDepartamentoEmisor}
+                vigencia={fechaLarga(form.fecha_expiracion)} adjuntos={adjuntosNuevos.map(file => file.name)} />
+            </section>
             <dl className="divide-y divide-white/10 rounded-xl border border-white/10 text-sm">
               {[
-                ['Título', form.titulo, 1],
-                ['Contenido', form.contenido, 1],
-                ['Emisor', nombreDepartamentoEmisor, 1],
                 ['Destinatarios', descripcionAudiencia, 2],
                 ['Categoría y prioridad', `${CAT_MAP[form.categoria]?.l || form.categoria} · ${PRIO_MAP[form.prioridad]?.l || form.prioridad}`, 3],
                 ['Vigencia', `${form.fecha_publicacion ? `Publica el ${fechaLarga(form.fecha_publicacion)}` : 'Publicación inmediata'} · ${form.fecha_expiracion ? `expira el ${fechaLarga(form.fecha_expiracion)}` : 'sin expiración'}`, 3],
                 ['Opciones', [form.requiere_confirmacion && 'Confirmación de lectura', form.requiere_retroalimentacion && 'Retroalimentación', form.notificar_email && 'Aviso por correo', form.fijado && 'Fijado arriba'].filter(Boolean).join(' · ') || 'Sin opciones adicionales', 3],
-                ['Adjuntos', adjuntosNuevos.length ? adjuntosNuevos.map(file => file.name).join(', ') : 'Sin archivos adjuntos', 3],
               ].map(([etiqueta, valor, pasoEditar]) => <div key={etiqueta} className="grid grid-cols-[120px_1fr_auto] gap-3 p-3"><dt className="text-slate-500">{etiqueta}</dt><dd className={`text-slate-300 ${etiqueta === 'Contenido' ? 'whitespace-pre-wrap' : ''}`}>{valor}</dd><button type="button" onClick={() => setPaso(pasoEditar)} className="text-xs font-semibold text-emerald-400 hover:text-emerald-300">Editar</button></div>)}
             </dl>
             {totalDestinatarios >= 100 && <label className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-slate-200"><input type="checkbox" checked={confirmacionMasiva} onChange={e => setConfirmacionMasiva(e.target.checked)} className="mt-1 accent-emerald-500"/><span><b>Entiendo que se publicará para {totalDestinatarios.toLocaleString('es-MX')} personas.</b><span className="mt-1 block text-xs text-slate-400">Después puede archivarse, pero la entrega ya realizada queda registrada.</span></span></label>}
@@ -1385,6 +1397,7 @@ export default function ComunicadosAdmin() {
   const [pages, setPages]       = useState(1);
   const blendyRef = useRef(null);
   const filtrosInicializadosRef = useRef(false);
+  const consultaActual = useRef(0);
 
   useEffect(() => {
     blendyRef.current = createBlendy({ animation: 'spring' });
@@ -1392,6 +1405,7 @@ export default function ComunicadosAdmin() {
   }, []);
 
   const cargar = useCallback(async (resetPage = false) => {
+    const consulta = ++consultaActual.current;
     setLoading(true);
     const currentPage = resetPage ? 1 : page;
     if (resetPage) setPage(1);
@@ -1417,11 +1431,15 @@ export default function ComunicadosAdmin() {
       const { data } = await api.get(`/comunicados?${params}`, {
         params: { sin_contexto_periodo: true },
       });
+      if (consulta !== consultaActual.current) return;
       setComunicados(data.items || []);
       setTotal(data.total || 0);
       setPages(data.pages || 1);
-    } catch { showToast('Error al cargar comunicados', 'error'); }
-    finally { setLoading(false); }
+    } catch {
+      if (consulta === consultaActual.current) showToast('Error al cargar comunicados', 'error');
+    } finally {
+      if (consulta === consultaActual.current) setLoading(false);
+    }
   }, [filtroEstado, filtroCategoria, busqueda, filtroPrioridad, requiereConfirmacion, requiereRetro, soloFijados, destTipo, destBusqueda, seguimiento, periodo, publicadoDesde, publicadoHasta, page, pageSize]);
 
   // Cambio de página o page_size → cargar sin reset
@@ -1560,10 +1578,13 @@ export default function ComunicadosAdmin() {
             <p className="text-slate-400 text-sm mt-0.5">Gestión de comunicados institucionales</p>
           </div>
           <div className="flex gap-2 self-start">
-            <button onClick={() => setPanelRespaldos(true)}
-              className="px-4 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-sm transition-colors">
-              Respaldos
-            </button>
+            <details className="relative self-center">
+              <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm">Más opciones</summary>
+              <div className="absolute right-0 top-full z-10 min-w-36 rounded-lg border border-[var(--surface-border)] bg-[var(--surface-panel)] p-1 shadow-md">
+                <button type="button" className="w-full rounded px-3 py-2 text-left text-sm hover:bg-emerald-500/10"
+                  onClick={e => { e.currentTarget.closest('details').open = false; setPanelRespaldos(true); }}>Respaldos</button>
+              </div>
+            </details>
             <button onClick={() => setModal('crear')} className="btn-blue flex items-center gap-2">
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4"/>
@@ -1577,24 +1598,21 @@ export default function ComunicadosAdmin() {
         <div className="space-y-3">
         {/* ── Fila 1: búsqueda + botones de estado ── */}
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[260px] flex-1">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">⌕</span>
-            <input
-              value={busqueda}
-              onChange={e => setBusqueda(e.target.value)}
-              placeholder="Buscar por titulo, contenido, area o autor..."
-              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25"
-            />
+          <div className="w-full min-w-0 sm:max-w-md">
+            <CampoBusquedaSiga etiqueta="Buscar comunicados" valor={busqueda} cambiar={setBusqueda}
+              placeholder="Título, contenido, área o autor" />
           </div>
           {/* Estado */}
-          <div className="flex gap-1 glass rounded-xl p-1">
+          <div className="flex flex-wrap gap-1 rounded-xl p-1" aria-label="Filtrar por estado">
             {[
               { k: '',          l: 'Todos'     },
-              { k: 'BORRADOR',  l: 'Borrador'  },
+              { k: 'BORRADOR',  l: 'Borradores' },
               { k: 'PUBLICADO', l: 'Publicados' },
+              { k: 'PROGRAMADO', l: 'Programados' },
+              { k: 'EXPIRADO', l: 'Expirados' },
               { k: 'ARCHIVADO', l: 'Archivados' },
             ].map(({ k, l }) => (
-              <button key={k} onClick={() => setFiltroEstado(k)}
+              <button key={k} type="button" aria-pressed={filtroEstado === k} onClick={() => setFiltroEstado(k)}
                 className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
                   filtroEstado === k ? 'bg-emerald-600 !text-white' : 'text-slate-400 hover:text-white'
                 }`}>{l}</button>
@@ -1602,7 +1620,7 @@ export default function ComunicadosAdmin() {
           </div>
         </div>
         {/* ── Fila 2: selectores de categoría, prioridad, periodo y acciones ── */}
-        <div className="flex items-center gap-2">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
           {/* Categoría */}
           <select className="input-dark !py-1.5 !text-sm flex-1 min-w-0"
             value={filtroCategoria} onChange={e => setFiltroCategoria(e.target.value)}>
@@ -1724,140 +1742,65 @@ export default function ComunicadosAdmin() {
           </div>
         ) : comunicados.length === 0 ? (
           <div className="glass rounded-2xl p-12 text-center space-y-3">
-            <div className="text-5xl">📢</div>
-            <p className="text-white font-semibold">Sin comunicados</p>
-            <p className="text-slate-400 text-sm">Crea el primer comunicado institucional.</p>
-            <button onClick={() => setModal('crear')} className="btn-blue mx-auto">
-              Crear comunicado
-            </button>
+
+            <p className="font-semibold">{filtrosActivos ? 'Sin comunicados con estos filtros' : 'Sin comunicados'}</p>
+            {!filtrosActivos && <p className="text-sm text-[color:var(--text-secondary)]">Crea el primer comunicado institucional.</p>}
+            {filtrosActivos > 0 ? <button type="button" onClick={limpiarFiltros} className="btn-ghost mx-auto">Limpiar filtros</button> :
+              <button type="button" onClick={() => setModal('crear')} className="btn-blue mx-auto">Crear comunicado</button>}
           </div>
         ) : (
           <div className="space-y-3">
             {comunicados.map(c => {
-              const est  = estadoVisible(c);
-              const cat  = CAT_MAP[c.categoria]   || { l: c.categoria, color: 'bg-slate-500/20 text-slate-300 border-slate-500/30' };
-              const prio = PRIO_MAP[c.prioridad]  || PRIO_MAP.INFORMATIVO;
-              const programado = c.estado === 'PUBLICADO' && isFutureDate(c.fecha_publicacion);
-              const actualizado = fueActualizado(c);
+              const estado = estadoVisible(c).label;
+              const tono = estado === 'Publicado' ? 'ok' : estado === 'Programado' ? 'pendiente' : 'neutro';
+              const categoria = CAT_MAP[c.categoria]?.l || c.categoria;
+              const prioridad = PRIO_MAP[c.prioridad] || PRIO_MAP.INFORMATIVO;
+              const fechaPublicacion = c.fecha_publicacion || c.creado_en;
+              const emisor = c.departamento_emisor_nombre || c.area_emisora;
+              const borrador = c.estado === 'BORRADOR';
+              const accionAdicional = borrador ? 'eliminar' : 'archivar';
               return (
-                <div key={c.id}
-                  className="glass rounded-2xl px-5 py-4 cursor-pointer hover:bg-white/[0.03] transition-colors"
-                  onClick={() => abrirLecturas(c)}
-                >
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex-1 min-w-0">
-
-                      {/* Fila superior: estado + categoría + indicadores discretos */}
-                      <div className="flex flex-wrap items-center gap-2 mb-2">
-                        {/* Estado — badge principal con color fuerte */}
-                        <span className={`text-xs px-2.5 py-0.5 rounded-full border font-semibold ${est.bg} ${est.text}`}>
-                          {est.label}
-                        </span>
-                        {/* Categoría */}
-                        <span className={`text-xs px-2.5 py-0.5 rounded-full border font-medium ${cat.color}`}>
-                          {cat.l}
-                        </span>
-                        {/* Prioridad: solo punto + texto, sin fondo */}
-                        {prio.v !== 'INFORMATIVO' && (
-                          <span className="inline-flex items-center gap-1 text-xs text-slate-400">
-                            <span className={`w-1.5 h-1.5 rounded-full ${prio.dot}`} />
-                            {prio.l}
-                          </span>
-                        )}
-                        {/* Indicadores discretos (iconos, sin fondo de color) */}
-                        {c.fijado && (
-                          <span title="Fijado" className="text-slate-400 text-sm leading-none">📌</span>
-                        )}
-                        {c.requiere_confirmacion && (
-                          <span title="Requiere confirmación" className="text-slate-400 text-sm leading-none">✅</span>
-                        )}
-                        {c.requiere_retroalimentacion && (
-                          <span title="Requiere retroalimentación" className="text-slate-400 text-sm leading-none">💬</span>
-                        )}
-                        {c.notificar_email && (
-                          <span title="Envía correo" className="text-slate-400 text-sm leading-none">✉️</span>
-                        )}
-                        {c.adjuntos?.length > 0 && (
-                          <span title={`${c.adjuntos.length} adjunto(s)`} className="text-slate-400 text-sm leading-none">
-                            📎 <span className="text-xs">{c.adjuntos.length}</span>
-                          </span>
-                        )}
-                        {programado && (
-                          <span className="text-xs text-amber-400 font-medium">⏰ Programado</span>
-                        )}
-                      </div>
-
-                      {/* Título — más peso visual, estilo título */}
-                      <h3 className="font-bold text-white text-base leading-snug">
-                        {toTitleCase(c.titulo)}
-                      </h3>
-                      <p className="text-sm text-slate-400 mt-0.5 line-clamp-1">{c.contenido}</p>
-
-                      {/* Metadatos — gris neutro uniforme, sin colores que compitan */}
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-2 text-xs text-slate-500">
-                        {(c.departamento_emisor_nombre || c.area_emisora) && (
-                          <span className="flex items-center gap-1">
-                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
-                            </svg>
-                            {c.departamento_emisor_nombre || c.area_emisora}
-                          </span>
-                        )}
-                        <span>por {c.autor_nombre}</span>
-                        {c.fecha_publicacion && (
-                          <span className="flex items-center gap-1">
-                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-                            </svg>
-                            {c.fecha_publicacion.slice(0,10)}
-                          </span>
-                        )}
-                        {actualizado && (
-                          <span>Actualizado {fmtMX(c.actualizado_en)}</span>
-                        )}
-                        {c.email_ultimo_envio && (
-                          <span>Correos {c.email_enviados || 0} enviados · {c.email_fallidos || 0} fallidos</span>
-                        )}
-                      </div>
+                <article key={c.id} className="space-y-2 rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[color:var(--text-secondary)]">
+                      <EstadoSiga tono={tono}>{estado}</EstadoSiga>
+                      <span>{categoria}</span>
+                      {prioridad.v !== 'INFORMATIVO' && <span className="inline-flex items-center gap-1"><span className={'size-1.5 rounded-full ' + prioridad.dot} />{prioridad.l}</span>}
+                      {c.fijado && <span>Fijado</span>}
                     </div>
-
-                    {/* Acciones — ancho uniforme en todos los botones */}
-                    <div className="flex flex-col gap-1.5 flex-shrink-0 w-[92px]" onClick={e => e.stopPropagation()}>
-                      {/* Lecturas — acción primaria, Blendy origin */}
-                      <button
-                        data-blendy-from={`lecturas-${c.id}`}
-                        onClick={() => abrirLecturas(c)}
-                        className="w-full text-xs px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors font-medium text-center">
-                        <span>Lecturas</span>
+                    {c.estado !== 'ARCHIVADO' && <details className="relative">
+                      <summary aria-label={'Más acciones para ' + c.titulo} className="cursor-pointer list-none rounded-lg px-2 text-lg hover:bg-emerald-500/10">⋮</summary>
+                      <div className="absolute right-0 top-full z-10 min-w-36 rounded-lg border border-[var(--surface-border)] bg-[var(--surface-panel)] p-1 shadow-md">
+                        <button type="button" className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-emerald-500/10"
+                          onClick={e => { e.currentTarget.closest('details').open = false; setModal(c); }}>Editar</button>
+                        <button type="button" className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-emerald-500/10"
+                          onClick={e => { e.currentTarget.closest('details').open = false; setConfirming({ id: c.id, accion: accionAdicional }); }}>
+                          {borrador ? 'Eliminar' : 'Archivar'}
+                        </button>
+                      </div>
+                    </details>}
+                  </div>
+                  <h3 className="break-words text-base font-semibold">{c.titulo}</h3>
+                  <p className="line-clamp-2 text-sm text-[color:var(--text-secondary)]">{c.contenido}</p>
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[color:var(--text-secondary)]">
+                      {emisor && <span className="inline-flex items-center gap-1"><IconoSiga tipo="edificio" />{emisor}</span>}
+                      {c.autor_nombre && <span>por {estiloNombre(c.autor_nombre)}</span>}
+                      {fechaPublicacion && <time dateTime={fechaPublicacion}>{fechaCorta(fechaPublicacion.slice(0, 10))}</time>}
+                      {fueActualizado(c) && <span>Actualizado {fecha(c.actualizado_en)}</span>}
+                      {c.adjuntos?.length > 0 && <span>{c.adjuntos.length} {c.adjuntos.length === 1 ? 'adjunto' : 'adjuntos'}</span>}
+                      {c.requiere_confirmacion && <span>Confirmación de lectura</span>}
+                      {c.requiere_retroalimentacion && <span>Solicita respuesta</span>}
+                      {c.email_ultimo_envio ? <span>Correos {c.email_enviados || 0} enviados · {c.email_fallidos || 0} fallidos</span>
+                        : c.notificar_email && <span>Aviso por correo</span>}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {borrador && <button type="button" onClick={() => setConfirming({ id: c.id, accion: 'publicar' })}
+                        className="rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-semibold text-white">Publicar</button>}
+                      <button type="button" data-blendy-from={'lecturas-' + c.id} onClick={() => abrirLecturas(c)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-3 py-1.5 text-sm font-semibold text-[color:var(--accent-success-ui)] hover:bg-emerald-500/20">
+                        <IconoSiga tipo="recibo" />Ver lecturas
                       </button>
-                      {/* Editar — ghost, solo si no archivado */}
-                      {c.estado !== 'ARCHIVADO' && (
-                        <button onClick={() => setModal(c)}
-                          className="w-full text-xs px-3 py-1.5 border border-white/15 hover:bg-white/5 text-slate-400 hover:text-white rounded-lg transition-colors text-center">
-                          Editar
-                        </button>
-                      )}
-                      {/* Publicar (borrador) */}
-                      {c.estado === 'BORRADOR' && (
-                        <button onClick={() => setConfirming({ id: c.id, accion: 'publicar' })}
-                          className="w-full text-xs px-3 py-1.5 border border-emerald-600/50 hover:bg-emerald-600/20 text-emerald-400 rounded-lg transition-colors text-center">
-                          Publicar
-                        </button>
-                      )}
-                      {/* Archivar / Eliminar */}
-                      {c.estado === 'PUBLICADO' && (
-                        <button onClick={() => setConfirming({ id: c.id, accion: 'archivar' })}
-                          className="w-full text-xs px-3 py-1.5 border border-white/10 hover:bg-white/5 text-slate-500 hover:text-slate-300 rounded-lg transition-colors text-center">
-                          Archivar
-                        </button>
-                      )}
-                      {c.estado === 'BORRADOR' && (
-                        <button onClick={() => setConfirming({ id: c.id, accion: 'eliminar' })}
-                          className="w-full text-xs px-3 py-1.5 border border-red-500/20 hover:bg-red-500/10 text-red-400 rounded-lg transition-colors text-center">
-                          Eliminar
-                        </button>
-                      )}
                     </div>
                   </div>
 
@@ -1889,7 +1832,7 @@ export default function ComunicadosAdmin() {
                       </div>
                     </div>
                   )}
-                </div>
+                </article>
               );
             })}
           </div>

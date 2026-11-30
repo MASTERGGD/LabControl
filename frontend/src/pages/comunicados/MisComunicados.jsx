@@ -7,6 +7,7 @@
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import ContenidoComunicado from '../../components/ContenidoComunicado';
 import AdminLayout from '../../components/AdminLayout';
 import api from '../../hooks/useApi';
 import { useToast } from '../../context/ToastContext';
@@ -271,9 +272,7 @@ function DrawerDetalle({ comunicado: c, onClose, onActualizado }) {
           {/* Contenido */}
           <section>
             <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Contenido</h4>
-            <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line bg-white/5 rounded-xl p-4">
-              {c.contenido}
-            </p>
+            <ContenidoComunicado contenido={c.contenido} />
           </section>
 
           {c.adjuntos?.length > 0 && (

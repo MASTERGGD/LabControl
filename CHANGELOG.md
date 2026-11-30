@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Listado y asistente de Comunicados — 2026-11-30
+
+El listado usa tarjetas compactas, búsqueda institucional, fechas dd/mm/aaaa y filtros de vigencia calculados antes de paginar. Ver lecturas permanece visible y las acciones secundarias y respaldos pasan a menús. El asistente conserva los cuatro pasos, vuelve explícita la selección de audiencia y corrige el conteo de docentes para Tutoría. Organiza las opciones y muestra una vista previa que comparte el estilo del contenido con la vista de lectura.
+
+Cinco pruebas de interfaz, cuatro pruebas dirigidas de API y compilación Vite aprobadas. Sin migraciones. Pendientes confirmación del despliegue y revisión visual con una sesión real.
+
+---
+
 ## [Preparado] — Composición de Mi espacio de trabajo — 2026-11-30
 
 El inicio administrativo aprovecha hasta 1440 px, compacta el encabezado y presenta el resumen de Cobranza antes de las herramientas. La acción principal ocupa el ancho de la cuadrícula. Comunicación y Recursos internos usan filas con divisores y los accesos reutilizan iconos de SIGA.
