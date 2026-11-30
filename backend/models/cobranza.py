@@ -19,6 +19,7 @@ class PagoServicio(Base):
     id = Column(Integer, primary_key=True)
     departamento_id = Column(Integer, ForeignKey("departamentos.id"), nullable=False)
     operacion = Column(String(36), nullable=False)
+    codigo_verificacion = Column(String(32), nullable=True, unique=True, index=True)
     alumno_id = Column(Integer, ForeignKey("catalogo_alumnos.id", ondelete="SET NULL"), nullable=True)
     concepto_id = Column(Integer, ForeignKey("cobranza_conceptos.id"), nullable=False)
     cajero_id = Column(Integer, ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True)

@@ -2,6 +2,8 @@ from io import BytesIO
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from reportlab.graphics.barcode.qr import QrCodeWidget
+from reportlab.graphics.shapes import Drawing
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
@@ -99,8 +101,7 @@ def generar_recibo_pdf(recibo):
     logo = Image(str(LOGO), width=155, height=49, kind="proportional") if LOGO.is_file() else p("UTECAN", universidad)
     encabezado = tabla(
         [[logo, [p("Universidad Tecnológica de Candelaria", universidad),
-                 p("Dirección de Administración y Finanzas", etiqueta),
-                 p("Departamento de Caja", etiqueta)],
+                 p(recibo.get("departamento") or "Dirección de Administración y Finanzas", etiqueta)],
           [p("FOLIO DE RECIBO", centro), p(recibo["folio"], folio)]]],
         [.23, .55, .22],
         [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("BACKGROUND", (2, 0), (2, 0), CLARO),
@@ -143,11 +144,20 @@ def generar_recibo_pdf(recibo):
             p(f"Efectivo recibido: {_pesos(recibo['recibido_centavos'])}"),
             p(f"Cambio entregado: {_pesos(recibo['cambio_centavos'])}"),
         ])
+    firma = [p("Registró", etiqueta), p(recibo["cajero"], negrita),
+             Spacer(1, 26), p("________________________________", centro),
+             p("Firma del responsable de caja", centro)]
+    url = recibo.get("verificacion_url")
+    filas_administrativas = [[pago, firma]]
+    anchos_administrativos = [.58, .42]
+    if url:
+        codigo = Drawing(76, 76)
+        codigo.hAlign = "CENTER"
+        codigo.add(QrCodeWidget(url, barWidth=76, barHeight=76, barBorder=4, barLevel="M"))
+        filas_administrativas = [[pago, [codigo, p("Escanea para verificar en SIGA", centro)], firma]]
+        anchos_administrativos = [.40, .18, .42]
     administracion = tabla(
-        [[pago, [p("Registró", etiqueta), p(recibo["cajero"], negrita),
-                 Spacer(1, 26), p("________________________________", centro),
-                 p("Firma del responsable de caja", centro)]]],
-        [.58, .42],
+        filas_administrativas, anchos_administrativos,
         [("LINEABOVE", (0, 0), (-1, -1), .6, BORDE)],
     )
 

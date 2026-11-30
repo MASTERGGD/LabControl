@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Verificación QR de recibos — 2026-11-29
+
+El recibo usaba un nombre de departamento fijo y carecía de verificación pública. El membrete usa el departamento de la operación. Al descargar se emite un código persistente por recibo, incluidos pagos anteriores. La pantalla pública devuelve únicamente folio, fecha, concepto, total y estado.
+
+Prueba HTTP, compilación Vite, migración reversible en SQLite y decodificación del QR rasterizado aprobadas. Pendiente verificar el despliegue y escanear un recibo con sesión de caja en producción.
+
+---
+
 ## [Preparado] — Recibo A4 horizontal de Cobranza — 2026-11-29
 
 El PDF de media carta quedaba reducido en papel A4. El recibo se genera directamente en A4 horizontal, con tipografía mayor y franjas dentro de los márgenes de impresión.

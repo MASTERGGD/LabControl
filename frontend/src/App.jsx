@@ -25,6 +25,7 @@ import SEPromociones from './pages/servicios_escolares/SEPromociones';
 import Laboratorios from './pages/admin/Laboratorios';
 import LaboratorioDetalle from './pages/admin/LaboratorioDetalle';
 import Usuarios from './pages/admin/Usuarios';
+import VerificarRecibo from './pages/VerificarRecibo';
 import Cobranza from './pages/admin/Cobranza';
 import Departamentos from './pages/admin/Departamentos';
 import Horarios from './pages/admin/Horarios';
@@ -156,6 +157,7 @@ function AppRoutes() {
     <Routes>
       {/* Pública */}
       <Route path="/login" element={<Login />} />
+      <Route path="/verificar-recibo/:codigo" element={<VerificarRecibo />} />
       <Route path="/recuperar-password" element={<SolicitarRecuperacion />} />
       <Route path="/recuperar-password/:token" element={<RestablecerPassword />} />
       <Route path="/autoasignacion/:token" element={<AutoAsignacion />} />

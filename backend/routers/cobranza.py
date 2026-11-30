@@ -1,8 +1,10 @@
 from datetime import datetime, timezone
+import os
+from secrets import token_urlsafe
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
@@ -170,10 +172,16 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
 @router.get("/{dep_id}/pagos/{pago_id}/recibo.pdf", response_class=Response)
 def descargar_recibo(dep_id: int, pago_id: int, db: Session = Depends(get_db),
                      usuario: Usuario = Depends(get_current_user)):
-    pago = _pagos_visibles(db, usuario, dep_id).filter_by(id=pago_id).first()
+    pago = _pagos_visibles(db, usuario, dep_id).filter_by(id=pago_id).with_for_update().first()
     if not pago:
         raise HTTPException(404, "Recibo no encontrado")
     recibo = _recibo(pago)
+    if not pago.codigo_verificacion:
+        pago.codigo_verificacion = token_urlsafe(24)
+    origen = os.getenv("FRONTEND_URL", "").strip().rstrip("/") or "https://siga-utecan.up.railway.app"
+    recibo["verificacion_url"] = f"{origen}/verificar-recibo/{pago.codigo_verificacion}"
+    recibo["departamento"] = db.get(Departamento, dep_id).nombre
+    db.commit()
     return Response(
         generar_recibo_pdf(recibo), media_type="application/pdf",
         headers={
@@ -181,6 +189,20 @@ def descargar_recibo(dep_id: int, pago_id: int, db: Session = Depends(get_db),
             "Cache-Control": "private, no-store",
         },
     )
+
+
+@router.get("/verificar/{codigo}")
+def verificar_recibo(respuesta: Response, codigo: str = Path(pattern=r"^[A-Za-z0-9_-]{32}$"),
+                     db: Session = Depends(get_db)):
+    pago = db.query(PagoServicio).filter_by(codigo_verificacion=codigo).first()
+    if pago is None:
+        raise HTTPException(404, "Recibo no encontrado", headers={"Cache-Control": "no-store"})
+    respuesta.headers["Cache-Control"] = "no-store"
+    recibo = _recibo(pago)
+    return {
+        "folio": recibo["folio"], "fecha": recibo["fecha"], "concepto": recibo["concepto"],
+        "importe_centavos": recibo["importe_centavos"], "estado": "Pago registrado",
+    }
 
 
 @router.post("/{dep_id}/pagos")

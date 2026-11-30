@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from database import get_db
 from dependencies import get_current_user
 from models.catalogo import CatalogoAlumno
+from models.cobranza import PagoServicio
 from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
 from routers import cobranza, departamentos
@@ -64,6 +65,19 @@ def test_caja_valida_permiso_importe_y_reintento(db):
         assert pdf.headers["content-type"] == "application/pdf"
         assert recibo["folio"] in pdf.headers["content-disposition"]
         assert pdf.content.startswith(b"%PDF-")
+        pago_guardado = db.get(PagoServicio, recibo["id"])
+        codigo = pago_guardado.codigo_verificacion
+        assert len(codigo) == 32
+        assert client.get(ruta_pdf).status_code == 200
+        assert pago_guardado.codigo_verificacion == codigo
+        verificacion = client.get("/cobranza/verificar/" + codigo)
+        assert verificacion.status_code == 200
+        assert verificacion.headers["cache-control"] == "no-store"
+        assert verificacion.json() == {
+            "folio": recibo["folio"], "fecha": recibo["fecha"], "concepto": "Constancia",
+            "importe_centavos": 18000, "estado": "Pago registrado",
+        }
+        assert client.get("/cobranza/verificar/" + "A" * 32).status_code == 404
         assert client.post(ruta + "/pagos", json=pago).json() == recibo
 
         actor = responsable
@@ -78,3 +92,5 @@ def test_caja_valida_permiso_importe_y_reintento(db):
         actor = cajero
         assert client.get(ruta + "/pagos").status_code == 403
         assert client.get(ruta_pdf).status_code == 403
+        app.dependency_overrides.pop(get_current_user)
+        assert client.get("/cobranza/verificar/" + codigo).status_code == 200
