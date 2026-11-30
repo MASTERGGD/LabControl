@@ -269,6 +269,9 @@ def test_beneficios_de_reinscripcion_se_aplican_una_vez_por_cuatrimestre(db, mon
             assert alta.status_code == 201
             ofertas.append(alta.json())
         assert client.get(ruta + "/beneficios").json() == []
+        assert client.get(ruta + "/beneficios", params={"disponibilidad": True}).json() == {
+            "beneficios": [], "conceptos_sin_permiso": [concepto["id"]], "puede_aplicar": False,
+        }
         denegado = {"operacion": str(uuid4()), "alumno_id": alumnos[0].id, "concepto_id": concepto["id"],
                     "medio": "EFECTIVO", "importe_centavos": 105000, "recibido_centavos": 105000,
                     "beneficio": {"id": ofertas[1]["id"], "referencia": "Prueba"}}
@@ -278,18 +281,26 @@ def test_beneficios_de_reinscripcion_se_aplican_una_vez_por_cuatrimestre(db, mon
                 "usuario_id": responsable.id, "permiso": permiso, "activo": True,
             }).status_code == 200
         assert len(client.get(ruta + "/beneficios").json()) == 4
+        disponibilidad = client.get(ruta + "/beneficios", params={"disponibilidad": True}).json()
+        assert len(disponibilidad["beneficios"]) == 4
+        assert disponibilidad["conceptos_sin_permiso"] == []
+        assert disponibilidad["puede_aplicar"] is True
         recibos = []
         for i, neto in enumerate((150000, 105000, 75000, 0, 116250)):
             pago = {"operacion": str(uuid4()), "alumno_id": alumnos[i].id, "concepto_id": concepto["id"],
                     "medio": "EFECTIVO", "importe_centavos": neto, "recibido_centavos": neto}
             if i:
                 pago["beneficio"] = {"id": ofertas[i]["id"], "referencia": f"Folio-{i}"}
+            if i == 1:
+                pago["beneficio"]["observaciones"] = "  Autorización cotejada  "
             if i == 4:
                 pago["beneficio"].update({"autoridad": "Rectoría", "puntos_base": 2250})
             alta = client.post(ruta + "/pagos", json=pago)
             assert alta.status_code == 200, alta.text
             recibos.append(alta.json())
             assert alta.json()["importe_centavos"] == neto
+            if i == 1:
+                assert alta.json()["beneficio"]["observaciones"] == "Autorización cotejada"
             if i:
                 assert alta.json()["beneficio"]["descuento_centavos"] == 150000 - neto
                 assert client.post(ruta + "/pagos", json=pago).json() == alta.json()

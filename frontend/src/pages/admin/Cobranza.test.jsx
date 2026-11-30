@@ -9,6 +9,62 @@ jest.mock('../../components/AdminLayout', () => ({ __esModule: true, default: ({
 jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ usuario: { id: 4 } }) }));
 jest.mock('../../hooks/useApi', () => ({ __esModule: true, default: { get: jest.fn() } }));
 
+test.each([
+  ['permiso', { beneficios: [], conceptos_sin_permiso: [8], puede_aplicar: false },
+    'Tu cuenta no tiene permiso para aplicar becas'],
+  ['vigencia', { beneficios: [], conceptos_sin_permiso: [], puede_aplicar: true },
+    'No hay becas ni descuentos vigentes'],
+  ['exención', { beneficios: [{ id: 5, concepto_id: 8, nombre: 'Promedio de 10', puntos_base: 10000 }],
+    conceptos_sin_permiso: [], puede_aplicar: true }, null],
+])('reinscripción explica la disponibilidad y permite revisar el pago (%s)', async (_, catalogo, mensaje) => {
+  jest.useFakeTimers();
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent === texto);
+  const cambiar = async (campo, valor) => act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(campo), 'value').set.call(campo, valor);
+    campo.dispatchEvent(new Event(campo.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+  });
+  api.get.mockImplementation(async url => {
+    if (url === '/cobranza') return { data: [{ id: 1 }] };
+    if (url.endsWith('/caja')) return { data: { requiere_turno: false, turno: null } };
+    if (url.endsWith('/beneficios')) return { data: catalogo };
+    if (url.endsWith('/conceptos')) return { data: [{
+      id: 8, nombre: 'Reinscripción', clave: 'RE', importe_centavos: 35000, activo: true,
+    }] };
+    return { data: [{ id: 7, nombre: 'Alumna Ejemplo', matricula: 'TEST007', periodo: 'SEP-DIC 2026' }] };
+  });
+  try {
+    document.body.appendChild(host);
+    await act(async () => root.render(<Cobranza />));
+    await act(async () => boton('Continuar sin turno').click());
+    await cambiar(host.querySelector('input[role="combobox"]'), 'TEST007');
+    await act(async () => jest.advanceTimersByTime(300));
+    await act(async () => host.querySelector('[aria-label="Coincidencias de alumnos"] [role="option"]').click());
+    await cambiar(host.querySelector('fieldset select'), '8');
+    expect(host.textContent).toContain('Becas y descuentos');
+    expect(host.textContent).toContain('Resumen de pago');
+    if (mensaje) {
+      expect(host.textContent).toContain(mensaje);
+      expect(host.querySelectorAll('fieldset select')).toHaveLength(1);
+      return;
+    }
+    await cambiar(host.querySelectorAll('fieldset select')[1], '5');
+    expect(boton('Continuar con el pago').disabled).toBe(true);
+    await cambiar(host.querySelector('fieldset input[required]'), 'FOLIO-1');
+    await cambiar(host.querySelector('fieldset textarea'), 'Documento revisado');
+    expect(host.textContent).toContain('$0.00');
+    await act(async () => boton('Continuar con el pago').click());
+    expect(boton('Emitir comprobante de exención').disabled).toBe(false);
+    expect(host.textContent).not.toContain('Efectivo recibido');
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    jest.useRealTimers();
+  }
+});
+
 test('muestra coincidencias al escribir e ignora respuestas de búsquedas anteriores', async () => {
   jest.useFakeTimers();
   global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -145,14 +201,16 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
   };
   const recibo = {
     id: 12, folio: 'CJ-00000012', fecha: '2026-11-29T15:04:00Z', alumno: 'Alumna Ejemplo',
-    matricula: 'TEST007', concepto: 'Constancia', medio: 'EFECTIVO', importe_centavos: 15000,
+    matricula: 'TEST007', concepto: 'Reinscripción', medio: 'EFECTIVO', importe_centavos: 15000,
+    beneficio: { nombre: 'Beca académica', puntos_base: 5000, descuento_centavos: 15000, tarifa_centavos: 30000 },
   };
   api.get.mockImplementation(url => {
     if (url === '/cobranza') return Promise.resolve({ data: [{ id: 1 }] });
     if (url.endsWith('/caja')) return Promise.resolve({ data: { requiere_turno: false, turno: null } });
     if (url.endsWith('/conceptos')) return Promise.resolve({ data: [] });
     return Promise.resolve({ data: { recibos: [recibo], siguiente: 12,
-      resumen: { cantidad: 31, importe_centavos: 465000, promedio_centavos: 15000 } } });
+      resumen: { cantidad: 31, importe_centavos: 465000, promedio_centavos: 15000 },
+      beneficios: { descuento_centavos: 15000, exenciones: 1 } } });
   });
   const host = document.createElement('div');
   const root = createRoot(host);
@@ -163,6 +221,9 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     await act(async () => boton('Hoy').click());
     expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', { params: { rango: 'hoy' } });
     expect(host.textContent).toContain('Mostrando 1 de 31 recibos');
+    expect(host.textContent).toContain('Descuentos aplicados');
+    expect(host.querySelector('tbody').textContent).toContain('Beca académica · 50 %');
+    expect(host.querySelector('tbody').textContent).toContain('$150.00 de descuento');
     await act(async () => boton('Ver recibo').click());
     expect(host.querySelector('dialog[open]').getAttribute('aria-label')).toBe('Detalle del pago');
     await act(async () => boton('Cerrar').click());

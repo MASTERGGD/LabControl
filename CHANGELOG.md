@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Aplicación y consulta de becas en Cobranza — 2026-11-30
+
+El selector podía quedar oculto cuando la cuenta carecía de permiso, no había beneficios vigentes o fallaba la consulta. Reinscripción muestra el estado del catálogo y permite revisar tarifa, descuento y total antes de pagar. El folio sigue siendo obligatorio y las observaciones son opcionales. Las exenciones emiten su comprobante sin captura de efectivo.
+
+El historial muestra el beneficio, porcentaje e importe descontado por operación y los indicadores de total cobrado, descuentos, operaciones y exenciones para los filtros activos. Pasaron ocho pruebas de interfaz, tres de API y la compilación Vite. Sin migraciones. Pendiente confirmar producción y revisar con una sesión de caja autorizada.
+
+---
+
 ## [Preparado] — Beneficios documentados de reinscripción — 2026-11-30
 
 Cobranza permite que el cajero autorizado aplique manualmente una beca del tabulador o capture un porcentaje especial respaldado por una autorización. SIGA conserva tarifa, descuento, total y referencia y limita cada estudiante a un beneficio por cuatrimestre. Las exenciones emiten comprobante y aportan cero al efectivo. La migración ef39c7b24d10 conserva los cobros anteriores.

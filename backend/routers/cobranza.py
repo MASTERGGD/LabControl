@@ -124,6 +124,7 @@ class AplicacionBeneficioIn(BaseModel):
     referencia: str = Field(min_length=1, max_length=150)
     autoridad: str | None = Field(default=None, max_length=150)
     puntos_base: int | None = Field(default=None, ge=1, le=10000)
+    observaciones: str | None = Field(default=None, max_length=500)
 
 
 class PagoIn(BaseModel):
@@ -588,6 +589,7 @@ def modelos_beneficios(dep_id: int, db: Session = Depends(get_db), usuario: Usua
 
 @router.get("/{dep_id}/beneficios")
 def listar_beneficios(dep_id: int, administrar: bool = False, db: Session = Depends(get_db),
+                       disponibilidad: bool = False,
                        usuario: Usuario = Depends(get_current_user)):
     _acceso(db, usuario, dep_id, gestionar=administrar)
     consulta = _beneficios_departamento(db, dep_id)
@@ -595,8 +597,18 @@ def listar_beneficios(dep_id: int, administrar: bool = False, db: Session = Depe
         hoy = today_mx()
         consulta = consulta.filter(BeneficioCobro.activo.is_(True), BeneficioCobro.inicio <= hoy,
                                   or_(BeneficioCobro.fin.is_(None), BeneficioCobro.fin >= hoy))
-    return [_datos_beneficio(b) for b in consulta.order_by(BeneficioCobro.nombre)
-            if administrar or _puede_aplicar(db, usuario, dep_id, b.puntos_base is None)]
+    if administrar:
+        return [_datos_beneficio(b) for b in consulta.order_by(BeneficioCobro.nombre)]
+    permisos = {variable: _puede_aplicar(db, usuario, dep_id, variable) for variable in (False, True)}
+    vigentes = consulta.order_by(BeneficioCobro.nombre).all()
+    beneficios = [_datos_beneficio(b) for b in vigentes if permisos[b.puntos_base is None]]
+    if disponibilidad:
+        return {
+            "beneficios": beneficios,
+            "conceptos_sin_permiso": sorted({b.concepto_id for b in vigentes if not permisos[b.puntos_base is None]}),
+            "puede_aplicar": any(permisos.values()),
+        }
+    return beneficios
 
 
 def _beneficio_auditable(datos):
@@ -670,7 +682,8 @@ def _aplicar_beneficio(db, dep_id, usuario, concepto, tarifa, datos):
     return {"clave": beneficio.clave, "nombre": beneficio.nombre, "tarifa_centavos": tarifa,
             "puntos_base": puntos, "descuento_centavos": descuento, "referencia": referencia,
             "autoridad": autoridad if variable else beneficio.area_responsable,
-            "solicitud": datos.model_dump()}
+            "observaciones": (datos.observaciones or "").strip() or None,
+            "solicitud": datos.model_dump(exclude={"observaciones"} if datos.observaciones is None else None)}
 
 
 @router.post("/{dep_id}/pagos")
@@ -692,7 +705,10 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
             usuario.id, data.alumno_id, data.concepto_id, data.importe_centavos, recibido, medio, referencia
         ):
             raise HTTPException(409, "La referencia de operación ya está en uso")
-        if (pago.beneficio or {}).get("solicitud") != (data.beneficio.model_dump() if data.beneficio else None):
+        solicitud = data.beneficio.model_dump() if data.beneficio else None
+        if solicitud is not None and solicitud["observaciones"] is None:
+            solicitud.pop("observaciones")
+        if (pago.beneficio or {}).get("solicitud") != solicitud:
             raise HTTPException(409, "La referencia de operación corresponde a otro beneficio")
         if "turno_id" in data.model_fields_set and pago.turno_id != data.turno_id:
             raise HTTPException(409, "La referencia pertenece a otro turno")
