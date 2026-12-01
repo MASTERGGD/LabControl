@@ -4,9 +4,9 @@ import re
 from xml.sax.saxutils import escape
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 import openpyxl
 from openpyxl.formatting.rule import CellIsRule
@@ -50,6 +50,7 @@ from services.tutoria_sync import grupo_tutoria_para_academico
 from services.revision_sesion import autorizaciones_vigentes, vincular_captura_autorizada
 from services.calendario_academico import PLAZO_CAPTURA_EXTEMPORANEA, estado_fecha_academica
 from services.requerimientos import cancelar_requerimientos_pendientes
+from services.historial_clases import consultar_historial, observacion_sin_correcciones
 
 
 router = APIRouter(prefix="/docencia", tags=["Módulo docente"])
@@ -728,9 +729,7 @@ def _serializar_clase(clase: ClaseDocente):
         conteos[asistencia.estado] = conteos.get(asistencia.estado, 0) + 1
     observaciones = (clase.observacion_general or "").splitlines()
     correcciones_legacy = [linea for linea in observaciones if linea.startswith("[Correcci")]
-    observacion_limpia = "\n".join(
-        linea for linea in observaciones if not linea.startswith("[Correcci")
-    ).strip() or None
+    observacion_limpia = observacion_sin_correcciones(clase.observacion_general)
     if (
         clase.estado == "NO_IMPARTIDA"
         and observacion_limpia
@@ -3421,6 +3420,28 @@ def historial_clases(
         CargaDocente.docente_id == current_user.id
     ).order_by(ClaseDocente.fecha.desc(), ClaseDocente.inicio.desc()).limit(500).all()
     return [_serializar_clase(clase) for clase in clases]
+
+
+@router.get("/historial/paginado")
+def historial_clases_paginado(
+    periodo_id: int | None = Query(None, gt=0),
+    buscar: str = "",
+    estado: Literal["", "ABIERTA", "CORRECCION", "CERRADA", "NO_IMPARTIDA", "CANCELADA"] = "",
+    especial: Literal["TODAS", "INCIDENCIAS", "EXTEMPORANEAS", "CON_TAREA", "CON_PENDIENTE", "SIN_TEMA"] = "TODAS",
+    desde: datetime.date | None = None,
+    hasta: datetime.date | None = None,
+    vista: Literal["CRONOLOGICA", "MATERIA"] = "CRONOLOGICA",
+    pagina: int = Query(1, ge=1),
+    por_pagina: Literal["10", "20", "50"] = "20",
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(get_current_user),
+):
+    propia = db.query(ClaseDocente).join(CargaDocente).filter(CargaDocente.docente_id == current_user.id)
+    return consultar_historial(
+        db, propia, _serializar_clase, periodo_id=periodo_id, buscar=buscar,
+        estado=estado, especial=especial, desde=desde, hasta=hasta,
+        vista=vista, pagina=pagina, por_pagina=int(por_pagina),
+    )
 
 
 @router.get("/dashboard", summary="Resumen operativo del panel docente")

@@ -1,14 +1,16 @@
 import AgendaPracticasDocente from '../../components/AgendaPracticasDocente';
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import api from '../../hooks/useApi';
+import { usePeriodo } from '../../context/PeriodoContext';
 
 const POR_PAGINA = 20;
 const ESTADOS = {
   CERRADA: { texto: 'Impartida', clase: 'bg-emerald-500/15 text-emerald-400' },
   ABIERTA: { texto: 'En captura', clase: 'bg-blue-500/15 text-blue-400' },
   CORRECCION: { texto: 'En corrección', clase: 'bg-amber-500/15 text-amber-400' },
+  CANCELADA: { texto: 'Cancelada', clase: 'bg-slate-500/15 text-slate-300' },
   NO_IMPARTIDA: { texto: 'No impartida', clase: 'bg-amber-500/15 text-amber-300' },
 };
 const fechaLarga = (fecha) => new Date(`${fecha}T12:00:00`).toLocaleDateString('es-MX', {
@@ -110,7 +112,7 @@ function FilaClase({ clase, reposicion, abierta, onToggle, onDetalle }) {
   };
   return (
     <article className={`border-b border-white/10 transition last:border-b-0 ${abierta ? 'bg-white/[0.035]' : 'hover:bg-white/[0.025]'}`}>
-      <button type="button" onClick={onToggle} aria-expanded={abierta} className="grid w-full gap-3 px-4 py-3 text-left md:grid-cols-[140px_minmax(190px,0.9fr)_minmax(260px,1.35fr)_110px_180px_28px] md:items-center">
+      <button id={'historial-clase-' + clase.id} type="button" onClick={onToggle} aria-expanded={abierta} className="grid w-full gap-3 px-4 py-3 text-left md:grid-cols-[140px_minmax(190px,0.9fr)_minmax(260px,1.35fr)_110px_180px_28px] md:items-center">
         <div><p className="text-sm font-semibold text-white">{fechaLarga(clase.fecha)}</p><p className="mt-0.5 font-mono text-[11px] text-slate-500">{clase.carga.hora_inicio}–{clase.carga.hora_fin}</p></div>
         <div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{clase.carga.actividad_nombre}</p><p className="text-xs text-slate-500">{clase.carga.grupo || (r.total ? `Grupo no vinculado · ${r.total} alumnos en lista` : 'Sin referencia de grupo')} · {espacio}</p></div>
         {noImpartida ? (
@@ -176,107 +178,129 @@ function FilaClase({ clase, reposicion, abierta, onToggle, onDetalle }) {
 
 export default function HistorialClasesDocente() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const [clases, setClases] = useState([]);
-  const [cargando, setCargando] = useState(true);
-  const [error, setError] = useState('');
-  const [busqueda, setBusqueda] = useState(() => searchParams.get('buscar') || '');
-  const [periodo, setPeriodo] = useState('TODOS');
-  const [estado, setEstado] = useState('TODOS');
-  const [filtroEspecial, setFiltroEspecial] = useState('TODAS');
-  const [desde, setDesde] = useState('');
-  const [hasta, setHasta] = useState('');
-  const [vista, setVista] = useState(() => searchParams.get('vista') === 'MATERIA' ? 'MATERIA' : 'CRONOLOGICA');
-  const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
-  const [pagina, setPagina] = useState(1);
+  const [params, setParams] = useSearchParams();
+  const { key } = useLocation();
+  const { periodo: periodoGlobal, periodos, cargando: cargandoPeriodo } = usePeriodo();
+  const [resultado, setResultado] = useState(null);
+  const consulta = params.toString();
+  const periodoLocal = params.get('periodo') || '';
+  const periodo = periodoLocal || periodoGlobal?.id;
+  const busqueda = params.get('buscar') || '';
+  const estado = params.get('estado') || 'TODOS';
+  const filtroEspecial = params.get('especial') || 'TODAS';
+  const desde = params.get('desde') || '';
+  const hasta = params.get('hasta') || '';
+  const vista = params.get('vista') === 'MATERIA' ? 'MATERIA' : 'CRONOLOGICA';
+  const paginaEnUrl = Number(params.get('pagina'));
+  const solicitada = Number.isSafeInteger(paginaEnUrl) && paginaEnUrl > 0 ? paginaEnUrl : 1;
+  const filtrosActivos = [periodoLocal, estado !== 'TODOS', filtroEspecial !== 'TODAS', desde, hasta].filter(Boolean).length;
+  const [filtrosAbiertos, setFiltrosAbiertos] = useState(Boolean(filtrosActivos));
   const [abiertaId, setAbiertaId] = useState(null);
   const [grupoAbierto, setGrupoAbierto] = useState(null);
+  const retornoClave = 'siga:historial:retorno:' + key;
+  const consultaId = periodo + '|' + consulta;
+
+  function cambiar(cambios) {
+    const siguientes = new URLSearchParams(params);
+    if (!Object.hasOwn(cambios, 'pagina')) siguientes.delete('pagina');
+    for (const [nombre, valor] of Object.entries(cambios)) {
+      if (valor) siguientes.set(nombre, valor);
+      else siguientes.delete(nombre);
+    }
+    setAbiertaId(null);
+    setGrupoAbierto(null);
+    setParams(siguientes, { replace: true });
+  }
 
   useEffect(() => {
-    api.get('/docencia/historial').then(({ data }) => setClases(data)).catch((err) => setError(err.response?.data?.detail || 'No se pudo cargar el historial de clases.')).finally(() => setCargando(false));
-  }, []);
-  useEffect(() => { setPagina(1); setAbiertaId(null); setGrupoAbierto(null); }, [busqueda, periodo, estado, filtroEspecial, desde, hasta, vista]);
-
-  const reposicionesPorClase = useMemo(() => new Map(clases
-    .filter(clase => clase.es_reposicion && clase.clase_origen_id && clase.estado_reposicion !== 'CANCELADA' && clase.estado !== 'CANCELADA')
-    .map(clase => [clase.clase_origen_id, clase])), [clases]);
-  const periodos = useMemo(() => [...new Set(clases.map((c) => c.carga.periodo).filter(Boolean))], [clases]);
-  const conteoNoImpartidas = useMemo(() => clases.filter((c) => c.estado === 'NO_IMPARTIDA').length, [clases]);
-  const conteoSinTema = useMemo(() => clases.filter((c) => c.estado !== 'NO_IMPARTIDA' && !c.bitacora?.tema_impartido).length, [clases]);
-  const filtradas = useMemo(() => {
-    const texto = busqueda.trim().toLocaleLowerCase('es');
-    return clases.filter((clase) => {
-      const coincide = !texto || `${clase.carga.actividad_nombre} ${clase.carga.grupo || ''} ${clase.carga.carrera || ''} ${clase.bitacora?.tema_impartido || ''} ${clase.bitacora?.actividades_realizadas || ''} ${clase.bitacora?.tarea_asignada || ''} ${clase.bitacora?.tema_pendiente || ''} ${clase.motivo_no_impartida || ''}`.toLocaleLowerCase('es').includes(texto);
-      const especial = filtroEspecial === 'TODAS'
-        || (filtroEspecial === 'INCIDENCIAS' && observacionClase(clase))
-        || (filtroEspecial === 'EXTEMPORANEAS' && clase.es_extemporanea)
-        || (filtroEspecial === 'CON_TAREA' && Boolean(clase.bitacora?.tarea_asignada?.trim()))
-        || (filtroEspecial === 'CON_PENDIENTE' && Boolean(clase.bitacora?.tema_pendiente?.trim()))
-        || (filtroEspecial === 'SIN_TEMA' && clase.estado !== 'NO_IMPARTIDA' && !clase.bitacora?.tema_impartido);
-      return coincide && especial && (periodo === 'TODOS' || clase.carga.periodo === periodo) && (estado === 'TODOS' || clase.estado === estado) && (!desde || clase.fecha >= desde) && (!hasta || clase.fecha <= hasta);
-    });
-  }, [clases, busqueda, periodo, estado, filtroEspecial, desde, hasta]);
-
-  const resumen = useMemo(() => {
-    const impartidas = filtradas.filter((c) => c.estado === 'CERRADA').length;
-    const noImpartidas = filtradas.filter((c) => c.estado === 'NO_IMPARTIDA').length;
-    const impartidasConLista = filtradas.filter((c) => c.estado === 'CERRADA');
-    const alumnos = impartidasConLista.reduce((t, c) => t + (c.resumen?.total || 0), 0);
-    const presentes = impartidasConLista.reduce((t, c) => t + (c.resumen?.presente || 0) + (c.resumen?.retardo || 0) + (c.resumen?.justificada || 0), 0);
-    return { impartidas, noImpartidas, concluidas: impartidas + noImpartidas, pendientes: filtradas.length - impartidas - noImpartidas, asistencia: alumnos ? Math.round((presentes / alumnos) * 100) : null };
-  }, [filtradas]);
-  const grupos = useMemo(() => Object.values(filtradas.reduce((acc, clase) => {
-    // Una materia puede tener varias cargas u horarios internos. Para el docente
-    // deben formar un solo bloque cuando la identidad académica visible coincide.
-    const key = [clase.carga.actividad_nombre, clase.carga.grupo, clase.carga.periodo]
-      .map(identidadAcademica)
-      .join('::');
-    if (!acc[key]) acc[key] = {
-      key,
-      nombre: clase.carga.actividad_nombre,
-      grupo: clase.carga.grupo,
-      periodo: clase.carga.periodo,
-      clases: [],
+    if (cargandoPeriodo || !periodo) return undefined;
+    const solicitud = new AbortController();
+    const temporizador = window.setTimeout(() => {
+      api.get('/docencia/historial/paginado', {
+        signal: solicitud.signal,
+        params: {
+          sin_contexto_periodo: true,
+          periodo_id: periodo === 'TODOS' ? undefined : periodo,
+          buscar: busqueda, estado: estado === 'TODOS' ? undefined : estado,
+          especial: filtroEspecial, desde: desde || undefined, hasta: hasta || undefined,
+          vista, pagina: solicitada,
+        },
+      }).then(({ data }) => {
+        if (!solicitud.signal.aborted) setResultado({ consultaId, data });
+      }).catch((err) => {
+        if (!solicitud.signal.aborted) {
+          const detalle = err.response?.data?.detail;
+          setResultado({ consultaId, error: typeof detalle === 'string' ? detalle : 'No se pudo cargar el historial de clases.' });
+        }
+      });
+    }, 200);
+    return () => {
+      window.clearTimeout(temporizador);
+      solicitud.abort();
     };
-    acc[key].clases.push(clase);
-    return acc;
-  }, {})).map((grupo) => ({
-    ...grupo,
-    clases: [...grupo.clases].sort((a, b) => `${b.fecha} ${b.carga.hora_inicio || ''}`.localeCompare(`${a.fecha} ${a.carga.hora_inicio || ''}`)),
-  })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es-MX') || (a.grupo || '').localeCompare(b.grupo || '', 'es-MX')), [filtradas]);
-  const fuente = vista === 'CRONOLOGICA' ? filtradas : grupos;
-  const visibles = fuente.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
-  const filtrosActivos = [periodo !== 'TODOS', estado !== 'TODOS', filtroEspecial !== 'TODAS', Boolean(desde), Boolean(hasta)].filter(Boolean).length;
-  const limpiarFiltros = () => {
-    setBusqueda(''); setPeriodo('TODOS'); setEstado('TODOS'); setFiltroEspecial('TODAS'); setDesde(''); setHasta('');
-  };
+  }, [consultaId, cargandoPeriodo, periodo, busqueda, estado, filtroEspecial, desde, hasta, vista, solicitada]);
+
+  const vigente = resultado?.consultaId === consultaId ? resultado : null;
+  const datos = vigente?.data;
+  const error = vigente?.error || (!cargandoPeriodo && !periodo
+    ? 'Selecciona un periodo en Más filtros para consultar el historial.' : '');
+  const cargando = cargandoPeriodo || (!vigente && !error);
+  const resumen = datos?.resumen || { total: 0, impartidas: 0, noImpartidas: 0, concluidas: 0, pendientes: 0, asistencia: null };
+  const visibles = datos?.elementos || [];
+  const pagina = datos?.pagina || solicitada;
+  const conteoNoImpartidas = datos?.accesos?.no_impartidas ?? '—';
+  const conteoSinTema = datos?.accesos?.sin_tema ?? '—';
+
+  useEffect(() => {
+    if (!datos) return undefined;
+    const guardado = sessionStorage.getItem(retornoClave);
+    if (!guardado) return undefined;
+    const retorno = JSON.parse(guardado);
+    setAbiertaId(retorno.abiertaId);
+    setGrupoAbierto(retorno.grupoAbierto);
+    setFiltrosAbiertos(retorno.filtrosAbiertos);
+    const cuadro = window.requestAnimationFrame(() => {
+      document.getElementById('historial-clase-' + retorno.claseId)?.focus({ preventScroll: true });
+      const contenedor = document.querySelector('.siga-main');
+      if (contenedor) contenedor.scrollTop = retorno.scroll;
+      else window.scrollTo(0, retorno.scroll);
+      sessionStorage.removeItem(retornoClave);
+    });
+    return () => window.cancelAnimationFrame(cuadro);
+  }, [datos, retornoClave]);
+
+  function abrirDetalle(claseId) {
+    sessionStorage.setItem(retornoClave, JSON.stringify({
+      claseId, abiertaId, grupoAbierto, filtrosAbiertos,
+      scroll: document.querySelector('.siga-main')?.scrollTop ?? window.scrollY,
+    }));
+    navigate('/docente/clase/' + claseId, { state: { volverAHistorial: true } });
+  }
+
+  const limpiarFiltros = () => cambiar({ buscar: '', periodo: '', estado: '', especial: '', desde: '', hasta: '' });
 
   return (
     <AdminLayout>
       <main className="mx-auto w-full max-w-7xl space-y-5">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-400">Actividad académica</p><h1 className="mt-1 text-2xl font-bold text-white">Historial de clases</h1><p className="mt-1 text-sm text-slate-400">Consulta muchas sesiones rápidamente y despliega solo el detalle que necesites.</p></div><button onClick={() => navigate('/docente/horario')} className="rounded-xl border border-white/10 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-white/5">Ver mi horario</button></header>
       <AgendaPracticasDocente historial/>
-      <section className="grid gap-3 sm:grid-cols-3"><Kpi valor={filtradas.length} etiqueta="Sesiones registradas" detalle={(busqueda || periodo !== 'TODOS' || estado !== 'TODOS' || filtroEspecial !== 'TODAS' || desde || hasta) ? 'Resultado de los filtros activos' : 'Historial disponible'}/><Kpi valor={`${resumen.concluidas} de ${filtradas.length}`} etiqueta="Capturas concluidas" detalle={resumen.pendientes ? `${resumen.pendientes} pendiente${resumen.pendientes === 1 ? '' : 's'} · ver en captura` : `${resumen.impartidas} ${resumen.impartidas === 1 ? 'impartida' : 'impartidas'} · ${resumen.noImpartidas} ${resumen.noImpartidas === 1 ? 'no impartida' : 'no impartidas'}`} tono={resumen.pendientes ? 'text-amber-400' : 'text-emerald-400'} onClick={resumen.pendientes ? () => setEstado('ABIERTA') : undefined}/><Kpi valor={resumen.asistencia == null ? '—' : `${resumen.asistencia}%`} etiqueta="Asistencia acumulada" detalle="Solo clases impartidas con lista" tono={resumen.asistencia != null && resumen.asistencia < 80 ? 'text-amber-400' : 'text-slate-300'}/></section>
+      <section className="grid gap-3 sm:grid-cols-3"><Kpi valor={datos ? resumen.total : "—"} etiqueta="Sesiones registradas" detalle={(busqueda || periodo || estado !== 'TODOS' || filtroEspecial !== 'TODAS' || desde || hasta) ? 'Resultado de los filtros activos' : 'Historial disponible'}/><Kpi valor={datos ? `${resumen.concluidas} de ${resumen.total}` : "—"} etiqueta="Capturas concluidas" detalle={resumen.pendientes ? `${resumen.pendientes} sin concluir` : `${resumen.impartidas} ${resumen.impartidas === 1 ? 'impartida' : 'impartidas'} · ${resumen.noImpartidas} ${resumen.noImpartidas === 1 ? 'no impartida' : 'no impartidas'}`} tono={resumen.pendientes ? 'text-amber-400' : 'text-emerald-400'} onClick={resumen.en_captura ? () => cambiar({ estado: 'ABIERTA' }) : undefined}/><Kpi valor={resumen.asistencia == null ? '—' : `${resumen.asistencia}%`} etiqueta="Asistencia acumulada" detalle="En listas de clases impartidas: presentes, retardos y faltas justificadas entre el total de registros." tono={resumen.asistencia != null && resumen.asistencia < 80 ? 'text-amber-400' : 'text-slate-300'}/></section>
       <section className="glass space-y-4 rounded-2xl p-4">
         <div className="grid gap-3 lg:grid-cols-[1fr_auto_auto] lg:items-end">
-          <label className="text-xs font-semibold text-slate-400">Buscar materia, grupo o bitácora<input className="input-dark mt-1 w-full" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Ej. Cálculo, proyecto final o tema pendiente"/></label>
-          <div className="flex items-center gap-1 rounded-xl bg-white/[0.03] p-1"><button onClick={() => setVista('CRONOLOGICA')} className={`rounded-lg px-3 py-2 text-xs font-semibold ${vista === 'CRONOLOGICA' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>Cronológica</button><button onClick={() => setVista('MATERIA')} className={`rounded-lg px-3 py-2 text-xs font-semibold ${vista === 'MATERIA' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>Por materia y grupo</button></div>
+          <label className="text-xs font-semibold text-slate-400">Buscar materia, grupo o bitácora<input className="input-dark mt-1 w-full" value={busqueda} onChange={(e) => cambiar({ buscar: e.target.value })} placeholder="Ej. Cálculo, proyecto final o tema pendiente"/></label>
+          <div className="flex items-center gap-1 rounded-xl bg-white/[0.03] p-1"><button onClick={() => cambiar({ vista: '' })} className={`rounded-lg px-3 py-2 text-xs font-semibold ${vista === 'CRONOLOGICA' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>Cronológica</button><button onClick={() => cambiar({ vista: 'MATERIA' })} className={`rounded-lg px-3 py-2 text-xs font-semibold ${vista === 'MATERIA' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>Por materia y grupo</button></div>
           <button type="button" onClick={() => setFiltrosAbiertos((valor) => !valor)} aria-expanded={filtrosAbiertos} className="rounded-xl border border-white/10 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-white/5">Más filtros{filtrosActivos ? ` (${filtrosActivos})` : ''} {filtrosAbiertos ? '↑' : '↓'}</button>
         </div>
-        <div className="flex flex-wrap items-center gap-2"><span className="text-xs font-semibold text-slate-500">Accesos rápidos:</span><button type="button" onClick={() => { setEstado(estado === 'NO_IMPARTIDA' ? 'TODOS' : 'NO_IMPARTIDA'); setFiltroEspecial('TODAS'); }} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${estado === 'NO_IMPARTIDA' ? 'border-amber-400/40 bg-amber-500/15 text-amber-300' : 'border-white/10 text-slate-400 hover:bg-white/5'}`}>No impartidas ({conteoNoImpartidas})</button><button type="button" onClick={() => { setFiltroEspecial(filtroEspecial === 'SIN_TEMA' ? 'TODAS' : 'SIN_TEMA'); setEstado('TODOS'); }} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${filtroEspecial === 'SIN_TEMA' ? 'border-amber-400/40 bg-amber-500/15 text-amber-300' : 'border-white/10 text-slate-400 hover:bg-white/5'}`}>Sin tema registrado ({conteoSinTema})</button>{(filtrosActivos || busqueda) && <button type="button" onClick={limpiarFiltros} className="ml-auto text-xs font-semibold text-emerald-400 hover:text-emerald-300">Limpiar filtros</button>}</div>
-        {filtrosAbiertos && <div className="grid gap-3 border-t border-white/10 pt-4 sm:grid-cols-2 lg:grid-cols-5"><label className="text-xs font-semibold text-slate-400">Cuatrimestre<select className="input-dark mt-1 w-full" value={periodo} onChange={(e) => setPeriodo(e.target.value)}><option value="TODOS">Todos los periodos</option>{periodos.map((p) => <option key={p}>{p}</option>)}</select></label><label className="text-xs font-semibold text-slate-400">Estado<select className="input-dark mt-1 w-full" value={estado} onChange={(e) => setEstado(e.target.value)}><option value="TODOS">Todos los estados</option><option value="CERRADA">Impartidas</option><option value="ABIERTA">En captura</option><option value="CORRECCION">En corrección</option><option value="NO_IMPARTIDA">No impartidas</option></select></label><label className="text-xs font-semibold text-slate-400">Desde<input type="date" className="input-dark themed-date-input mt-1 w-full" value={desde} onChange={(e) => setDesde(e.target.value)}/></label><label className="text-xs font-semibold text-slate-400">Hasta<input type="date" className="input-dark themed-date-input mt-1 w-full" value={hasta} onChange={(e) => setHasta(e.target.value)}/></label><label className="text-xs font-semibold text-slate-400">Mostrar<select className="input-dark mt-1 w-full" value={filtroEspecial} onChange={(e) => setFiltroEspecial(e.target.value)}><option value="TODAS">Todas las clases</option><option value="INCIDENCIAS">Con notas</option><option value="EXTEMPORANEAS">Extemporáneas</option><option value="CON_TAREA">Con trabajo asignado</option><option value="CON_PENDIENTE">Con tema para retomar</option><option value="SIN_TEMA">Sin tema registrado</option></select></label></div>}
+        <div className="flex flex-wrap items-center gap-2"><span className="text-xs font-semibold text-slate-500">Accesos rápidos:</span><button type="button" onClick={() => { cambiar({ estado: estado === 'NO_IMPARTIDA' ? '' : 'NO_IMPARTIDA', especial: '' }); }} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${estado === 'NO_IMPARTIDA' ? 'border-amber-400/40 bg-amber-500/15 text-amber-300' : 'border-white/10 text-slate-400 hover:bg-white/5'}`}>No impartidas ({conteoNoImpartidas})</button><button type="button" onClick={() => { cambiar({ especial: filtroEspecial === 'SIN_TEMA' ? '' : 'SIN_TEMA', estado: '' }); }} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${filtroEspecial === 'SIN_TEMA' ? 'border-amber-400/40 bg-amber-500/15 text-amber-300' : 'border-white/10 text-slate-400 hover:bg-white/5'}`}>Sin tema registrado ({conteoSinTema})</button>{(filtrosActivos || busqueda) && <button type="button" onClick={limpiarFiltros} className="ml-auto text-xs font-semibold text-emerald-400 hover:text-emerald-300">Limpiar filtros</button>}</div>
+        {filtrosAbiertos && <div className="grid gap-3 border-t border-white/10 pt-4 sm:grid-cols-2 lg:grid-cols-5"><label className="text-xs font-semibold text-slate-400">Cuatrimestre<select className="input-dark mt-1 w-full" value={periodoLocal} onChange={(e) => cambiar({ periodo: e.target.value })}><option value="">Periodo global{periodoGlobal ? " · " + periodoGlobal.clave : " sin seleccionar"}</option><option value="TODOS">Todos los periodos</option>{periodos.filter((p) => p.id !== periodoGlobal?.id || String(p.id) === periodoLocal).map((p) => <option key={p.id} value={p.id}>{p.clave}</option>)}</select></label><label className="text-xs font-semibold text-slate-400">Estado<select className="input-dark mt-1 w-full" value={estado} onChange={(e) => cambiar({ estado: e.target.value === 'TODOS' ? '' : e.target.value })}><option value="TODOS">Todos los estados</option><option value="CERRADA">Impartidas</option><option value="ABIERTA">En captura</option><option value="CORRECCION">En corrección</option><option value="NO_IMPARTIDA">No impartidas</option><option value="CANCELADA">Canceladas</option></select></label><label className="text-xs font-semibold text-slate-400">Desde<input type="date" className="input-dark themed-date-input mt-1 w-full" value={desde} onChange={(e) => cambiar({ desde: e.target.value })}/></label><label className="text-xs font-semibold text-slate-400">Hasta<input type="date" className="input-dark themed-date-input mt-1 w-full" value={hasta} onChange={(e) => cambiar({ hasta: e.target.value })}/></label><label className="text-xs font-semibold text-slate-400">Mostrar<select className="input-dark mt-1 w-full" value={filtroEspecial} onChange={(e) => cambiar({ especial: e.target.value === 'TODAS' ? '' : e.target.value })}><option value="TODAS">Todas las clases</option><option value="INCIDENCIAS">Con notas</option><option value="EXTEMPORANEAS">Extemporáneas</option><option value="CON_TAREA">Con trabajo asignado</option><option value="CON_PENDIENTE">Con tema para retomar</option><option value="SIN_TEMA">Sin tema registrado</option></select></label></div>}
       </section>
       {error && <p className="rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-400">{error}</p>}
-      {cargando ? <div className="glass rounded-2xl p-12 text-center text-sm text-slate-400">Cargando historial…</div> : !fuente.length ? <div className="glass rounded-2xl p-12 text-center"><p className="font-semibold text-white">No hay clases con estos filtros</p><p className="mt-1 text-sm text-slate-500">Ajusta los filtros o consulta otro cuatrimestre.</p></div> : vista === 'CRONOLOGICA' ? <section className="glass overflow-hidden rounded-2xl"><div className="hidden grid-cols-[140px_minmax(190px,0.9fr)_minmax(260px,1.35fr)_110px_180px_28px] gap-3 border-b border-white/10 bg-white/[0.03] px-4 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 md:grid"><span>Fecha</span><span>Materia y grupo</span><span>Tema o motivo</span><span>Asistencia</span><span>Estado</span><span/></div>{visibles.map((clase) => <FilaClase key={clase.id} clase={clase} reposicion={reposicionesPorClase.get(clase.id)} abierta={abiertaId === clase.id} onToggle={() => setAbiertaId(abiertaId === clase.id ? null : clase.id)} onDetalle={() => navigate(`/docente/clase/${clase.id}`)}/>)}</section> : <section className="space-y-3">{visibles.map((grupo) => {
-        const clasesImpartidas = grupo.clases.filter((c) => c.estado === 'CERRADA' && !c.motivo_no_impartida);
-        const cerradas = clasesImpartidas.length;
-        const registros = clasesImpartidas.reduce((total, c) => total + (c.resumen?.total || 0), 0);
-        const asistieron = clasesImpartidas.reduce((total, c) => total + (c.resumen?.presente || 0) + (c.resumen?.retardo || 0) + (c.resumen?.justificada || 0), 0);
-        const asistencia = registros ? Math.round((asistieron / registros) * 100) : null;
+      {cargando ? <div className="glass rounded-2xl p-12 text-center text-sm text-slate-400">Cargando historial…</div> : error ? null : !visibles.length ? <div className="glass rounded-2xl p-12 text-center"><p className="font-semibold text-white">No hay clases con estos filtros</p><p className="mt-1 text-sm text-slate-500">Ajusta los filtros o consulta otro cuatrimestre.</p></div> : vista === 'CRONOLOGICA' ? <section className="glass overflow-hidden rounded-2xl"><div className="hidden grid-cols-[140px_minmax(190px,0.9fr)_minmax(260px,1.35fr)_110px_180px_28px] gap-3 border-b border-white/10 bg-white/[0.03] px-4 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 md:grid"><span>Fecha</span><span>Materia y grupo</span><span>Tema o motivo</span><span>Asistencia</span><span>Estado</span><span/></div>{visibles.map((clase) => <FilaClase key={clase.id} clase={clase} reposicion={clase.reposicion} abierta={abiertaId === clase.id} onToggle={() => setAbiertaId(abiertaId === clase.id ? null : clase.id)} onDetalle={() => abrirDetalle(clase.id)}/>)}</section> : <section className="space-y-3">{visibles.map((grupo) => {
+        const { impartidas: cerradas, asistencia } = grupo.resumen;
         const abierto = grupoAbierto === grupo.key;
-        return <article key={grupo.key} className="glass overflow-hidden rounded-2xl"><button onClick={() => setGrupoAbierto(abierto ? null : grupo.key)} className="flex w-full flex-col gap-3 p-4 text-left sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-bold text-white">{grupo.nombre}</h2><p className="mt-1 text-xs text-slate-500">{grupo.grupo || 'Inconsistencia: sin grupo asignado'} · {grupo.periodo} · Última sesión: {fechaLarga(grupo.clases[0].fecha)} · La asistencia usa solo listas cerradas</p></div><div className="flex flex-wrap items-center gap-2 text-xs"><span className="rounded-lg bg-white/5 px-3 py-2 text-slate-300" title="Incluye todas las sesiones que aparecen en el historial, sin importar su estado">{textoCantidad(grupo.clases.length, 'sesión registrada', 'sesiones registradas')}</span><span className="rounded-lg bg-emerald-500/10 px-3 py-2 text-emerald-400" title="Sesiones cerradas como impartidas y con lista de asistencia">{textoCantidad(cerradas, 'sesión impartida', 'sesiones impartidas')}</span><span className="rounded-lg bg-slate-500/10 px-3 py-2 text-slate-300" title={`Porcentaje calculado con las listas de ${cerradas} sesiones impartidas`}>{asistencia == null ? '—' : `${asistencia}%`} asistencia</span><span className="text-[11px] font-semibold text-slate-500">{abierto ? 'Ocultar sesiones' : 'Ver sesiones'}</span><svg className={`h-4 w-4 text-slate-500 transition ${abierto ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m6 9 6 6 6-6"/></svg></div></button>{abierto && <div className="border-t border-white/10">{grupo.clases.map((clase) => <FilaClase key={clase.id} clase={clase} reposicion={reposicionesPorClase.get(clase.id)} abierta={abiertaId === clase.id} onToggle={() => setAbiertaId(abiertaId === clase.id ? null : clase.id)} onDetalle={() => navigate(`/docente/clase/${clase.id}`)}/>)}</div>}</article>;
+        return <article key={grupo.key} className="glass overflow-hidden rounded-2xl"><button onClick={() => setGrupoAbierto(abierto ? null : grupo.key)} className="flex w-full flex-col gap-3 p-4 text-left sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-bold text-white">{grupo.nombre}</h2><p className="mt-1 text-xs text-slate-500">{grupo.grupo || 'Inconsistencia: sin grupo asignado'} · {grupo.periodo} · Última sesión: {fechaLarga(grupo.ultima_fecha)} · La asistencia usa solo listas cerradas</p></div><div className="flex flex-wrap items-center gap-2 text-xs"><span className="rounded-lg bg-white/5 px-3 py-2 text-slate-300" title="Incluye todas las sesiones que aparecen en el historial, sin importar su estado">{textoCantidad(grupo.clases.length, 'sesión registrada', 'sesiones registradas')}</span><span className="rounded-lg bg-emerald-500/10 px-3 py-2 text-emerald-400" title="Sesiones cerradas como impartidas">{textoCantidad(cerradas, 'sesión impartida', 'sesiones impartidas')}</span><span className="rounded-lg bg-slate-500/10 px-3 py-2 text-slate-300" title="Porcentaje calculado con las listas de las sesiones impartidas">{asistencia == null ? '—' : `${asistencia}%`} asistencia</span><span className="text-[11px] font-semibold text-slate-500">{abierto ? 'Ocultar sesiones' : 'Ver sesiones'}</span><svg className={`h-4 w-4 text-slate-500 transition ${abierto ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m6 9 6 6 6-6"/></svg></div></button>{abierto && <div className="border-t border-white/10">{grupo.clases.map((clase) => <FilaClase key={clase.id} clase={clase} reposicion={clase.reposicion} abierta={abiertaId === clase.id} onToggle={() => setAbiertaId(abiertaId === clase.id ? null : clase.id)} onDetalle={() => abrirDetalle(clase.id)}/>)}</div>}</article>;
       })}</section>}
-      <Paginacion pagina={pagina} total={fuente.length} porPagina={POR_PAGINA} onChange={(p) => { setPagina(p); setAbiertaId(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}/>
+      <Paginacion pagina={pagina} total={datos?.total || 0} porPagina={POR_PAGINA} onChange={(p) => { cambiar({ pagina: p }); document.querySelector('.siga-main')?.scrollTo({ top: 0 }); }}/>
     </main></AdminLayout>
   );
 }

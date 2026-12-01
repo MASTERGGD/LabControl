@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Historial de clases, fase 1 — 2026-12-01
+
+El Historial de clases filtraba un máximo de 500 sesiones recientes en el navegador. La consulta paginada separada aplica el alcance del docente y los filtros antes de paginar, devuelve indicadores de toda la consulta y obtiene las reposiciones aunque estén fuera de la página. Mi horario docente conserva el endpoint anterior. La consulta inicial sigue el periodo global y se puede seleccionar Todos los periodos. Al volver del detalle se restauran filtros, página, fila, foco y desplazamiento. La fórmula de asistencia se conserva y se explica junto al indicador.
+
+Prueba de API con 506 registros propios y un segundo docente, nueve pruebas de frontend y compilación Vite correctas. Chrome comprobó los temas claro y oscuro a 1366 × 768 y 390 × 844 con datos simulados y apertura por teclado. Las suites académicas ampliadas dieron 42 pruebas correctas y tres fallos reproducidos en la versión base, que obtuvo 41 correctas y los mismos tres fallos. Preparado para una rama de revisión independiente, sin migración ni despliegue. Pendientes la aprobación de la fase visual y la medición de rendimiento con historiales institucionales de gran tamaño.
+
+---
+
 ## [Preparado] — Calidad de datos en Reportes de laboratorio — 2026-12-01
 
 El reporte general mezclaba duraciones reales y estimadas y comparaba periodos parciales con periodos completos. Ahora separa horas reales, estimadas e incompletas y señala duraciones no positivas o mayores de 24 horas. Se usan cortes en hora de Ciudad de México, ventanas comparables, asistencias distintas por sesión y matrícula y alcance explícito de laboratorio. El comparativo reconoce el periodo global. El Excel de siete hojas identifica las sesiones, conserva las anomalías para revisión, documenta el corte y distingue el inventario vigente de la actividad del periodo.
