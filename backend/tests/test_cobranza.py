@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from database import get_db
-from dependencies import get_current_user
+from dependencies import get_current_user, hashear_password
 from models.auditoria import AuditLog
 from models.catalogo import CatalogoAlumno
 from models.cobranza import PagoServicio
@@ -342,7 +342,8 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
     area = Departamento(nombre="Dirección de Administración y Finanzas", clave="DAF")
     db.add(area)
     db.flush()
-    responsable = Usuario(nombre="Responsable", email="autoriza@example.test", password_hash="test",
+    clave_pruebas = "Prueba-de-autorizacion"
+    responsable = Usuario(nombre="Responsable", email="autoriza@example.test", password_hash=hashear_password(clave_pruebas),
                           rol=RolUsuario.ADMINISTRATIVO, departamento_id=area.id)
     cajero = Usuario(nombre="Caja", email="solicita@example.test", password_hash="test",
                      rol=RolUsuario.ADMINISTRATIVO, departamento_id=area.id)
@@ -392,14 +393,31 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert client.post(url + "/eventos/solicitar", json={k: v for k, v in datos.items() if k != "dinero_recibido"}).status_code == 422
         assert client.post(url + "/eventos/solicitar", json={**datos, "nota": " "}).status_code == 422
         assert client.post(url + "/eventos/solicitar", json=datos).json()["estado"] == "CANCELACION_PENDIENTE"
+        assert client.get(url + "/detalle").json()["solicitud_propia"] is True
+        assert client.get(url + "/detalle").json()["puede_autorizar_en_caja"] is True
         assert client.post(url + "/eventos/solicitar", json=datos).status_code == 409
         assert client.post(url + "/eventos/autorizar", json=nota).status_code == 403
         assert client.post(url + "/eventos/rechazar", json=nota).status_code == 403
+        ruta_en_caja = url + "/autorizar-en-caja"
+        credenciales = {**nota, "correo": responsable.email, "contrasena": clave_pruebas}
+        invalida = client.post(ruta_en_caja, json={"correo": responsable.email, "contrasena": clave_pruebas})
+        assert invalida.status_code == 422
+        assert clave_pruebas not in invalida.text
+        assert client.post(ruta_en_caja, json={**credenciales, "contrasena": "incorrecta"}).status_code == 403
+        assert client.get(url + "/detalle").json()["estado"] == "CANCELACION_PENDIENTE"
         actor = responsable
-        autorizado = client.post(url + "/eventos/autorizar", json=nota).json()
+        assert client.post(ruta_en_caja, json=credenciales).status_code == 403
+        actor = cajero
+        autorizado = client.post(ruta_en_caja, json=credenciales).json()
         assert (autorizado["folio"], autorizado["estado"], autorizado["situacion_efectivo"]) == (
             primero["folio"], "CANCELADO", "PENDIENTE",
         )
+        assert autorizado["eventos"][-1]["usuario"] == responsable.nombre
+        assert autorizado["eventos"][-1]["motivo"] == "AUTORIZACION_EN_CAJA"
+        assert autorizado["solicitud_propia"] is True
+        assert clave_pruebas not in str(autorizado)
+        assert client.post(ruta_en_caja, json=credenciales).status_code == 409
+        actor = responsable
         assert client.post(url + "/eventos/devolver", json=nota).status_code == 403
         assert client.post(url + "/eventos/autorizar_ajuste", json={**nota, "importe_centavos": 24500}).status_code == 200
         assert client.get(url + "/recibo.pdf").content.startswith(b"%PDF-")

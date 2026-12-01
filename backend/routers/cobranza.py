@@ -5,15 +5,15 @@ from secrets import token_urlsafe
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr, ValidationError
 from sqlalchemy import String, case, cast, func, literal, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from database import get_db
-from dependencies import get_current_user
+from dependencies import get_current_user, verificar_password
 from models.catalogo import CatalogoAlumno
 from models.cobranza import BeneficioCobro, ConceptoCobro, EventoCobranza, PagoServicio, TarifaCobro, TurnoCaja
 from models.departamento import Departamento
@@ -21,6 +21,7 @@ from models.usuario import RolUsuario, Usuario
 from services.auditoria import registrar as auditar, Recurso
 from services.recibo_cobranza import MEDIOS, generar_recibo_pdf, importe_con_letra
 from services.timezone import MEXICO_TZ, today_mx
+from services.rate_limit import clear_login_failures, ensure_login_not_locked, register_login_failure
 from services.user_permissions import PERM_BECA, PERM_COBRANZA, PERM_ESPECIAL, es_departamento_finanzas, tiene_permiso_departamento
 from services.user_permissions import (
     PERM_COBRANZA_AUTORIZAR, PERM_COBRANZA_CONSULTAR, PERM_COBRANZA_DEVOLVER, PERM_COBRANZA_SOLICITAR,
@@ -369,6 +370,7 @@ def _detalle_operacion(db, pago, usuario):
                     tipos & {"EFECTIVO_NO_RECIBIDO", "BANCO_NO_RECIBIDO"} else None)
     autorizacion = next((e for e in eventos if e.tipo == "AJUSTE_AUTORIZADO"), None)
     solicitud = next((e for e in eventos if e.tipo == "SOLICITUD"), None)
+    propia = bool(solicitud and solicitud.usuario_id == usuario.id)
     devolucion_autorizada = autorizacion.importe_centavos if autorizacion else (
         pago.importe_centavos if confirmacion is None else None)
     efectivo = "NO_APLICA" if pago.medio != "EFECTIVO" or not pago.importe_centavos else "SIN_DEVOLUCION"
@@ -383,6 +385,9 @@ def _detalle_operacion(db, pago, usuario):
         "estado_solicitud": ("RECHAZADA" if "RECHAZO" in tipos else "AUTORIZADA" if pago.estado == "CANCELADO"
                              else "PENDIENTE" if "SOLICITUD" in tipos else None),
         "devolucion_autorizada_centavos": devolucion_autorizada,
+        "solicitud_propia": propia,
+        "puede_autorizar_en_caja": bool(propia and pago.estado == "CANCELACION_PENDIENTE" and
+                                        _responsable_autorizador(db, pago.departamento_id, usuario.id)),
         "puede_resolver": bool(solicitud and solicitud.usuario_id != usuario.id and
                               _facultad(db, usuario, pago.departamento_id, PERM_COBRANZA_AUTORIZAR)),
         "situacion_bancaria": (
@@ -444,6 +449,68 @@ def detalle_pago(dep_id: int, pago_id: int, db: Session = Depends(get_db), usuar
     return _detalle_operacion(db, solicitud[0] if solicitud else _pago_visible(db, usuario, dep_id, pago_id), usuario)
 
 
+def _responsable_autorizador(db, dep_id, solicitante_id):
+    dep = db.get(Departamento, dep_id)
+    if not dep or not dep.responsable_id or dep.responsable_id == solicitante_id:
+        return None
+    responsable = db.get(Usuario, dep.responsable_id)
+    if (responsable and responsable.activo and not responsable.debe_cambiar_password
+            and _facultad(db, responsable, dep_id, PERM_COBRANZA_AUTORIZAR)):
+        return responsable
+    return None
+
+
+def _registrar_autorizacion(db, pago, autorizador, nota, *, en_caja=False):
+    pago.estado = "CANCELADO"
+    db.add(EventoCobranza(pago_id=pago.id, tipo="AUTORIZACION", nota=nota, usuario_id=autorizador.id,
+                         usuario=autorizador.nombre, fecha=datetime.now(timezone.utc),
+                         motivo="AUTORIZACION_EN_CAJA" if en_caja else None))
+
+
+class AutorizacionEnCajaIn(BaseModel):
+    correo: str
+    contrasena: SecretStr
+    nota: str
+
+
+async def _leer_autorizacion_en_caja(request: Request) -> AutorizacionEnCajaIn:
+    try:
+        return AutorizacionEnCajaIn.model_validate(await request.json())
+    except (ValueError, ValidationError):
+        raise HTTPException(422, "Completa los datos de autorización en caja") from None
+
+
+@router.post("/{dep_id}/pagos/{pago_id}/autorizar-en-caja")
+def autorizar_en_caja(dep_id: int, pago_id: int, request: Request,
+                     data: AutorizacionEnCajaIn = Depends(_leer_autorizacion_en_caja),
+                     db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    _bloquear_caja(db, usuario, dep_id)
+    pago = _pago_visible(db, usuario, dep_id, pago_id)
+    solicitud = db.query(EventoCobranza).filter_by(pago_id=pago.id, tipo="SOLICITUD").first()
+    if not solicitud or solicitud.usuario_id != usuario.id:
+        raise HTTPException(403, "La autorización en caja debe iniciarla quien presentó la solicitud")
+    if pago.estado != "CANCELACION_PENDIENTE":
+        raise HTTPException(409, "La solicitud ya fue resuelta")
+    responsable = _responsable_autorizador(db, dep_id, usuario.id)
+    if not responsable:
+        raise HTTPException(403, "La persona responsable no está habilitada para autorizar esta solicitud en caja")
+    nota = data.nota.strip()
+    if not nota or len(nota) > 500:
+        raise HTTPException(422, "Escribe una justificación de hasta 500 caracteres")
+    correo = data.correo.strip().casefold()
+    contrasena = data.contrasena.get_secret_value()
+    clave_limite = f"cancelacion-en-caja:{responsable.id}"
+    ensure_login_not_locked(request, clave_limite)
+    if (correo != responsable.email.strip().casefold() or not contrasena or len(contrasena.encode("utf-8")) > 72
+            or not verificar_password(contrasena, responsable.password_hash)):
+        register_login_failure(request, clave_limite)
+        raise HTTPException(403, "No se pudo confirmar la identidad de la persona responsable")
+    _registrar_autorizacion(db, pago, responsable, nota, en_caja=True)
+    db.commit()
+    clear_login_failures(request, clave_limite)
+    return _detalle_operacion(db, pago, usuario)
+
+
 @router.post("/{dep_id}/pagos/{pago_id}/eventos/{accion}")
 def registrar_evento_pago(dep_id: int, pago_id: int, accion: Literal["anotar", "solicitar", "autorizar", "rechazar", "autorizar_ajuste", "devolver", "devolver_banco"],
                          data: EventoPagoIn, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
@@ -496,8 +563,12 @@ def registrar_evento_pago(dep_id: int, pago_id: int, accion: Literal["anotar", "
             if data.importe_centavos is None or data.importe_centavos > pago.importe_centavos:
                 raise HTTPException(422, "Indica un importe de devolución hasta el total del recibo")
             importe = data.importe_centavos
+        elif accion == "autorizar":
+            _registrar_autorizacion(db, pago, usuario, nota)
+            db.commit()
+            return _detalle_operacion(db, pago, usuario)
         else:
-            pago.estado = "CANCELADO" if accion == "autorizar" else "REGISTRADO"
+            pago.estado = "REGISTRADO"
     elif accion == "devolver":
         if pago.estado != "CANCELADO" or pago.medio != "EFECTIVO" or not pago.importe_centavos:
             raise HTTPException(409, "Este pago no admite devolución de efectivo")

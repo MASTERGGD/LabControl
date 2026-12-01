@@ -18,7 +18,8 @@ const motivosCancelacion = {
   METODO_INCORRECTO: 'Método de pago incorrecto', SERVICIO_NO_REALIZADO: 'Servicio no realizado', OTRO: 'Otro motivo',
 };
 const accionesPago = { anotar: 'Agregar anotación', solicitar: 'Solicitar cancelación', autorizar: 'Autorizar cancelación',
-  rechazar: 'Rechazar solicitud', autorizar_ajuste: 'Autorizar devolución', devolver: 'Registrar devolución', devolver_banco: 'Registrar devolución bancaria' };
+  rechazar: 'Rechazar solicitud', autorizar_ajuste: 'Autorizar devolución', devolver: 'Registrar devolución', devolver_banco: 'Registrar devolución bancaria',
+  autorizar_en_caja: 'Confirmar cancelación' };
 const eventosPago = { ANOTACION: 'Anotación', SOLICITUD: 'Solicitud de cancelación', AUTORIZACION: 'Cancelación autorizada',
   RECHAZO: 'Solicitud rechazada', AJUSTE_AUTORIZADO: 'Importe de devolución autorizado', DEVOLUCION: 'Devolución de efectivo',
   DEVOLUCION_BANCARIA: 'Devolución bancaria', EFECTIVO_NO_RECIBIDO: 'Incidencia de efectivo no recibido',
@@ -744,9 +745,24 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const guardarEvento = e => {
     e.preventDefault();
     if (ocupado || eventoIncompleto) return;
+    const enCaja = evento.accion === 'autorizar_en_caja';
+    let credenciales;
+    if (enCaja) {
+      const campos = new FormData(e.currentTarget);
+      const correo = String(campos.get('correo') ?? '').trim();
+      const contrasena = String(campos.get('contrasena') ?? '');
+      e.currentTarget.elements.namedItem('contrasena').value = '';
+      if (!correo || !contrasena) {
+        setError('La persona responsable debe ingresar su correo y contraseña de SIGA.');
+        return;
+      }
+      credenciales = { correo, contrasena };
+    }
     ejecutar(async () => {
-      const { data } = await api.post(base + '/pagos/' + recibo.id + '/eventos/' + evento.accion, {
+      const ruta = base + '/pagos/' + recibo.id + (enCaja ? '/autorizar-en-caja' : '/eventos/' + evento.accion);
+      const { data } = await api.post(ruta, {
         nota: evento.nota.trim(), ...(evento.motivo ? { motivo: evento.motivo } : {}),
+        ...credenciales,
         ...(evento.accion === 'devolver_banco' && { referencia_bancaria: evento.referencia.trim() }),
         ...(requiereRecepcion && { dinero_recibido: evento.recepcion === 'SI' }),
         ...(evento.accion === 'autorizar_ajuste' && { importe_centavos: importeAjuste }),
@@ -755,7 +771,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       setDetalle(data);
       setEvento(null);
       setHistorial(filas => filas.map(fila => fila.id === data.id ? { ...fila, estado: data.estado } : fila));
-      if (vista === 'cancelaciones' || ['autorizar', 'autorizar_ajuste', 'devolver', 'devolver_banco'].includes(evento.accion)) {
+      if (vista === 'cancelaciones' || enCaja || ['autorizar', 'autorizar_ajuste', 'devolver', 'devolver_banco'].includes(evento.accion)) {
         try {
           if (vista === 'cancelaciones') await consultarCancelaciones();
           else await consultarHistorial(filtrosAplicados);
@@ -1127,7 +1143,6 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
                 <option value="pdf">Ver recibo PDF</option>
                 {area.puede_operar !== false && <option value="anotar">{accionesPago.anotar}</option>}
                 {facultades.solicitar && !estadosPago[p.estado] && <option value="solicitar">{accionesPago.solicitar}</option>}
-                {facultades.autorizar && p.estado === 'CANCELACION_PENDIENTE' && <option value="autorizar">{accionesPago.autorizar}</option>}
                 {estadosPago[p.estado] && <option value="cancelacion">Consultar detalle de cancelación</option>}
               </select>
             </td>
@@ -1181,12 +1196,19 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       {!evento && <Recibo key={recibo.id} recibo={recibo} descargar={obtenerRecibo} imprimir={imprimirRecibo} ocupado={ocupado} />}
       {detalle && <section className={panel + ' mt-4'}>
         {!evento && <h3 className="font-semibold">Seguimiento de la operación</h3>}
+        {!evento && detalle.solicitud_propia && detalle.estado_solicitud === 'PENDIENTE' &&
+          <p role="status" className="rounded-lg bg-amber-500/10 p-3 text-sm text-[color:var(--accent-warning-ui)]">
+            Tú solicitaste esta cancelación. Otra persona con permiso para autorizar cancelaciones debe resolverla.
+          </p>}
+        {!evento && detalle.puede_autorizar_en_caja && <button type="button" className={botonPrincipal}
+          disabled={ocupado} onClick={() => setEvento({ accion: 'autorizar_en_caja', nota: '' })}>Autorizar ahora</button>}
         {!evento && detalle.estado_solicitud === 'RECHAZADA' && <p>Solicitud rechazada. El recibo sigue vigente.</p>}
         {evento?.accion !== 'solicitar' && <p>{detalle.situacion_bancaria ? 'Devolución bancaria' : 'Situación del efectivo'} · {estadoEfectivo[detalle.situacion_bancaria || detalle.situacion_efectivo]}</p>}
         {!!detalle.eventos.length && <ul className="space-y-3">{detalle.eventos.map(item => <li key={item.id}>
           <strong>{eventosPago[item.tipo]}</strong>
           <p>{item.usuario} · {fecha(item.fecha)}</p>
-          {item.motivo && <p>{item.motivo === 'REGULARIZACION' ? 'Regularización en un turno posterior' : motivosCancelacion[item.motivo]}</p>}
+          {item.motivo && <p>{item.motivo === 'AUTORIZACION_EN_CAJA' ? 'Autorización presencial en caja' :
+            item.motivo === 'REGULARIZACION' ? 'Regularización en un turno posterior' : motivosCancelacion[item.motivo]}</p>}
           <p className="break-words">{item.nota}</p>
           {item.turno_id && <p>{dinero(item.importe_centavos)} · {'TC-' + String(item.turno_id).padStart(6, '0')}</p>}
           {item.referencia_bancaria && <p className="break-words">{dinero(item.importe_centavos)} · {item.referencia_bancaria}</p>}
@@ -1210,7 +1232,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
           <button type="button" className={boton} onClick={() => {
             setReemplazo(recibo); setRecibo(null); setAlumno(null); setConceptoId(''); setRecibido(''); resetBeneficio(); setVista('pago');
           }}>Registrar operación corregida</button>}
-        {evento && <form noValidate onSubmit={guardarEvento} className="space-y-3">
+        {evento && <form noValidate autoComplete={evento.accion === 'autorizar_en_caja' ? 'off' : undefined} onSubmit={guardarEvento} className="space-y-3">
           <h4 className="font-semibold">{accionesPago[evento.accion]}</h4>
           {evento.accion === 'solicitar' && <div className={'rounded-lg p-3 ' + tonal}>
             <p className="font-semibold">{recibo.folio} · {recibo.concepto}</p>
@@ -1222,6 +1244,16 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
             <input className="input-dark" inputMode="decimal" value={evento.importe}
               onChange={e => setEvento({ ...evento, importe: e.target.value })} />
           </label>}
+          {evento.accion === 'autorizar_en_caja' && <>
+            <p className="font-semibold">{recibo.folio} · {recibo.concepto} · {dinero(recibo.importe_centavos)}</p>
+            <p className="text-sm">La persona responsable debe ingresar sus datos de SIGA. El cobro quedará cancelado y la sesión de caja seguirá activa.</p>
+            <label className="block">Correo de la persona responsable
+              <input type="email" name="correo" className="input-dark mt-1" maxLength={254} required autoFocus autoComplete="off" />
+            </label>
+            <label className="block">Contraseña personal de SIGA
+              <input type="password" name="contrasena" className="input-dark mt-1" required autoComplete="off" />
+            </label>
+          </>}
           {evento.accion === 'devolver' && <p>Confirma que entregaste {dinero(detalle.devolucion_autorizada_centavos)} desde tu turno abierto.</p>}
           {evento.accion === 'devolver_banco' && <label>Referencia de la devolución bancaria de {dinero(detalle.devolucion_autorizada_centavos)}
             <input className="input-dark" maxLength={120} value={evento.referencia}
@@ -1243,11 +1275,11 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
                 'Finanzas debe determinar el tratamiento del dinero. La solicitud no genera una devolución.'}
             </p>}
           </fieldset>}
-          <label>{evento.accion === 'anotar' ? 'Anotación' : 'Justificación'}<textarea autoFocus className="input-dark" maxLength={500}
+          <label>{evento.accion === 'anotar' ? 'Anotación' : 'Justificación'}<textarea autoFocus={evento.accion !== 'autorizar_en_caja'} className="input-dark" maxLength={500}
             value={evento.nota} onChange={e => setEvento({ ...evento, nota: e.target.value })} /></label>
           {(!evento.nota.trim() || (evento.accion === 'solicitar' && !evento.motivo)) &&
             <p className="text-sm">Completa {evento.accion === 'solicitar' && !evento.motivo ? 'el motivo' : 'el campo de texto'} para continuar.</p>}
-          <button className={evento.accion === 'autorizar' ? boton + ' bg-red-700 text-white' : botonPrincipal}
+          <button className={['autorizar', 'autorizar_en_caja'].includes(evento.accion) ? boton + ' bg-red-700 text-white' : botonPrincipal}
             disabled={ocupado || eventoIncompleto}>
             {accionesPago[evento.accion]}
           </button>

@@ -272,11 +272,15 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     matricula: 'TEST007', concepto: 'Reinscripción', medio: 'EFECTIVO', importe_centavos: 15000,
     beneficio: { nombre: 'Beca académica', puntos_base: 5000, descuento_centavos: 15000, tarifa_centavos: 30000 },
   };
+  let solicitudEnCaja = false;
   api.get.mockImplementation(url => {
     if (url === '/cobranza') return Promise.resolve({ data: [{ id: 1 }] });
     if (url.endsWith('/caja')) return Promise.resolve({ data: { requiere_turno: false, turno: null } });
     if (url.endsWith('/conceptos')) return Promise.resolve({ data: [] });
-    if (url.endsWith('/12/detalle')) return Promise.resolve({ data: { ...recibo, eventos: [], situacion_efectivo: 'SIN_DEVOLUCION' } });
+    if (url.endsWith('/12/detalle')) return Promise.resolve({ data: {
+      ...recibo, eventos: [], situacion_efectivo: 'SIN_DEVOLUCION',
+      ...(solicitudEnCaja && { estado_solicitud: 'PENDIENTE', solicitud_propia: true, puede_autorizar_en_caja: true }),
+    } });
     if (url.endsWith('/cancelaciones')) return Promise.resolve({ data: {
       totales: { PENDIENTE: 1, AUTORIZADA: 0, RECHAZADA: 0 }, facultades: { autorizar: false },
       solicitudes: [{ ...recibo, motivo: 'CONCEPTO_INCORRECTO', solicitante: 'Cajera de prueba' }],
@@ -334,6 +338,26 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     expect(host.textContent).toContain('Pendientes · 1');
     expect(host.textContent).toContain('Cajera de prueba');
     expect(boton('Consultar solicitud')).toBeDefined();
+    solicitudEnCaja = true;
+    await act(async () => boton('Consultar solicitud').click());
+    expect(host.textContent).toContain('Tú solicitaste esta cancelación');
+    await act(async () => boton('Autorizar ahora').click());
+    const form = boton('Confirmar cancelación').form;
+    const clave = form.elements.namedItem('contrasena');
+    expect(clave.type).toBe('password');
+    form.elements.namedItem('correo').value = 'revision@example.test';
+    clave.value = 'Clave-simulada';
+    const nota = form.querySelector('textarea');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(nota, 'Confirmación de prueba');
+      nota.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    api.post.mockRejectedValueOnce({ response: { data: { detail: 'No se pudo confirmar la identidad' } } });
+    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(api.post).toHaveBeenCalledWith('/cobranza/1/pagos/12/autorizar-en-caja', {
+      correo: 'revision@example.test', contrasena: 'Clave-simulada', nota: 'Confirmación de prueba',
+    });
+    expect(clave.value).toBe('');
   } finally {
     act(() => root.unmount());
     HTMLDialogElement.prototype.showModal = abrirAnterior;

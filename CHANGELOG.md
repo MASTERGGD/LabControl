@@ -4,6 +4,22 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Autorización presencial de cancelaciones en caja — 2026-11-30
+
+Una cancelación pendiente puede autorizarse en presencia de la persona responsable de Finanzas desde la pantalla de quien la solicitó. SIGA verifica la contraseña personal y el permiso vigente de la persona responsable, conserva la sesión de caja y registra al solicitante y a quien autorizó con fecha y justificación. Se aplica el límite de intentos y la contraseña se borra del formulario al enviar. La cancelación y la devolución siguen siendo operaciones separadas.
+
+Pasaron 14 pruebas de interfaz, 4 de API y la compilación Vite. Sin migraciones. Pendiente confirmar despliegue y probar con cuentas autorizadas de caja y Finanzas.
+
+---
+
+## [Preparado] — Aviso de revisión de solicitudes propias — 2026-11-30
+
+El historial ofrecía autorizar una solicitud propia aunque el servidor rechazaba esa acción. El historial abre el detalle de cancelación y el botón de autorización aparece allí cuando el servidor confirma que la persona puede resolverla. La persona solicitante ve un aviso explícito.
+
+Pasaron 9 pruebas de interfaz y 4 de API. Preparado localmente, sin despliegue. Pendiente publicar y comprobar el aviso en producción.
+
+---
+
 ## [Preparado] — Bandeja y revisión de cancelaciones de Cobranza — 2026-11-30
 
 Las solicitudes muestran el estudiante, folio, concepto, importe y método. Se ampliaron los motivos y ahora se exige una respuesta explícita sobre la recepción del dinero, con advertencias según el método y la respuesta. Las exenciones quedan fuera de esa pregunta. La bandeja muestra solicitudes pendientes, autorizadas y rechazadas. El solicitante ve las suyas y las personas autorizadas pueden revisar las del departamento. El panel administrativo muestra el número pendiente a quienes pueden autorizar. La resolución exige justificación y una persona distinta de la solicitante.
