@@ -7,7 +7,60 @@ import Cobranza from './Cobranza';
 
 jest.mock('../../components/AdminLayout', () => ({ __esModule: true, default: ({ children }) => children }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ usuario: { id: 4 } }) }));
-jest.mock('../../hooks/useApi', () => ({ __esModule: true, default: { get: jest.fn() } }));
+jest.mock('../../hooks/useApi', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
+
+test('registra una transferencia verificada sin turno y bloquea referencia duplicada e importe distinto', async () => {
+  jest.useFakeTimers();
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent.trim() === texto);
+  const cambiar = async (campo, valor) => act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(campo), 'value').set.call(campo, valor);
+    campo.dispatchEvent(new Event(campo.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+  });
+  api.get.mockImplementation(async url => {
+    if (url === '/cobranza') return { data: [{ id: 1 }] };
+    if (url.endsWith('/caja')) return { data: { requiere_turno: true, turno: null } };
+    if (url.endsWith('/beneficios')) return { data: { beneficios: [], conceptos_sin_permiso: [], puede_aplicar: true } };
+    if (url.endsWith('/conceptos')) return { data: [{ id: 8, nombre: 'Constancia', importe_centavos: 35000, activo: true }] };
+    return { data: [{ id: 7, nombre: 'Alumna Ejemplo', matricula: 'TEST007', periodo: 'SEP-DIC 2026' }] };
+  });
+  api.post.mockImplementation(async (url, datos) => url.endsWith('/consultar-referencia') ?
+    { data: { usada: datos.referencia === 'DUP-1' } } :
+    { data: { folio: 'CJ-00000001', medio: 'TRANSFERENCIA', importe_centavos: 35000, referencia: datos.referencia } });
+  try {
+    await act(async () => root.render(<Cobranza />));
+    await act(async () => boton('Registrar transferencia o servicio cubierto').click());
+    await cambiar(host.querySelector('input[role="combobox"]'), 'TEST007');
+    await act(async () => jest.advanceTimersByTime(300));
+    await act(async () => host.querySelector('[aria-label="Coincidencias de alumnos"] [role="option"]').click());
+    await cambiar(host.querySelector('[name="concepto"]'), '8');
+    const referencia = host.querySelector('[name="referenciaBanco"]');
+    await cambiar(referencia, 'DUP-1');
+    await act(async () => referencia.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+    expect(host.textContent).toContain('La referencia bancaria ya está registrada.');
+    await cambiar(referencia, 'REF-350');
+    await cambiar(host.querySelector('[name="transferido"]'), '349.99');
+    expect(host.textContent).toContain('El importe transferido debe coincidir exactamente con el total.');
+    expect(host.textContent).not.toContain('Efectivo recibido');
+    await cambiar(host.querySelector('[name="transferido"]'), '350');
+    const confirmar = boton('Confirmar pago y emitir recibo');
+    expect(confirmar.disabled).toBe(true);
+    await act(async () => host.querySelector('[name="verificada"]').click());
+    expect(confirmar.disabled).toBe(false);
+    await act(async () => confirmar.click());
+    expect(api.post).toHaveBeenCalledWith('/cobranza/1/pagos', expect.objectContaining({
+      medio: 'TRANSFERENCIA', importe_centavos: 35000, transferido_centavos: 35000,
+      transferencia_verificada: true, referencia: 'REF-350', turno_id: null,
+    }));
+  } finally {
+    act(() => root.unmount());
+    sessionStorage.clear();
+    host.remove();
+    jest.useRealTimers();
+  }
+});
 
 test.each([
   ['permiso', { beneficios: [], conceptos_sin_permiso: [8], puede_aplicar: false },

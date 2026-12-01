@@ -65,6 +65,8 @@ def _recibo(p):
         "importe_centavos": p.importe_centavos, "recibido_centavos": p.recibido_centavos,
         "cambio_centavos": p.recibido_centavos - p.importe_centavos, "referencia": p.referencia,
         "estado": p.estado, "reemplaza_id": p.reemplaza_id,
+        "transferencia_verificada": p.transferencia_verificada,
+        "observaciones_transferencia": p.observaciones_transferencia,
     }
 
 
@@ -143,6 +145,9 @@ class PagoIn(BaseModel):
     referencia: str | None = Field(default=None, max_length=120)
     turno_id: int | None = Field(default=None, gt=0)
     reemplaza_id: int | None = Field(default=None, gt=0)
+    transferido_centavos: int | None = Field(default=None, gt=0, le=MAX_CENTAVOS, strict=True)
+    transferencia_verificada: bool = Field(default=False, strict=True)
+    observaciones_transferencia: str | None = Field(default=None, max_length=500)
 
 
 @router.get("")
@@ -342,9 +347,12 @@ def _detalle_operacion(db, pago):
         efectivo = "PENDIENTE"
     return {
         **_recibo(pago), "situacion_efectivo": efectivo,
+        "situacion_bancaria": (
+            "DEVUELTO" if any(e.tipo == "DEVOLUCION_BANCARIA" for e in eventos) else "PENDIENTE"
+        ) if pago.medio == "TRANSFERENCIA" and pago.estado == "CANCELADO" else None,
         "reemplazado_por": db.query(PagoServicio.id).filter_by(reemplaza_id=pago.id).scalar(),
         "eventos": [{campo: getattr(e, campo) for campo in
-                     ("id", "tipo", "motivo", "nota", "usuario", "turno_id", "importe_centavos")}
+                     ("id", "tipo", "motivo", "nota", "usuario", "turno_id", "importe_centavos", "referencia_bancaria")}
                     | {"fecha": _fecha_utc(e.fecha)} for e in eventos],
     }
 
@@ -352,6 +360,7 @@ def _detalle_operacion(db, pago):
 class EventoPagoIn(BaseModel):
     nota: str = Field(max_length=500)
     motivo: Literal["ALUMNO_INCORRECTO", "DESCUENTO_INCORRECTO", "DUPLICADO", "OTRO"] | None = None
+    referencia_bancaria: str | None = Field(default=None, max_length=120)
 
 
 @router.get("/{dep_id}/pagos/{pago_id}/detalle")
@@ -360,20 +369,21 @@ def detalle_pago(dep_id: int, pago_id: int, db: Session = Depends(get_db), usuar
 
 
 @router.post("/{dep_id}/pagos/{pago_id}/eventos/{accion}")
-def registrar_evento_pago(dep_id: int, pago_id: int, accion: Literal["anotar", "solicitar", "autorizar", "devolver"],
+def registrar_evento_pago(dep_id: int, pago_id: int, accion: Literal["anotar", "solicitar", "autorizar", "devolver", "devolver_banco"],
                          data: EventoPagoIn, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     db.query(Departamento).filter_by(id=dep_id).with_for_update().first()
     pago = _pago_visible(db, usuario, dep_id, pago_id)
     nota = data.nota.strip()
     if not nota:
         raise HTTPException(422, "Escribe una justificación u observación")
-    tipo = {"anotar": "ANOTACION", "solicitar": "SOLICITUD", "autorizar": "AUTORIZACION", "devolver": "DEVOLUCION"}[accion]
+    tipo = {"anotar": "ANOTACION", "solicitar": "SOLICITUD", "autorizar": "AUTORIZACION",
+            "devolver": "DEVOLUCION", "devolver_banco": "DEVOLUCION_BANCARIA"}[accion]
     motivo = data.motivo if accion == "solicitar" else None
     if accion == "anotar":
         _acceso(db, usuario, dep_id)
-    elif not _facultades_pago(db, usuario, dep_id)[accion]:
+    elif not _facultades_pago(db, usuario, dep_id)["devolver" if accion == "devolver_banco" else accion]:
         raise HTTPException(403, "No tienes permiso para realizar esta acción")
-    turno_id = importe = None
+    turno_id = importe = referencia_bancaria = None
     if accion == "solicitar":
         if pago.estado != "REGISTRADO":
             raise HTTPException(409, "Este pago ya tiene una cancelación solicitada")
@@ -400,7 +410,16 @@ def registrar_evento_pago(dep_id: int, pago_id: int, accion: Literal["anotar", "
         turno_id, importe = turno.id, pago.importe_centavos
         if turno_id != pago.turno_id:
             motivo = "REGULARIZACION"
-    db.add(EventoCobranza(pago_id=pago.id, tipo=tipo, motivo=motivo,
+    elif accion == "devolver_banco":
+        if pago.estado != "CANCELADO" or pago.medio != "TRANSFERENCIA" or not pago.importe_centavos:
+            raise HTTPException(409, "Este pago no admite devolución bancaria")
+        if db.query(EventoCobranza.id).filter_by(pago_id=pago.id, tipo=tipo).first():
+            raise HTTPException(409, "La devolución bancaria ya fue registrada")
+        referencia_bancaria = (data.referencia_bancaria or "").strip()
+        if not _normalizar_referencia_bancaria(referencia_bancaria):
+            raise HTTPException(422, "Captura la referencia de la devolución bancaria realizada")
+        importe = pago.importe_centavos
+    db.add(EventoCobranza(pago_id=pago.id, tipo=tipo, motivo=motivo, referencia_bancaria=referencia_bancaria,
                          nota=nota, usuario_id=usuario.id, usuario=usuario.nombre, fecha=datetime.now(timezone.utc),
                          turno_id=turno_id, importe_centavos=importe))
     db.commit()
@@ -412,8 +431,11 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
               q: str = Query(default="", max_length=120), desde: date | None = None, hasta: date | None = None,
               rango: Literal["hoy", "semana", "mes"] | None = None,
               periodo: str | None = Query(default=None, max_length=20),
+              medio: Literal["EFECTIVO", "TRANSFERENCIA", "EXENTO", "TARJETA"] | None = None,
               db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     filas = _pagos_visibles(db, usuario, dep_id)
+    if medio:
+        filas = filas.filter(PagoServicio.medio == medio)
     if periodo:
         filas = filas.filter(PagoServicio.periodo == periodo)
     if rango:
@@ -435,10 +457,11 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
     if hasta and hasta < date.max:
         limite = datetime.combine(hasta + timedelta(days=1), time.min, MEXICO_TZ).astimezone(timezone.utc)
         filas = filas.filter(PagoServicio.creado_en < limite)
-    total, cantidad, exenciones, descuentos = filas.with_entities(
+    total, cantidad, exenciones, descuentos, efectivo, transferencias = filas.with_entities(
         func.coalesce(func.sum(PagoServicio.importe_centavos), 0), func.count(PagoServicio.id),
         func.count(case((PagoServicio.medio == "EXENTO", 1))),
         func.coalesce(func.sum(PagoServicio.beneficio["descuento_centavos"].as_integer()), 0),
+        _suma_medio("EFECTIVO"), _suma_medio("TRANSFERENCIA"),
     ).one()
     cobrados = cantidad - exenciones
     promedio = (2 * total + cobrados) // (2 * cobrados) if cobrados else 0
@@ -449,6 +472,7 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
         "recibos": [_recibo(p) for p in pagos[:30]], "siguiente": pagos[29].id if len(pagos) > 30 else None,
         "facultades": _facultades_pago(db, usuario, dep_id),
         "resumen": {"importe_centavos": total, "cantidad": cantidad, "promedio_centavos": promedio},
+        "ingresos": {"efectivo_centavos": efectivo, "transferencias_centavos": transferencias},
         "beneficios": {"exenciones": exenciones, "descuento_centavos": descuentos, "tarifa_centavos": total + descuentos},
     }
 
@@ -537,13 +561,20 @@ def _fecha_utc(valor):
     return valor.replace(tzinfo=timezone.utc) if valor and not valor.tzinfo else valor
 
 
+def _suma_medio(medio):
+    return func.coalesce(func.sum(case((PagoServicio.medio == medio, PagoServicio.importe_centavos), else_=0)), 0)
+
+
 def _serializar_turno(db, turno):
+    efectivo, cantidad, transferencias, descuentos, exenciones = db.query(
+        _suma_medio("EFECTIVO"), func.count(PagoServicio.id), _suma_medio("TRANSFERENCIA"),
+        func.coalesce(func.sum(PagoServicio.beneficio["descuento_centavos"].as_integer()), 0),
+        func.count(case((PagoServicio.medio == "EXENTO", 1))),
+    ).filter(PagoServicio.turno_id == turno.id).one()
     if turno.cerrado_en:
         cobros, recibos = turno.cobros_corte_centavos, turno.recibos_corte
     else:
-        cobros, recibos = db.query(
-            func.coalesce(func.sum(PagoServicio.importe_centavos), 0), func.count(PagoServicio.id),
-        ).filter(PagoServicio.turno_id == turno.id).one()
+        cobros, recibos = efectivo, cantidad
     devoluciones = db.query(func.coalesce(func.sum(EventoCobranza.importe_centavos), 0)).filter(
         EventoCobranza.turno_id == turno.id, EventoCobranza.tipo == "DEVOLUCION").scalar()
     esperado = turno.fondo_centavos + cobros - devoluciones
@@ -552,6 +583,8 @@ def _serializar_turno(db, turno):
         "abierto_en": _fecha_utc(turno.abierto_en), "cerrado_en": _fecha_utc(turno.cerrado_en),
         "fondo_centavos": turno.fondo_centavos, "cobros_centavos": cobros, "recibos": recibos,
         "devoluciones_centavos": devoluciones,
+        "transferencias_centavos": transferencias, "descuentos_centavos": descuentos, "exenciones": exenciones,
+        "ingresos_centavos": cobros + transferencias,
         "esperado_centavos": esperado, "contado_centavos": turno.contado_centavos,
         "diferencia_centavos": turno.contado_centavos - esperado if turno.cerrado_en else None,
         "nota_apertura": turno.nota_apertura, "nota_corte": turno.nota_corte,
@@ -803,16 +836,44 @@ def _aplicar_beneficio(db, dep_id, usuario, concepto, tarifa, datos):
             "solicitud": datos.model_dump(exclude={"observaciones"} if datos.observaciones is None else None)}
 
 
+def _normalizar_referencia_bancaria(referencia):
+    return "".join(c for c in unicodedata.normalize("NFKC", referencia).upper() if c.isalnum())
+
+
+def _referencia_transferencia_usada(db, clave):
+    if db.query(PagoServicio.id).filter_by(referencia_normalizada=clave).first():
+        return True
+    historicas = db.query(PagoServicio.referencia).filter(
+        PagoServicio.medio == "TRANSFERENCIA", PagoServicio.referencia_normalizada.is_(None),
+        PagoServicio.referencia.isnot(None),
+    )
+    return any(_normalizar_referencia_bancaria(ref) == clave for (ref,) in historicas)
+
+
+class ReferenciaTransferenciaIn(BaseModel):
+    referencia: str = Field(max_length=120)
+
+
+@router.post("/{dep_id}/transferencias/consultar-referencia")
+def consultar_referencia_transferencia(dep_id: int, data: ReferenciaTransferenciaIn, respuesta: Response,
+                                      db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    _acceso(db, usuario, dep_id)
+    respuesta.headers["Cache-Control"] = "no-store"
+    clave = _normalizar_referencia_bancaria(data.referencia)
+    return {"usada": bool(clave and _referencia_transferencia_usada(db, clave))}
+
+
 @router.post("/{dep_id}/pagos")
 def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     _bloquear_caja(db, usuario, dep_id)
-    efectivo = data.medio == "EFECTIVO"
+    transferencia = data.medio == "TRANSFERENCIA" and data.importe_centavos > 0
+    efectivo = data.medio == "EFECTIVO" and data.importe_centavos > 0
     referencia = (data.referencia or "").strip() or None
-    recibido = data.recibido_centavos if efectivo else data.importe_centavos
+    clave = _normalizar_referencia_bancaria(referencia or "") if transferencia else None
+    observaciones = (data.observaciones_transferencia or "").strip() or None
+    recibido = data.recibido_centavos if data.medio == "EFECTIVO" else data.importe_centavos
     if recibido is None or recibido < data.importe_centavos or (data.importe_centavos == 0 and recibido != 0):
         raise HTTPException(422, "El efectivo recibido no cubre el importe")
-    if not efectivo and not referencia:
-        raise HTTPException(422, "Registra la referencia del pago")
 
     medio = "EXENTO" if data.importe_centavos == 0 else data.medio
     operacion = db.query(PagoServicio).filter_by(departamento_id=dep_id, operacion=str(data.operacion))
@@ -831,20 +892,34 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
             raise HTTPException(409, "La referencia pertenece a otro turno")
         if pago.reemplaza_id != data.reemplaza_id:
             raise HTTPException(409, "La referencia pertenece a otra operación original")
+        if transferencia and pago.referencia_normalizada and (
+            data.transferido_centavos != pago.importe_centavos or not data.transferencia_verificada
+            or pago.observaciones_transferencia != observaciones
+        ):
+            raise HTTPException(409, "La operación corresponde a otros datos de transferencia")
         return _recibo(pago)
 
     anterior = operacion.first()
     if anterior:
         return repetir(anterior)
-    if not efectivo:
-        raise HTTPException(422, "Los cobros nuevos se registran únicamente en efectivo")
+    if data.medio == "TARJETA" or (data.medio == "TRANSFERENCIA" and not transferencia):
+        raise HTTPException(422, "Selecciona un método habilitado para el importe del servicio")
+    if transferencia:
+        if not clave or len(clave) > 512:
+            raise HTTPException(422, "Captura una clave de rastreo o referencia bancaria válida")
+        if data.transferido_centavos != data.importe_centavos or data.recibido_centavos is not None:
+            raise HTTPException(422, "El importe transferido debe coincidir exactamente con el total")
+        if not data.transferencia_verificada:
+            raise HTTPException(422, "Confirma que verificaste la transferencia conforme al procedimiento de Finanzas")
+        if _referencia_transferencia_usada(db, clave):
+            raise HTTPException(409, "La referencia bancaria ya está registrada")
     activo = _turno_abierto(db, dep_id)
     turno_id = activo.id if activo and activo.cajero_id == usuario.id else None
     if "turno_id" in data.model_fields_set and data.turno_id != turno_id:
         raise HTTPException(409, "El turno de caja cambió. Actualiza el estado antes de cobrar.")
-    if activo and turno_id is None:
+    if efectivo and activo and turno_id is None:
         raise HTTPException(409, "La caja principal está ocupada por otra persona.")
-    if turno_id is None and _requiere_turno():
+    if efectivo and turno_id is None and _requiere_turno():
         raise HTTPException(409, "Abre tu turno de caja antes de cobrar.")
     concepto = db.query(ConceptoCobro).filter_by(id=data.concepto_id, departamento_id=dep_id, activo=True).with_for_update().first()
     anterior = operacion.first()
@@ -875,7 +950,9 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
                        cajero=usuario.nombre, importe_centavos=data.importe_centavos,
                        origen_departamento=origen.nombre if origen else None,
                        recibido_centavos=recibido, medio=medio, referencia=referencia,
-                       creado_en=datetime.now(timezone.utc), reemplaza_id=data.reemplaza_id)
+                       creado_en=datetime.now(timezone.utc), reemplaza_id=data.reemplaza_id,
+                       referencia_normalizada=clave, transferencia_verificada=True if transferencia else None,
+                       observaciones_transferencia=observaciones if transferencia else None)
     if beneficio:
         pago.beneficio_id = data.beneficio.id
         pago.beneficio = beneficio
@@ -886,6 +963,8 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
         db.rollback()
         anterior = operacion.first()
         if anterior is None:
+            if clave and _referencia_transferencia_usada(db, clave):
+                raise HTTPException(409, "La referencia bancaria ya está registrada")
             if beneficio and db.query(PagoServicio.id).filter(PagoServicio.matricula == alumno.matricula,
                     PagoServicio.periodo == alumno.periodo, PagoServicio.beneficio_id.isnot(None),
                     PagoServicio.estado != "CANCELADO").first():

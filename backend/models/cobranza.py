@@ -82,6 +82,7 @@ class PagoServicio(Base):
     __table_args__ = (
         UniqueConstraint("departamento_id", "operacion", name="uq_cobranza_operacion"),
         Index("uq_cobranza_pago_reemplazo", "reemplaza_id", unique=True),
+        Index("uq_cobranza_transferencia_referencia", "referencia_normalizada", unique=True),
         Index("uq_cobranza_beneficio_alumno_periodo", "matricula", "periodo", unique=True,
               postgresql_where=text("beneficio_id IS NOT NULL AND estado != 'CANCELADO'"),
               sqlite_where=text("beneficio_id IS NOT NULL AND estado != 'CANCELADO'")),
@@ -109,6 +110,9 @@ class PagoServicio(Base):
     recibido_centavos = Column(Integer, nullable=False)
     medio = Column(String(20), nullable=False)
     referencia = Column(String(120), nullable=True)
+    referencia_normalizada = Column(String(512), nullable=True)
+    transferencia_verificada = Column(Boolean, nullable=True)
+    observaciones_transferencia = Column(String(500), nullable=True)
     creado_en = Column(DateTime(timezone=True), nullable=False)
 
 
@@ -129,3 +133,4 @@ class EventoCobranza(Base):
     fecha = Column(DateTime(timezone=True), nullable=False)
     turno_id = Column(Integer, ForeignKey("cobranza_turnos.id"), nullable=True, index=True)
     importe_centavos = Column(Integer, nullable=True)
+    referencia_bancaria = Column(String(120), nullable=True)

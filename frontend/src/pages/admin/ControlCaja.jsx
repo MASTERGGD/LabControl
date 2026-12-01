@@ -23,12 +23,17 @@ function Metricas({ turno }) {
   return <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
     {[
       ['Fondo inicial', dinero(turno.fondo_centavos)],
-      ['Cobros del turno', dinero(turno.cobros_centavos)],
+      ['Cobros en efectivo', dinero(turno.cobros_centavos)],
+      ['Transferencias registradas', dinero(turno.transferencias_centavos ?? 0)],
+      ['Descuentos otorgados', dinero(turno.descuentos_centavos ?? 0)],
+      ['Servicios cubiertos', turno.exenciones ?? 0],
+      ['Total de ingresos registrados', dinero(turno.ingresos_centavos ?? turno.cobros_centavos)],
       ...(turno.devoluciones_centavos ? [['Devoluciones del turno', dinero(turno.devoluciones_centavos)]] : []),
-      ['Efectivo esperado', dinero(turno.esperado_centavos)],
+      ['Efectivo esperado en caja', dinero(turno.esperado_centavos)],
       ['Recibos emitidos', turno.recibos],
     ].map(([nombre, valor]) => <div key={nombre} className="rounded-xl border border-[var(--surface-border)] bg-emerald-500/5 p-3">
       <dt className={secundario}>{nombre}</dt><dd className="text-lg font-semibold tabular-nums">{valor}</dd>
+      {nombre === 'Efectivo esperado en caja' && <p className={secundario}>Fondo inicial + cobros en efectivo − devoluciones en efectivo</p>}
     </div>)}
   </dl>;
 }

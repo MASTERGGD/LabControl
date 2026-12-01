@@ -1,8 +1,12 @@
 from datetime import timedelta
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from types import SimpleNamespace
 from uuid import uuid4
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from database import get_db
 from dependencies import get_current_user
@@ -297,6 +301,10 @@ def test_beneficios_de_reinscripcion_se_aplican_una_vez_por_cuatrimestre(db, mon
                 pago["beneficio"] = {"id": ofertas[i]["id"]}
             if i == 1:
                 pago["beneficio"]["observaciones"] = "  Autorización cotejada  "
+            if i in (1, 2, 4):
+                del pago["recibido_centavos"]
+                pago.update(medio="TRANSFERENCIA", transferido_centavos=neto,
+                            referencia=f"BENEFICIO-{i}", transferencia_verificada=True)
             if i == 4:
                 pago["beneficio"].update({"autoridad": "Rectoría", "puntos_base": 2250})
                 for campo in ("autoridad", "puntos_base"):
@@ -317,6 +325,7 @@ def test_beneficios_de_reinscripcion_se_aplican_una_vez_por_cuatrimestre(db, mon
         assert recibos[3]["medio"] == "EXENTO"
         historial = client.get(ruta + "/pagos").json()
         assert historial["resumen"]["importe_centavos"] == 446250
+        assert historial["ingresos"] == {"efectivo_centavos": 150000, "transferencias_centavos": 296250}
         assert historial["beneficios"] == {"exenciones": 1, "descuento_centavos": 303750, "tarifa_centavos": 750000}
 
 
@@ -410,3 +419,79 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert devuelto["eventos"][-1]["motivo"] == "REGULARIZACION"
         assert client.get(ruta + "/caja").json()["turno"]["esperado_centavos"] == 25500
         assert client.post(cierre, json=arqueo).json() == corte
+        transferencia = {
+            "operacion": str(uuid4()), "alumno_id": alumno.id, "concepto_id": concepto["id"],
+            "importe_centavos": 35000, "medio": "TRANSFERENCIA", "transferido_centavos": 35000,
+            "referencia": "SIGA-123 456", "transferencia_verificada": True,
+            "observaciones_transferencia": "Cotejada por Finanzas",
+        }
+        for cambios in ({"referencia": " -- "}, {"transferido_centavos": 34999}, {"transferido_centavos": 35001},
+                        {"transferencia_verificada": False}):
+            assert client.post(ruta + "/pagos", json={**transferencia, **cambios}).status_code == 422
+        alta = client.post(ruta + "/pagos", json=transferencia)
+        assert alta.status_code == 200, alta.text
+        transferencia_registrada = alta.json()
+        assert transferencia_registrada["referencia"] == "SIGA-123 456"
+        assert transferencia_registrada["turno_id"] == siguiente["id"]
+        assert transferencia_registrada["cambio_centavos"] == 0
+        assert client.post(ruta + "/pagos", json=transferencia).json() == transferencia_registrada
+        assert client.post(ruta + "/pagos", json={**transferencia, "operacion": str(uuid4()),
+                                                 "referencia": "siga123456"}).status_code == 409
+        assert client.post(ruta + "/transferencias/consultar-referencia",
+                           json={"referencia": "ＳＩＧＡ 123456"}).json() == {"usada": True}
+        turno = client.get(ruta + "/caja").json()["turno"]
+        assert (turno["esperado_centavos"], turno["transferencias_centavos"], turno["cobros_centavos"]) == (25500, 35000, 0)
+        filtro_transferencias = client.get(ruta + "/pagos", params={"medio": "TRANSFERENCIA"}).json()
+        assert filtro_transferencias["recibos"] == [transferencia_registrada]
+        assert filtro_transferencias["ingresos"] == {"efectivo_centavos": 0, "transferencias_centavos": 35000}
+        url_banco = ruta + f"/pagos/{transferencia_registrada['id']}"
+        assert client.get(url_banco + "/recibo.pdf").content.startswith(b"%PDF-")
+        assert client.post(url_banco + "/eventos/solicitar", json=datos).status_code == 200
+        actor = responsable
+        assert client.post(url_banco + "/eventos/autorizar", json=nota).json()["situacion_bancaria"] == "PENDIENTE"
+        assert client.post(url_banco + "/eventos/devolver_banco", json=nota).status_code == 403
+        actor = cajero
+        assert client.post(url_banco + "/eventos/devolver", json=nota).status_code == 409
+        devolucion = {**nota, "referencia_bancaria": "REEMBOLSO 321"}
+        assert client.post(url_banco + "/eventos/devolver_banco", json=devolucion).json()["situacion_bancaria"] == "DEVUELTO"
+        assert client.post(url_banco + "/eventos/devolver_banco", json=devolucion).status_code == 409
+        assert client.get(ruta + "/caja").json()["turno"]["esperado_centavos"] == 25500
+        segundo_cierre = ruta + f"/caja/{siguiente['id']}/cerrar"
+        conteo = {"esperado_centavos": 25500, "contado_centavos": 25500}
+        segundo_corte = client.post(segundo_cierre, json=conteo).json()
+        assert segundo_corte["transferencias_centavos"] == 35000
+        assert segundo_corte["esperado_centavos"] == 25500
+        sin_turno = client.post(ruta + "/pagos", json={
+            **transferencia, "operacion": str(uuid4()), "referencia": "SIN-TURNO-1",
+        })
+        assert sin_turno.status_code == 200, sin_turno.text
+        assert sin_turno.json()["turno_id"] is None
+        assert client.post(segundo_cierre, json=conteo).json() == segundo_corte
+
+        motor = db.get_bind()
+        identidad = SimpleNamespace(id=cajero.id, departamento_id=area.id, rol=cajero.rol, nombre=cajero.nombre)
+
+        def sesion_independiente():
+            with Session(motor) as sesion:
+                yield sesion
+
+        app.dependency_overrides[get_db] = sesion_independiente
+        app.dependency_overrides[get_current_user] = lambda: identidad
+        barrera = Barrier(2)
+        consulta_original = cobranza._referencia_transferencia_usada
+
+        def coordinar_referencia(sesion, clave):
+            usada = consulta_original(sesion, clave)
+            if clave == "SIMULTANEA" and not usada:
+                barrera.wait(timeout=10)
+            return usada
+
+        monkeypatch.setattr(cobranza, "_referencia_transferencia_usada", coordinar_referencia)
+
+        def cobrar_en_paralelo(referencia):
+            return client.post(ruta + "/pagos", json={
+                **transferencia, "operacion": str(uuid4()), "referencia": referencia,
+            }).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as ejecutor:
+            assert sorted(ejecutor.map(cobrar_en_paralelo, ("SIMUL-TANEA", "simultanea"))) == [200, 409]

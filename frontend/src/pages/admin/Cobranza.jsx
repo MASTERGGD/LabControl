@@ -13,15 +13,15 @@ import api from '../../hooks/useApi';
 const medios = { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia', TARJETA: 'Tarjeta', EXENTO: 'Exención de pago' };
 const estadosPago = { CANCELADO: 'Cancelado', CANCELACION_PENDIENTE: 'Cancelación pendiente' };
 const motivosCancelacion = { ALUMNO_INCORRECTO: 'Alumno incorrecto', DESCUENTO_INCORRECTO: 'Descuento incorrecto', DUPLICADO: 'Pago duplicado', OTRO: 'Otro motivo' };
-const accionesPago = { anotar: 'Agregar anotación', solicitar: 'Solicitar cancelación', autorizar: 'Autorizar cancelación', devolver: 'Registrar devolución' };
-const eventosPago = { ANOTACION: 'Anotación', SOLICITUD: 'Solicitud de cancelación', AUTORIZACION: 'Cancelación autorizada', DEVOLUCION: 'Devolución de efectivo' };
+const accionesPago = { anotar: 'Agregar anotación', solicitar: 'Solicitar cancelación', autorizar: 'Autorizar cancelación', devolver: 'Registrar devolución', devolver_banco: 'Registrar devolución bancaria' };
+const eventosPago = { ANOTACION: 'Anotación', SOLICITUD: 'Solicitud de cancelación', AUTORIZACION: 'Cancelación autorizada', DEVOLUCION: 'Devolución de efectivo', DEVOLUCION_BANCARIA: 'Devolución bancaria' };
 const estadoEfectivo = { NO_APLICA: 'No aplica', SIN_DEVOLUCION: 'Sin devolución', PENDIENTE: 'Devolución pendiente', DEVUELTO: 'Devuelto' };
 const boton = 'rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50';
 const botonPrincipal = boton + ' bg-emerald-700 text-[#fff]';
 const panel = 'space-y-4 rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-5';
 const tonal = 'bg-emerald-500/10 text-[color:var(--accent-success-ui)]';
 const botonTonal = boton + ' ' + tonal;
-const filtrosVacios = { q: '', desde: '', hasta: '', rango: '', periodo: '' };
+const filtrosVacios = { q: '', desde: '', hasta: '', rango: '', periodo: '', medio: '' };
 const resumenVacio = { importe_centavos: 0, cantidad: 0, promedio_centavos: 0 };
 function TituloTarjeta({ tipo, children }) {
   return <h2 className="flex items-center gap-2 text-base font-bold">
@@ -97,10 +97,15 @@ function Recibo({ recibo, descargar, imprimir, ocupado }) {
           {recibo.beneficio.observaciones && <><dt>Observaciones</dt><dd>{recibo.beneficio.observaciones}</dd></>}
         </>}
         <dt>Medio de pago</dt><dd>{medios[recibo.medio]}</dd>
-        {recibo.referencia && <><dt>Referencia</dt><dd>{recibo.referencia}</dd></>}
+        {recibo.referencia && <><dt>{recibo.medio === 'TRANSFERENCIA' ? 'Referencia bancaria' : 'Referencia'}</dt><dd className="break-all">{recibo.referencia}</dd></>}
         {recibo.medio === 'EFECTIVO' && <>
           <dt>Efectivo recibido</dt><dd>{dinero(recibo.recibido_centavos)}</dd>
           <dt>Cambio entregado</dt><dd>{dinero(recibo.cambio_centavos)}</dd>
+        </>}
+        {recibo.medio === 'TRANSFERENCIA' && <>
+          <dt>Importe transferido</dt><dd>{dinero(recibo.importe_centavos)}</dd>
+          {recibo.transferencia_verificada && <><dt>Verificación</dt><dd>Confirmada por el operador</dd></>}
+          {recibo.observaciones_transferencia && <><dt>Observaciones de transferencia</dt><dd>{recibo.observaciones_transferencia}</dd></>}
         </>}
         <dt>Registró</dt><dd>{recibo.cajero}</dd>
         <dt>Turno de caja</dt><dd>{recibo.turno_id ? 'TC-' + String(recibo.turno_id).padStart(6, '0') : 'Sin turno asociado'}</dd>
@@ -340,6 +345,13 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const [servicioRevisado, setServicioRevisado] = useState(false);
   const [tabBeneficios, setTabBeneficios] = useState(false);
   const [recibido, setRecibido] = useState('');
+  const [medio, setMedio] = useState('EFECTIVO');
+  const [sinCajaFisica, setSinCajaFisica] = useState(false);
+  const [referenciaBanco, setReferenciaBanco] = useState('');
+  const [transferido, setTransferido] = useState('');
+  const [notaBanco, setNotaBanco] = useState('');
+  const [verificada, setVerificada] = useState(false);
+  const [referenciaDuplicada, setReferenciaDuplicada] = useState('');
   const [operacion, setOperacion] = useState(() => leerOperacion(claveOperacion));
   const [recibo, setRecibo] = useState(null);
   const [detalle, setDetalle] = useState(null);
@@ -348,6 +360,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const [reemplazo, setReemplazo] = useState(null);
   const reciboRef = useRef(null);
   const formularioCobro = useRef(null);
+  const selectorMedio = useRef(null);
   const [historial, setHistorial] = useState([]);
   const [resumenHistorial, setResumenHistorial] = useState(null);
   const [siguiente, setSiguiente] = useState(null);
@@ -381,18 +394,34 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const revisarServicio = Boolean(muestraBeneficios && !servicioRevisado);
 
   const centavosRecibidos = aCentavos(recibido);
+  const transferencia = !exento && medio === 'TRANSFERENCIA';
+  const centavosTransferidos = aCentavos(transferido);
+  const referenciaValida = /[\p{L}\p{N}]/u.test(referenciaBanco.normalize('NFKC'));
+  const duplicada = Boolean(referenciaDuplicada && referenciaDuplicada === referenciaBanco.trim());
   const diferencia = centavosRecibidos - importe;
   const efectivoAtipico = Boolean(concepto && centavosRecibidos >= importe * 5 && diferencia >= 100000);
   const permitePiloto = Boolean(estadoCaja && !errorCaja && !estadoCaja.ocupada && !estadoCaja.requiere_turno && !estadoCaja.turno);
   const disponibleParaCobrar = estadoCaja && !errorCaja && !estadoCaja.ocupada && (estadoCaja.turno || (permitePiloto && continuarSinTurno));
   const pendientePago = !alumno ? 'Selecciona al estudiante.' :
     !concepto ? 'Selecciona el concepto del cobro.' : pendienteBeneficio ||
-      (!disponibleParaCobrar ? 'Verifica que tu caja esté disponible para cobrar.' :
+      (exento ? '' : transferencia ? (!referenciaValida ? 'Captura la clave de rastreo o referencia bancaria.' :
+        duplicada ? 'La referencia bancaria ya está registrada.' :
+          centavosTransferidos !== importe ? 'El importe transferido debe coincidir exactamente con el total.' :
+            !verificada ? 'Confirma que verificaste la transferencia conforme al procedimiento de Finanzas.' : '') :
+        !disponibleParaCobrar ? 'Verifica que tu caja esté disponible para cobrar.' :
         !exento && (!centavosRecibidos || centavosRecibidos > 100000000) ? 'Captura un importe de efectivo válido.' :
           !exento && diferencia < 0 ? 'El efectivo recibido es menor al total.' : '');
   const puedeCobrar = !revisarServicio && !pendientePago;
   const selectorPendiente = pendienteBeneficio ? '[aria-invalid="true"]' : !alumno ? 'input[role="combobox"]' :
-    !concepto ? '[name="concepto"]' : disponibleParaCobrar && !exento ? '[name="efectivo"]' : null;
+    !concepto ? '[name="concepto"]' : transferencia ? (!referenciaValida || duplicada ? '[name="referenciaBanco"]' :
+      centavosTransferidos !== importe ? '[name="transferido"]' : '[name="verificada"]') :
+      disponibleParaCobrar && !exento ? '[name="efectivo"]' : null;
+  useEffect(() => { setVerificada(false); }, [alumno?.id, concepto?.id, importe]);
+  useEffect(() => {
+    if (!servicioRevisado) return;
+    selectorMedio.current?.scrollIntoView?.({ block: 'nearest' });
+    selectorMedio.current?.focus({ preventScroll: true });
+  }, [servicioRevisado]);
   const termino = busqueda.trim();
   const coincidencias = resultado?.termino === termino ? resultado : null;
 
@@ -518,6 +547,11 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     setReemplazo(null);
     guardarOperacion(null);
     setRecibido('');
+    setReferenciaBanco('');
+    setTransferido('');
+    setNotaBanco('');
+    setVerificada(false);
+    setReferenciaDuplicada('');
     setConceptoId('');
     resetBeneficio();
     setResultado(null);
@@ -541,7 +575,11 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     ejecutar(async () => {
       const solicitud = operacion || {
         operacion: crypto.randomUUID(), alumno_id: alumno.id, concepto_id: concepto.id,
-        importe_centavos: importe, medio: 'EFECTIVO', recibido_centavos: exento ? 0 : aCentavos(recibido),
+        importe_centavos: importe, medio: transferencia ? 'TRANSFERENCIA' : 'EFECTIVO',
+        ...(transferencia ? {
+          referencia: referenciaBanco.trim(), transferido_centavos: centavosTransferidos,
+          transferencia_verificada: verificada, ...(notaBanco.trim() && { observaciones_transferencia: notaBanco.trim() }),
+        } : { recibido_centavos: exento ? 0 : centavosRecibidos }),
         ...(beneficio ? { beneficio: {
           id: beneficio.id,
           ...(observaciones.trim() ? { observaciones: observaciones.trim() } : {}),
@@ -560,6 +598,10 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
         if ([404, 409, 422].includes(e.response?.status)) {
           guardarOperacion(null);
           if (e.response.status === 409) {
+            if (solicitud.medio === 'TRANSFERENCIA' && e.response.data?.detail === 'La referencia bancaria ya está registrada') {
+              setReferenciaDuplicada(solicitud.referencia);
+              throw e;
+            }
             consultarCaja();
             setConceptoId('');
             resetBeneficio();
@@ -572,6 +614,17 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     });
   };
 
+  const comprobarReferencia = async () => {
+    if (!referenciaValida) return;
+    const referencia = referenciaBanco.trim();
+    try {
+      const { data } = await api.post(base + '/transferencias/consultar-referencia', { referencia });
+      if (data.usada) setReferenciaDuplicada(referencia);
+    } catch {
+      // El registro vuelve a comprobar la referencia dentro de la transacción.
+    }
+  };
+
   const cargarHistorial = (antes, criterios = filtrosAplicados) => ejecutar(async () => {
     if (!antes) setRecibo(null);
     const params = Object.fromEntries(Object.entries(criterios).filter(([, valor]) => valor));
@@ -580,7 +633,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     setFiltrosAplicados(criterios);
     setHistorial(prev => antes ? [...prev, ...data.recibos] : data.recibos);
     setFacultades(data.facultades ?? {});
-    setResumenHistorial({ ...(data.resumen ?? resumenVacio), beneficios: data.beneficios });
+    setResumenHistorial({ ...(data.resumen ?? resumenVacio), beneficios: data.beneficios, ingresos: data.ingresos });
     setSiguiente(data.siguiente);
   });
 
@@ -637,10 +690,12 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
 
   const guardarEvento = e => {
     e.preventDefault();
-    if (ocupado || !evento.nota.trim() || (evento.accion === 'solicitar' && !evento.motivo)) return;
+    if (ocupado || !evento.nota.trim() || (evento.accion === 'solicitar' && !evento.motivo) ||
+      (evento.accion === 'devolver_banco' && !evento.referencia?.trim())) return;
     ejecutar(async () => {
       const { data } = await api.post(base + '/pagos/' + recibo.id + '/eventos/' + evento.accion, {
         nota: evento.nota.trim(), ...(evento.motivo ? { motivo: evento.motivo } : {}),
+        ...(evento.accion === 'devolver_banco' && { referencia_bancaria: evento.referencia.trim() }),
       });
       setRecibo(data);
       setDetalle(data);
@@ -692,8 +747,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
             {estadoCaja.ocupada ? 'Caja ocupada por otro usuario' : estadoCaja.ultimo_corte ? 'Turno finalizado' : estadoCaja.requiere_turno ? 'No tienes una caja abierta' : 'Caja disponible'}
           </h2>
           <p className="text-sm text-[color:var(--text-secondary)]" role="status">
-            {estadoCaja.ocupada ? 'Podrás cobrar cuando la caja esté disponible y puedas abrir tu turno.'
-              : estadoCaja.requiere_turno ? 'Abre un turno para registrar pagos y emitir recibos.'
+            {estadoCaja.ocupada ? 'Podrás cobrar en efectivo cuando la caja esté disponible.'
+              : estadoCaja.requiere_turno ? 'Abre un turno para registrar cobros en efectivo.'
                 : continuarSinTurno ? 'Modo piloto. Los recibos de esta operación quedarán sin turno asociado.'
                   : 'Modo piloto. Abre caja para vincular tus cobros a un turno.'}
           </p>
@@ -704,7 +759,11 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
           {estadoCaja.ultimo_corte && <button type="button" className={boton + ' !py-1.5'} onClick={() => setUltimoCorte(estadoCaja.ultimo_corte)}>Consultar último corte</button>}
         </div>
       </section>}
-      {disponibleParaCobrar && <>
+      {!disponibleParaCobrar && !sinCajaFisica && medio !== 'TRANSFERENCIA' &&
+        <button type="button" className={boton} onClick={() => { setSinCajaFisica(true); setMedio('TRANSFERENCIA'); }}>
+          Registrar transferencia o servicio cubierto
+        </button>}
+      {(disponibleParaCobrar || sinCajaFisica || medio === 'TRANSFERENCIA') && <>
       <ol aria-label="Pasos del cobro" className="flex flex-wrap gap-2 text-sm">
         {[
           ['Estudiante', Boolean(alumno), !alumno],
@@ -804,9 +863,37 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
           </section>}
         </fieldset>
       </section>
+      {!revisarServicio && !exento && alumno && concepto && <section className={panel + ' !space-y-2 !p-3 sm:!p-4'}>
+        <fieldset ref={selectorMedio} tabIndex={-1} className="grid grid-cols-2 gap-2 scroll-mt-4" disabled={ocupado}>
+          <legend className="mb-2 text-sm font-semibold">Método de pago</legend>
+          {[['EFECTIVO', 'Efectivo', 'pago'], ['TRANSFERENCIA', 'Transferencia', 'servicio']].map(([valor, etiqueta, icono]) =>
+            <label key={valor} className={'flex cursor-pointer flex-wrap items-center gap-2 rounded-lg border border-[var(--surface-border)] p-2 text-sm ' + (medio === valor ? tonal : '')}>
+              <input type="radio" name="medio" value={valor} checked={medio === valor} onChange={() => setMedio(valor)} />
+              <Icono tipo={icono} />{etiqueta}
+            </label>)}
+        </fieldset>
+        {transferencia && <fieldset className="space-y-2" disabled={ocupado}>
+          <label className="block">Clave de rastreo o referencia bancaria
+            <input name="referenciaBanco" className="input-dark mt-1" required maxLength={120} value={referenciaBanco}
+              aria-invalid={duplicada} onBlur={comprobarReferencia} onChange={e => { setReferenciaBanco(e.target.value); setReferenciaDuplicada(''); setVerificada(false); }} />
+          </label>
+          <label className="block">Importe transferido (MXN)
+            <input name="transferido" className="input-dark mt-1" inputMode="decimal" required value={transferido}
+              aria-invalid={Boolean(transferido && centavosTransferidos !== importe)} onChange={e => { setTransferido(e.target.value); setVerificada(false); }} />
+          </label>
+          <label className="block">Observaciones de transferencia (opcional)
+            <textarea className="input-dark mt-1" maxLength={500} value={notaBanco} onChange={e => setNotaBanco(e.target.value)} />
+          </label>
+          <label className="flex items-start gap-2"><input name="verificada" type="checkbox" checked={verificada}
+            onChange={e => setVerificada(e.target.checked)} />
+            Confirmo que verifiqué la transferencia conforme al procedimiento de Finanzas.
+          </label>
+          <p className="text-sm text-[color:var(--text-secondary)]">La transferencia no modifica el efectivo de caja.</p>
+        </fieldset>}
+      </section>}
       </div>
       <section className={panel + ' !space-y-3 !p-4 lg:sticky lg:top-0'} aria-label="Resumen del cobro">
-        <TituloTarjeta tipo="pago">{revisarServicio ? 'Resumen de pago' : exento ? 'Exención de pago' : 'Pago en efectivo'}</TituloTarjeta>
+        <TituloTarjeta tipo="pago">{revisarServicio ? 'Resumen de pago' : exento ? 'Servicio cubierto' : transferencia ? 'Resumen de pago' : 'Pago en efectivo'}</TituloTarjeta>
         {beneficio && <dl className="grid grid-cols-2 gap-1 text-sm">
           <dt>Tarifa original</dt><dd className="text-right">{dinero(tarifa)}</dd>
           <dt>Descuento {puntos ? '(' + puntos / 100 + ' %)' : ''}</dt><dd className="text-right">{descuento > 0 ? '−' : ''}{dinero(descuento)}</dd>
@@ -815,7 +902,11 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
           <p className="text-xs font-semibold uppercase">Total a cobrar</p>
           <p className="text-3xl font-bold tabular-nums">{concepto ? dinero(importe) : '—'}</p>
         </div>
-        {!revisarServicio && !exento && <>
+        {!revisarServicio && transferencia && alumno && concepto && <dl className="grid grid-cols-2 gap-1 text-sm">
+          <dt>Método</dt><dd className="text-right">Transferencia</dd>
+          <dt>Transferido</dt><dd className="text-right">{transferido ? dinero(centavosTransferidos) : '—'}</dd>
+        </dl>}
+        {!revisarServicio && !exento && !transferencia && <>
         <label className="block">Efectivo recibido
           <input name="efectivo" className="input-dark mt-1" type="number" min="0.01" max="1000000" step="0.01" required disabled={ocupado}
             aria-invalid={Boolean(recibido && (diferencia < 0 || centavosRecibidos > 100000000))}
@@ -839,6 +930,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
           <p>El importe capturado es considerablemente mayor al total. Comprueba la cantidad antes de confirmar.</p>
         </div>}
         </>}
+        {!revisarServicio && exento && <p className="text-sm">El beneficio autorizado cubre el importe completo del servicio.</p>}
         {pendienteBeneficio && <p role="status" className="text-sm text-[color:var(--accent-warning-ui)]">{pendienteBeneficio}</p>}
         {revisarServicio && !alumno && <p className="text-sm">Selecciona al estudiante para continuar.</p>}
         {!revisarServicio && !pendienteBeneficio && pendientePago && <p role="status" className="text-sm">{pendientePago}</p>}
@@ -862,6 +954,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       <h2 className="text-xl font-bold">Historial de pagos</h2>
       {resumenHistorial && <Indicadores filas={[
         ['pago', 'Total cobrado', dinero(resumenHistorial.importe_centavos)],
+        ['pago', 'Ingresos en efectivo', dinero(resumenHistorial.ingresos?.efectivo_centavos ?? 0)],
+        ['servicio', 'Ingresos por transferencias', dinero(resumenHistorial.ingresos?.transferencias_centavos ?? 0)],
         ['total', 'Descuentos aplicados', dinero(resumenHistorial.beneficios?.descuento_centavos ?? 0)],
         ['servicio', 'Operaciones registradas', resumenHistorial.cantidad],
         ['servicio', 'Exenciones', resumenHistorial.beneficios?.exenciones ?? 0],
@@ -892,6 +986,11 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
           {[...new Set(periodos.map(p => p.clave).filter(Boolean))].map(clave =>
             <option key={clave} value={clave}>{clave}</option>)}
         </select></label>
+        <label>Método de pago<select className="input-dark mt-1" value={filtros.medio}
+          onChange={e => setFiltros({ ...filtros, medio: e.target.value })}>
+          <option value="">Todos los métodos</option>
+          {Object.entries(medios).map(([clave, nombre]) => <option value={clave} key={clave}>{nombre}</option>)}
+        </select></label>
         {['desde', 'hasta'].map(campo => <label key={campo}>{campo === 'desde' ? 'Desde' : 'Hasta'}
           <input type="text" inputMode="text" placeholder="dd/mm/aaaa" aria-label={campo === 'desde' ? 'Desde (dd/mm/aaaa)' : 'Hasta (dd/mm/aaaa)'} maxLength={10} className="input-dark mt-1 w-36" value={filtros[campo]}
             onChange={e => setFiltros({ ...filtros, [campo]: e.target.value, rango: '' })} />
@@ -906,18 +1005,19 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       {!historial.length && !ocupado && !error && <p>No hay recibos con estos filtros.</p>}
       {!!historial.length && <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead><tr className="border-b">{['Folio y fecha', 'Alumno', 'Servicio', 'Beneficio', 'Total', 'Estado', 'Acciones'].map(titulo =>
+          <thead><tr className="border-b">{['Folio y fecha', 'Alumno', 'Servicio', 'Beneficio', 'Método', 'Total', 'Estado', 'Acciones'].map(titulo =>
             <th key={titulo} scope="col" className={titulo === "Total" ? "p-2 text-right" : "p-2"}>{titulo}</th>)}</tr></thead>
           <tbody>{historial.map(p => <tr key={p.folio} className="border-b">
             <td className="p-2"><strong>{p.folio}</strong><br /><span className="text-[color:var(--text-secondary)]">{fecha(p.fecha)}</span></td>
             <td className="p-2"><strong className="block font-semibold">{estiloNombre(p.alumno)}</strong><span className="text-[color:var(--text-secondary)]">{p.matricula}</span></td>
-            <td className="p-2">{p.concepto}<br />{[p.origen_departamento, medios[p.medio]].filter(Boolean).join(' · ')}</td>
+            <td className="p-2">{p.concepto}<br />{p.origen_departamento}</td>
             <td className="p-2">{p.beneficio ? <>
               <strong>{p.medio === 'EXENTO' ? 'Exento' : p.beneficio.nombre} · {p.beneficio.puntos_base / 100} %</strong>
               <span className="block text-[color:var(--text-secondary)]">
                 {p.medio === 'EXENTO' && <>{p.beneficio.nombre} · </>}{dinero(p.beneficio.descuento_centavos)} de descuento
               </span>
             </> : <span className="text-[color:var(--text-secondary)]">Sin descuento</span>}</td>
+            <td className="p-2">{p.medio === 'EXENTO' ? 'Servicio cubierto' : medios[p.medio]}</td>
             <td className="p-2 text-right font-semibold tabular-nums">{dinero(p.importe_centavos)}</td>
             <td className="p-2"><EstadoSiga>{estadosPago[p.estado] ?? (p.medio === 'EXENTO' ? 'Exento' : 'Registrado')}</EstadoSiga></td>
             <td className="p-2">
@@ -965,16 +1065,19 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       <Recibo key={recibo.id} recibo={recibo} descargar={obtenerRecibo} imprimir={imprimirRecibo} ocupado={ocupado} />
       {detalle && <section className={panel + ' mt-4'}>
         <h3 className="font-semibold">Seguimiento de la operación</h3>
-        <p>Situación del efectivo · {estadoEfectivo[detalle.situacion_efectivo]}</p>
+        <p>{detalle.situacion_bancaria ? 'Devolución bancaria' : 'Situación del efectivo'} · {estadoEfectivo[detalle.situacion_bancaria || detalle.situacion_efectivo]}</p>
         {!!detalle.eventos.length && <ul className="space-y-3">{detalle.eventos.map(item => <li key={item.id}>
           <strong>{eventosPago[item.tipo]}</strong>
           <p>{item.usuario} · {fecha(item.fecha)}</p>
           {item.motivo && <p>{item.motivo === 'REGULARIZACION' ? 'Regularización en un turno posterior' : motivosCancelacion[item.motivo]}</p>}
           <p className="break-words">{item.nota}</p>
           {item.turno_id && <p>{dinero(item.importe_centavos)} · {'TC-' + String(item.turno_id).padStart(6, '0')}</p>}
+          {item.referencia_bancaria && <p className="break-words">{dinero(item.importe_centavos)} · {item.referencia_bancaria}</p>}
         </li>)}</ul>}
         {facultades.devolver && detalle.situacion_efectivo === 'PENDIENTE' && !evento &&
           <button type="button" className={boton} onClick={() => setEvento({ accion: 'devolver', nota: '', motivo: '' })}>{accionesPago.devolver}</button>}
+        {facultades.devolver && detalle.situacion_bancaria === 'PENDIENTE' && !evento &&
+          <button type="button" className={boton} onClick={() => setEvento({ accion: 'devolver_banco', nota: '', referencia: '' })}>{accionesPago.devolver_banco}</button>}
         {area.puede_operar !== false && detalle.estado === 'CANCELADO' && !detalle.reemplazado_por && !evento &&
           <button type="button" className={boton} onClick={() => {
             setReemplazo(recibo); setRecibo(null); setAlumno(null); setConceptoId(''); setRecibido(''); resetBeneficio(); setVista('pago');
@@ -982,6 +1085,10 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
         {evento && <form noValidate onSubmit={guardarEvento} className="space-y-3">
           <h4 className="font-semibold">{accionesPago[evento.accion]}</h4>
           {evento.accion === 'devolver' && <p>Confirma que entregaste {dinero(recibo.importe_centavos)} desde tu turno abierto.</p>}
+          {evento.accion === 'devolver_banco' && <label>Referencia de la devolución bancaria de {dinero(recibo.importe_centavos)}
+            <input className="input-dark" maxLength={120} value={evento.referencia}
+              onChange={e => setEvento({ ...evento, referencia: e.target.value })} />
+          </label>}
           {evento.accion === 'solicitar' && <label>Motivo<select className="input-dark" value={evento.motivo}
             onChange={e => setEvento({ ...evento, motivo: e.target.value })}>
             <option value="">Selecciona un motivo</option>
@@ -991,7 +1098,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
             value={evento.nota} onChange={e => setEvento({ ...evento, nota: e.target.value })} /></label>
           {(!evento.nota.trim() || (evento.accion === 'solicitar' && !evento.motivo)) &&
             <p className="text-sm">Completa {evento.accion === 'solicitar' && !evento.motivo ? 'el motivo' : 'el campo de texto'} para continuar.</p>}
-          <button className={botonPrincipal} disabled={ocupado || !evento.nota.trim() || (evento.accion === 'solicitar' && !evento.motivo)}>
+          <button className={botonPrincipal} disabled={ocupado || !evento.nota.trim() || (evento.accion === 'solicitar' && !evento.motivo) ||
+            (evento.accion === 'devolver_banco' && !evento.referencia?.trim())}>
             {accionesPago[evento.accion]}
           </button>
           <button type="button" className={boton} disabled={ocupado} onClick={() => setEvento(null)}>Volver al detalle</button>

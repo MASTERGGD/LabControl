@@ -4,6 +4,16 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Transferencias bancarias en Cobranza — 2026-11-30
+
+Cobranza solo admitía cobros nuevos en efectivo. El paso Pago permite registrar transferencias previamente verificadas por el operador, con referencia bancaria, importe exacto después de descuentos y observaciones opcionales. La migración aditiva d461cba39f20 conserva los datos anteriores y crea un índice único para las referencias normalizadas. Los comprobantes de servicios cubiertos conservan el total de cero y no capturan un método de pago.
+
+Control de caja separa efectivo, transferencias, descuentos, servicios cubiertos e ingresos. Una transferencia se asocia al turno propio si existe y no modifica el efectivo esperado. El historial se puede filtrar por método y presenta sus importes por separado. El recibo incluye importe y referencia de la transferencia. Las devoluciones bancarias se registran como eventos auditados después de la cancelación autorizada y quedan fuera del arqueo.
+
+Pasaron 10 pruebas de interfaz, 4 de API y la compilación Vite. Se comprobó la concurrencia de dos registros con la misma referencia, la conservación de cortes y la migración sobre datos simulados en SQLite. Se verificó el SQL de PostgreSQL y se revisó el formulario en claro y oscuro en escritorio y móvil. Preparado localmente. Pendiente validar con Finanzas el registro sin turno y ejecutar la migración en PostgreSQL de pruebas antes de publicar.
+
+---
+
 ## [Preparado] — Refinamiento del cobro y cancelaciones auditadas — 2026-11-30
 
 El registro de pago compacta la ficha del estudiante y presenta las becas junto a la tarifa, con resumen fijo durante el desplazamiento en escritorio. El folio deja de ser obligatorio y se conserva en el historial cuando existe. El descuento especial exige autorización y porcentaje. Las observaciones son desplegables y los campos pendientes tienen mensajes en español.
