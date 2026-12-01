@@ -172,6 +172,7 @@ def areas(db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_
                 continue
             gestionar = puede_operar = False
         result.append({"id": dep.id, "nombre": dep.nombre, "gestionar": gestionar, "puede_operar": puede_operar,
+                       "control_caja": _requiere_turno(),
                        "puede_consultar": puede_consultar, "puede_autorizar": puede_autorizar,
                        "puede_configurar_pin": bool(dep.responsable_id == usuario.id and puede_autorizar),
                        "pin_configurado": bool(dep.responsable_id == usuario.id and puede_autorizar and dep.pin_cancelaciones_hash)})

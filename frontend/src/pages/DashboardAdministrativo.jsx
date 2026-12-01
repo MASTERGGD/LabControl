@@ -34,7 +34,7 @@ function Herramienta({ titulo, detalle, to, onClick, principal, icono, fila }) {
     : <button type="button" className={clase} onClick={onClick}>{contenido}</button>;
 }
 
-function ActividadCobranza({ usuarioId, departamentoId }) {
+function ActividadCobranza({ usuarioId, departamentoId, informarCaja }) {
   const [resultado, setResultado] = useState(null);
   useEffect(() => {
     let vigente = true;
@@ -43,11 +43,12 @@ function ActividadCobranza({ usuarioId, departamentoId }) {
         const { data: areas } = await api.get('/cobranza');
         const area = areas.find(item => String(item.id) === String(departamentoId));
         if (!vigente) return;
+        informarCaja(area?.control_caja && area.puede_operar !== false ? departamentoId : null);
         if (!area) { setResultado({ sinAcceso: true }); return; }
         const base = '/cobranza/' + area.id;
         const [{ data }, caja, cancelaciones] = await Promise.all([
           area.puede_consultar === false ? { data: {} } : api.get(base + '/pagos', { params: { rango: 'hoy' } }),
-          api.get(base + '/caja').then(res => res.data).catch(() => null),
+          area.control_caja ? api.get(base + '/caja').then(res => res.data).catch(() => null) : null,
           area.puede_autorizar ? api.get(base + '/cancelaciones').then(res => res.data).catch(() => null) : null,
         ]);
         if (vigente) setResultado({ ...data, turno: caja?.turno, delDepartamento: data.alcance_departamental,
@@ -58,7 +59,7 @@ function ActividadCobranza({ usuarioId, departamentoId }) {
     }
     cargar();
     return () => { vigente = false; };
-  }, [usuarioId, departamentoId]);
+  }, [usuarioId, departamentoId, informarCaja]);
 
   if (resultado?.sinAcceso) return null;
   const historialHoy = historial + '&rango=hoy&departamento=' + encodeURIComponent(departamentoId);
@@ -133,6 +134,7 @@ export default function DashboardAdministrativo() {
   const { usuario } = useAuth();
   const { can } = usePermission();
   const [modalPermisos, setModalPermisos] = useState(false);
+  const [departamentoConCaja, setDepartamentoConCaja] = useState(null);
 
   return <AdminLayout>{({ itemsVisibles, pendientesComunicados }) => {
     const acciones = new Map(itemsVisibles.map(item => [item.path, item]));
@@ -150,14 +152,15 @@ export default function DashboardAdministrativo() {
       </header>
 
       {cobranza && usuario?.departamento_id && <ActividadCobranza key={usuario.id + ':' + usuario.departamento_id}
-        usuarioId={usuario.id} departamentoId={usuario.departamento_id} />}
+        usuarioId={usuario.id} departamentoId={usuario.departamento_id} informarCaja={setDepartamentoConCaja} />}
 
       <section aria-labelledby="mis-herramientas" className="space-y-3">
         <h2 id="mis-herramientas" className="text-lg font-semibold">Mis herramientas</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           {activos && can('inventario:validar') && <Herramienta icono={<IconoSiga tipo="activo" />} titulo="Validaciones pendientes" detalle="Revisar activos pendientes en tu ámbito autorizado" to={inventario + '?estado_admin=BORRADOR'} principal={responsable} />}
           {cobranza && can('cobranza:operar') && <Herramienta icono={<IconoSiga tipo="pago" />} titulo="Registrar pago" detalle="Efectivo o transferencia" to="/admin/cobranza" principal={!responsable} />}
-          {cobranza && <Herramienta icono={<IconoSiga tipo="pago" />} titulo="Control de caja" detalle="Abrir, consultar o cerrar tu turno" to={controlCaja} />}
+          {cobranza && departamentoConCaja !== null && departamentoConCaja === usuario?.departamento_id &&
+            <Herramienta icono={<IconoSiga tipo="pago" />} titulo="Control de caja" detalle="Abrir, consultar o cerrar tu turno" to={controlCaja} />}
           {cobranza && <Herramienta icono={<IconoSiga tipo="recibo" />} titulo="Historial de pagos" detalle={responsable ? 'Consultar los recibos del departamento' : 'Consultar tus recibos'} to={historial} />}
           {cobranza && responsable && <Herramienta icono={<IconoSiga tipo="servicio" />} titulo="Tabulador" detalle="Administrar conceptos y tarifas" to="/admin/cobranza?vista=tabulador" />}
           {activos && can('inventario:write') && <Herramienta icono={iconoMenu(inventario)} titulo="Capturar activos" detalle="Registrar bienes en tu ámbito autorizado" to={inventario + '?nuevo=1'} principal={!cobranza && !can('inventario:validar')} />}

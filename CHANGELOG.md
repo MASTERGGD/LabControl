@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Cobranza sin modo piloto de caja — 2026-12-01
+
+Con Control de caja deshabilitado, Registrar pago abre directamente el formulario y permite cobrar sin abrir turno. El aviso de modo piloto y los accesos a caja se retiran de Cobranza y del inicio administrativo. La configuración existente `COBRANZA_REQUIERE_TURNO` permite reactivar el flujo. La ejecución de devoluciones de efectivo sigue requiriendo un turno abierto.
+
+Pasaron 16 pruebas de interfaz, 4 de API y la compilación Vite. Cambio preparado localmente, sin migración. Pendiente de publicación.
+
+---
+
 ## [Preparado] — Refinamiento final del historial de Cobranza — 2026-12-01
 
 El modo oscuro mostraba bordes secundarios demasiado intensos y usaba azul en la navegación activa y el contenedor del logotipo. Se suavizaron los bordes con foco visible y se aplicó el verde institucional en ambos temas. El historial presenta los métodos de pago con icono y texto, aclara el alcance de los indicadores y muestra la acción de limpieza al aplicar filtros. La tabla vuelve al inicio al cambiar de página y mantiene legibles folios e importes.

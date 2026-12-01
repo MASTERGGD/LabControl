@@ -91,7 +91,7 @@ test('registra una transferencia verificada sin turno y bloquea referencia dupli
     campo.dispatchEvent(new Event(campo.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
   });
   api.get.mockImplementation(async url => {
-    if (url === '/cobranza') return { data: [{ id: 1 }] };
+    if (url === '/cobranza') return { data: [{ id: 1, control_caja: true }] };
     if (url.endsWith('/caja')) return { data: { requiere_turno: true, turno: null } };
     if (url.endsWith('/beneficios')) return { data: { beneficios: [], conceptos_sin_permiso: [], puede_aplicar: true } };
     if (url.endsWith('/conceptos')) return { data: [{ id: 8, nombre: 'Constancia', importe_centavos: 35000, activo: true }] };
@@ -173,7 +173,9 @@ test.each([
   try {
     document.body.appendChild(host);
     await act(async () => root.render(<Cobranza />));
-    await act(async () => boton('Continuar sin turno').click());
+    expect(boton('Continuar sin turno')).toBeUndefined();
+    expect(boton('Control de caja')).toBeUndefined();
+    expect(api.get.mock.calls.some(([url]) => url.endsWith('/caja'))).toBe(false);
     await cambiar(host.querySelector('input[role="combobox"]'), 'TEST007');
     await act(async () => jest.advanceTimersByTime(300));
     await act(async () => host.querySelector('[aria-label="Coincidencias de alumnos"] [role="option"]').click());
@@ -221,8 +223,7 @@ test('muestra coincidencias al escribir e ignora respuestas de búsquedas anteri
   });
   try {
     await act(async () => root.render(<Cobranza />));
-    expect(host.querySelector('input[role="combobox"]')).toBeNull();
-    await act(async () => [...host.querySelectorAll('button')].find(el => el.textContent === 'Continuar sin turno').click());
+    expect(host.querySelector('input[role="combobox"]')).not.toBeNull();
     await escribir('Al');
     await act(async () => jest.advanceTimersByTime(300));
     await escribir('Alumna');
@@ -297,8 +298,6 @@ test('los atajos reemplazan el efectivo y bloquean cuando el importe es insufici
   const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent === texto);
   try {
     await act(async () => root.render(<Cobranza />));
-    expect(host.querySelector('input[role="combobox"]')).toBeNull();
-    await act(async () => [...host.querySelectorAll('button')].find(el => el.textContent === 'Continuar sin turno').click());
     const input = host.querySelector('input[role="combobox"]');
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'TEST007');
@@ -453,7 +452,7 @@ test('la caja disponible abre el diálogo y la caja ocupada bloquea el cobro', a
   const root = createRoot(host);
   let ocupada = false;
   api.get.mockImplementation(url => Promise.resolve({ data: url === '/cobranza'
-    ? [{ id: 1, nombre: 'Finanzas' }]
+    ? [{ id: 1, nombre: 'Finanzas', control_caja: true }]
     : url.endsWith('/caja') ? { nombre: 'Caja principal', requiere_turno: true, ocupada, turno: null } : [] }));
   const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent === texto);
   try {

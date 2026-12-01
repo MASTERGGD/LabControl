@@ -407,7 +407,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   const base = '/cobranza/' + area.id;
   const claveOperacion = `siga:cobranza:${usuarioId}:${area.id}`;
   const [estadoCaja, setEstadoCaja] = useState(null);
-  const [continuarSinTurno, setContinuarSinTurno] = useState(false);
+  const controlCaja = area.control_caja === true;
   const [mostrarApertura, setMostrarApertura] = useState(false);
   const [ultimoCorte, setUltimoCorte] = useState(null);
   const consultaCaja = useRef(0);
@@ -499,8 +499,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   const duplicada = Boolean(referenciaDuplicada && referenciaDuplicada === referenciaBanco.trim());
   const diferencia = centavosRecibidos - importe;
   const efectivoAtipico = Boolean(concepto && centavosRecibidos >= importe * 5 && diferencia >= 100000);
-  const permitePiloto = Boolean(estadoCaja && !errorCaja && !estadoCaja.ocupada && !estadoCaja.requiere_turno && !estadoCaja.turno);
-  const disponibleParaCobrar = estadoCaja && !errorCaja && !estadoCaja.ocupada && (estadoCaja.turno || (permitePiloto && continuarSinTurno));
+  const disponibleParaCobrar = !controlCaja || (estadoCaja && !errorCaja && !estadoCaja.ocupada && estadoCaja.turno);
   const pendientePago = !alumno ? 'Selecciona al estudiante.' :
     !concepto ? 'Selecciona el concepto del cobro.' : pendienteBeneficio ||
       (reaplica ? (alumno.id !== reemplazo.alumnoId ? 'Selecciona el mismo estudiante del recibo original.' :
@@ -527,21 +526,20 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   const coincidencias = resultado?.termino === termino ? resultado : null;
 
   const consultarCaja = useCallback(async () => {
+    if (!controlCaja) return;
     const consulta = ++consultaCaja.current;
     try {
       const { data } = await api.get(base + '/caja');
       if (consulta !== consultaCaja.current) return;
       if (typeof data?.requiere_turno !== 'boolean') throw new Error('Estado de caja inválido');
       setEstadoCaja(data);
-      if (data.ocupada || data.requiere_turno || data.turno) setContinuarSinTurno(false);
       setErrorCaja(false);
     } catch {
       if (consulta === consultaCaja.current) {
         setErrorCaja(true);
-        setContinuarSinTurno(false);
       }
     }
-  }, [base]);
+  }, [base, controlCaja]);
   useEffect(() => {
     if (vista !== 'pago') return;
     let vigente = true;
@@ -564,7 +562,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   }, [base, vista, consultaBeneficios]);
 
   useEffect(() => {
-    if (!['caja', 'pago'].includes(vista)) return;
+    if (!controlCaja || !['caja', 'pago'].includes(vista)) return;
     consultarCaja();
     const alVolver = () => { if (!document.hidden) consultarCaja(); };
     const intervalo = window.setInterval(alVolver, 15000);
@@ -576,7 +574,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       window.removeEventListener('focus', alVolver);
       document.removeEventListener('visibilitychange', alVolver);
     };
-  }, [consultarCaja, vista]);
+  }, [consultarCaja, controlCaja, vista]);
 
   useEffect(() => {
     if (recibo && vista === 'pago') {
@@ -937,7 +935,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
 
   return <div className="space-y-3 lg:space-y-5">
     <nav aria-label="Opciones de cobranza" className="flex flex-wrap gap-2">
-      {Object.entries({ ...(area.puede_operar !== false && { pago: 'Registrar pago', caja: 'Control de caja' }),
+      {Object.entries({ ...(area.puede_operar !== false && { pago: 'Registrar pago', ...(controlCaja && { caja: 'Control de caja' }) }),
         ...(area.puede_consultar !== false && { historial: 'Historial' }), cancelaciones: 'Cancelaciones',
         ...(area.gestionar && { tabulador: 'Tabulador' }) })
         .map(([id, nombre]) => <button key={id} type="button" disabled={ocupado || !!operacion} aria-pressed={vista === id}
@@ -966,7 +964,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       abrirCaja={() => setMostrarApertura(true)} registrarPago={() => setVista('pago')}
       consultarUltimoCorte={() => setUltimoCorte(estadoCaja.ultimo_corte)} />}
     {vista === 'pago' && !operacion && !recibo && <>
-      {(!estadoCaja || errorCaja) ? <section className={panel} aria-label="Estado de caja">
+      {controlCaja && ((!estadoCaja || errorCaja) ? <section className={panel} aria-label="Estado de caja">
         <p role="status">{errorCaja ? 'No se pudo consultar el estado de caja.' : 'Consultando el estado de caja…'}</p>
         {errorCaja && <button type="button" className={boton} onClick={consultarCaja}>Volver a consultar</button>}
       </section> : estadoCaja.turno ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--surface-border)] px-3 py-2 text-sm">
@@ -976,27 +974,22 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
             <p className="text-xs text-[color:var(--text-secondary)]">{estadoCaja.nombre || 'Caja principal'} · {estadoCaja.turno.folio} · {fecha(estadoCaja.turno.abierto_en)}</p></div>
         </div>
         <button type="button" className={boton + ' !py-1.5'} onClick={() => setVista('caja')}>Ver mi caja</button>
-      </div> : <section aria-label="Estado de caja" className={permitePiloto
-        ? 'flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--surface-border)] bg-amber-500/5 p-3'
-        : panel + ' text-center'}>
+      </div> : <section aria-label="Estado de caja" className={panel + ' text-center'}>
         <div>
-          {!permitePiloto && <span aria-hidden="true" className="mx-auto mb-2 grid size-10 place-items-center rounded-full bg-amber-500/10 text-[color:var(--accent-warning-ui)]"><Icono tipo="candado" /></span>}
-          <h2 className={permitePiloto ? 'text-sm font-bold' : 'text-lg font-bold'}>
-            {estadoCaja.ocupada ? 'Caja ocupada por otro usuario' : estadoCaja.ultimo_corte ? 'Turno finalizado' : estadoCaja.requiere_turno ? 'No tienes una caja abierta' : 'Caja disponible'}
+          <span aria-hidden="true" className="mx-auto mb-2 grid size-10 place-items-center rounded-full bg-amber-500/10 text-[color:var(--accent-warning-ui)]"><Icono tipo="candado" /></span>
+          <h2 className="text-lg font-bold">
+            {estadoCaja.ocupada ? 'Caja ocupada por otro usuario' : estadoCaja.ultimo_corte ? 'Turno finalizado' : 'No tienes una caja abierta'}
           </h2>
           <p className="text-sm text-[color:var(--text-secondary)]" role="status">
             {estadoCaja.ocupada ? 'Podrás cobrar en efectivo cuando la caja esté disponible.'
-              : estadoCaja.requiere_turno ? 'Abre un turno para registrar cobros en efectivo.'
-                : continuarSinTurno ? 'Modo piloto. Los recibos de esta operación quedarán sin turno asociado.'
-                  : 'Modo piloto. Abre caja para vincular tus cobros a un turno.'}
+              : 'Abre un turno para registrar cobros en efectivo.'}
           </p>
         </div>
         <div className="flex flex-wrap justify-center gap-2">
           {!estadoCaja.ocupada && <button type="button" className={botonPrincipal + ' !py-1.5'} onClick={() => setMostrarApertura(true)}>{estadoCaja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
-          {permitePiloto && !continuarSinTurno && <button type="button" className={boton + ' !py-1.5'} onClick={() => setContinuarSinTurno(true)}>Continuar sin turno</button>}
           {estadoCaja.ultimo_corte && <button type="button" className={boton + ' !py-1.5'} onClick={() => setUltimoCorte(estadoCaja.ultimo_corte)}>Consultar último corte</button>}
         </div>
-      </section>}
+      </section>)}
       {!reaplica && !disponibleParaCobrar && !sinCajaFisica && medio !== 'TRANSFERENCIA' &&
         <button type="button" className={boton} onClick={() => { setSinCajaFisica(true); setMedio('TRANSFERENCIA'); }}>
           Registrar transferencia o servicio cubierto
@@ -1216,7 +1209,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       ]} />}
       <p className="text-xs text-[color:var(--text-secondary)]">
         {hayFiltrosAplicados ? 'Indicadores de todos los recibos que coinciden con los filtros aplicados.' :
-          'Indicadores de todos los recibos del historial disponible.'} Los movimientos físicos se consultan en Control de caja.
+          'Indicadores de todos los recibos del historial disponible.'}
+        {controlCaja && ' Los movimientos físicos se consultan en Control de caja.'}
       </p>
       <div className="flex flex-wrap gap-2" aria-label="Filtros rápidos de fecha">
         {[['hoy', 'Hoy'], ['semana', 'Esta semana'], ['mes', 'Este mes'], ['', 'Todas las fechas']].map(([rango, etiqueta]) =>
@@ -1470,7 +1464,9 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
             onClick={() => setEvento({ accion: 'autorizar_finanzas', nota: '', tratamiento: solicitud.tipo })}>Revisar resolución</button>}
         </div>)}
         {facultades.devolver && detalle.devolucion_autorizada_centavos > 0 && detalle.situacion_efectivo === 'PENDIENTE' && !evento &&
-          <button type="button" className={boton} onClick={() => setEvento({ accion: 'devolver', nota: '', motivo: '' })}>{accionesPago.devolver}</button>}
+          (controlCaja ? <button type="button" className={boton}
+            onClick={() => setEvento({ accion: 'devolver', nota: '', motivo: '' })}>{accionesPago.devolver}</button> :
+            <p className="text-sm">La devolución de efectivo requiere Control de caja habilitado.</p>)}
         {facultades.devolver && detalle.devolucion_autorizada_centavos > 0 && detalle.situacion_bancaria === 'PENDIENTE' && !evento &&
           <button type="button" className={boton} onClick={() => setEvento({ accion: 'devolver_banco', nota: '', referencia: '' })}>{accionesPago.devolver_banco}</button>}
         {area.puede_operar !== false && detalle.estado === 'CANCELADO' && !detalle.reemplazado_por && !evento &&
@@ -1574,7 +1570,7 @@ export default function Cobranza() {
   const area = areas?.find(item => String(item.id) === areaId);
   const destino = parametros.get('vista');
   const vistaInicial = destino === 'cancelaciones' || area?.puede_consultar === false ? 'cancelaciones' : area?.puede_operar === false ? 'historial' :
-    ['historial', 'caja'].includes(destino) || (destino === 'tabulador' && area?.gestionar) ? destino : 'pago';
+    destino === 'historial' || (destino === 'caja' && area?.control_caja) || (destino === 'tabulador' && area?.gestionar) ? destino : 'pago';
   const rangoInicial = vistaInicial === 'historial' && parametros.get('rango') === 'hoy' ? 'hoy' : '';
   return <AdminLayout>
     <div className="space-y-5">

@@ -208,7 +208,6 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
         <button type="button" className={boton} onClick={actualizar}>Actualizar caja</button>
       </div>
       {caja.ocupada && !turno && <p className={secundario}>La persona que abrió el turno debe realizar su corte.</p>}
-      {!caja.requiere_turno && <p className={secundario}>Modo piloto. Los cobros que se hagan sin turno quedan en el historial.</p>}
       {error && <p role="alert" className="text-sm text-[color:var(--accent-warning-ui)]">{error}</p>}
       {confirmacion && <p role="status" className="text-sm text-[color:var(--accent-success-ui)]">{confirmacion}</p>}
 
