@@ -303,8 +303,8 @@ def permisos_efectivos(db: Session, usuario: Usuario) -> list[str]:
         permisos.add(PERM_EXPEDIENTE_ACADEMICO_READ)
     if puede_operar_cobranza(db, usuario):
         permisos.add(PERM_COBRANZA)
-    if usuario.rol == RolUsuario.ADMINISTRATIVO and usuario.departamento_id and tiene_permiso_departamento(
-        db, usuario, PERM_COBRANZA_CONSULTAR, usuario.departamento_id
-    ):
-        permisos.add(PERM_COBRANZA_CONSULTAR)
+    if usuario.rol == RolUsuario.ADMINISTRATIVO and usuario.departamento_id:
+        for permiso in (PERM_COBRANZA_CONSULTAR, PERM_COBRANZA_AUTORIZAR):
+            if tiene_permiso_departamento(db, usuario, permiso, usuario.departamento_id):
+                permisos.add(permiso)
     return sorted(permisos)

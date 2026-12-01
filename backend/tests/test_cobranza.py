@@ -327,6 +327,14 @@ def test_beneficios_de_reinscripcion_se_aplican_una_vez_por_cuatrimestre(db, mon
         assert historial["resumen"]["importe_centavos"] == 446250
         assert historial["ingresos"] == {"efectivo_centavos": 150000, "transferencias_centavos": 296250}
         assert historial["beneficios"] == {"exenciones": 1, "descuento_centavos": 303750, "tarifa_centavos": 750000}
+        assert client.patch(f"/departamentos/{area.id}/permisos", json={
+            "usuario_id": responsable.id, "permiso": "cobranza:solicitar_cancelacion", "activo": True,
+        }).status_code == 200
+        exencion = ruta + f"/pagos/{recibos[3]['id']}/eventos/solicitar"
+        pendiente = client.post(exencion, json={"motivo": "CONCEPTO_INCORRECTO", "nota": "Servicio equivocado"})
+        assert pendiente.status_code == 200
+        assert pendiente.json()["situacion_efectivo"] == "NO_APLICA"
+        assert pendiente.json()["dinero_recibido"] is None
 
 
 def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypatch):
@@ -378,19 +386,22 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         nota = {"nota": "Comprobante cotejado"}
         assert client.post(url + "/eventos/anotar", json=nota).json()["eventos"][0]["tipo"] == "ANOTACION"
         actor = responsable
-        datos = {"motivo": "ALUMNO_INCORRECTO", "nota": "Se seleccionó otro alumno"}
+        datos = {"motivo": "ALUMNO_INCORRECTO", "nota": "Se seleccionó otro alumno", "dinero_recibido": True}
         assert client.post(url + "/eventos/solicitar", json=datos).status_code == 403
         actor = cajero
+        assert client.post(url + "/eventos/solicitar", json={k: v for k, v in datos.items() if k != "dinero_recibido"}).status_code == 422
         assert client.post(url + "/eventos/solicitar", json={**datos, "nota": " "}).status_code == 422
         assert client.post(url + "/eventos/solicitar", json=datos).json()["estado"] == "CANCELACION_PENDIENTE"
         assert client.post(url + "/eventos/solicitar", json=datos).status_code == 409
         assert client.post(url + "/eventos/autorizar", json=nota).status_code == 403
+        assert client.post(url + "/eventos/rechazar", json=nota).status_code == 403
         actor = responsable
         autorizado = client.post(url + "/eventos/autorizar", json=nota).json()
         assert (autorizado["folio"], autorizado["estado"], autorizado["situacion_efectivo"]) == (
             primero["folio"], "CANCELADO", "PENDIENTE",
         )
         assert client.post(url + "/eventos/devolver", json=nota).status_code == 403
+        assert client.post(url + "/eventos/autorizar_ajuste", json={**nota, "importe_centavos": 24500}).status_code == 200
         assert client.get(url + "/recibo.pdf").content.startswith(b"%PDF-")
         actor = cajero
         assert client.get(ruta + "/caja").json()["turno"]["esperado_centavos"] == 124500
@@ -404,13 +415,14 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert client.post(ruta + "/pagos", json={**corregido, "operacion": str(uuid4())}).status_code == 409
         segundo_url = ruta + f"/pagos/{segundo['id']}"
         assert client.post(segundo_url + "/eventos/solicitar", json={
-            "motivo": "DESCUENTO_INCORRECTO", "nota": "El porcentaje no correspondía",
+            "motivo": "DESCUENTO_INCORRECTO", "nota": "El porcentaje no correspondía", "dinero_recibido": True,
         }).status_code == 200
         cierre = ruta + f"/caja/{turno['id']}/cerrar"
         arqueo = {"esperado_centavos": 124500, "contado_centavos": 124500}
         corte = client.post(cierre, json=arqueo).json()
         actor = responsable
         assert client.post(segundo_url + "/eventos/autorizar", json=nota).status_code == 200
+        assert client.post(segundo_url + "/eventos/autorizar_ajuste", json={**nota, "importe_centavos": 24500}).status_code == 200
         actor = cajero
         assert client.post(segundo_url + "/eventos/devolver", json=nota).status_code == 409
         siguiente = client.post(ruta + "/caja/abrir", json={"operacion": str(uuid4()), "fondo_centavos": 50000}).json()
@@ -451,12 +463,21 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert client.post(url_banco + "/eventos/autorizar", json=nota).json()["situacion_bancaria"] == "PENDIENTE"
         vigencia = client.get(ruta + "/pagos", params={"medio": "TRANSFERENCIA", "concepto_id": concepto["id"]}).json()["vigencia"]
         assert (vigencia["ingresos_centavos"], vigencia["cancelados_centavos"], vigencia["cancelaciones"],
-                vigencia["devoluciones_pendientes_centavos"]) == (0, 35000, 1, 35000)
+                vigencia["devoluciones_pendientes_centavos"]) == (0, 35000, 1, 0)
         assert client.post(url_banco + "/eventos/devolver_banco", json=nota).status_code == 403
         actor = cajero
         assert client.post(url_banco + "/eventos/devolver", json=nota).status_code == 409
         devolucion = {**nota, "referencia_bancaria": "REEMBOLSO 321"}
-        assert client.post(url_banco + "/eventos/devolver_banco", json=devolucion).json()["situacion_bancaria"] == "DEVUELTO"
+        assert client.post(url_banco + "/eventos/devolver_banco", json=devolucion).status_code == 409
+        actor = responsable
+        assert client.post(url_banco + "/eventos/autorizar_ajuste", json={**nota, "importe_centavos": 35001}).status_code == 422
+        assert client.post(url_banco + "/eventos/autorizar_ajuste", json={**nota, "importe_centavos": 17500}).status_code == 200
+        assert client.get(ruta + "/pagos", params={"q": transferencia_registrada["folio"]}).json()[
+            "vigencia"]["devoluciones_pendientes_centavos"] == 17500
+        actor = cajero
+        devuelta = client.post(url_banco + "/eventos/devolver_banco", json=devolucion).json()
+        assert devuelta["situacion_bancaria"] == "DEVUELTO"
+        assert devuelta["eventos"][-1]["importe_centavos"] == 17500
         assert client.post(url_banco + "/eventos/devolver_banco", json=devolucion).status_code == 409
         assert client.get(ruta + "/pagos", params={"q": transferencia_registrada["folio"]}).json()[
             "vigencia"]["devoluciones_pendientes_centavos"] == 0
@@ -472,6 +493,19 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert sin_turno.status_code == 200, sin_turno.text
         assert sin_turno.json()["turno_id"] is None
         assert client.post(segundo_cierre, json=conteo).json() == segundo_corte
+        url_rechazo = ruta + f"/pagos/{sin_turno.json()['id']}"
+        assert client.post(url_rechazo + "/eventos/solicitar", json={**datos, "motivo": "METODO_INCORRECTO"}).status_code == 200
+        pendientes = client.get(ruta + "/cancelaciones").json()
+        assert pendientes["totales"]["PENDIENTE"] == 1
+        assert pendientes["solicitudes"][0]["puede_resolver"] is False
+        actor = responsable
+        assert client.get(ruta + "/cancelaciones").json()["solicitudes"][0]["puede_resolver"] is True
+        rechazada = client.post(url_rechazo + "/eventos/rechazar", json=nota).json()
+        assert (rechazada["estado"], rechazada["estado_solicitud"]) == ("REGISTRADO", "RECHAZADA")
+        actor = cajero
+        assert client.get(ruta + "/cancelaciones", params={"estado": "RECHAZADA"}).json()["totales"]["RECHAZADA"] == 1
+        assert client.post(url_rechazo + "/eventos/solicitar", json=datos).status_code == 409
+        assert client.get(ruta + "/pagos", params={"q": sin_turno.json()["folio"]}).json()["vigencia"]["ingresos_centavos"] == 35000
 
         actor = responsable
         otro = client.post(ruta + "/conceptos", json={"nombre": "Credencial", "importe_centavos": 15000}).json()
@@ -482,8 +516,7 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
             "importe_centavos": 15000, "recibido_centavos": 15000, "medio": "EFECTIVO",
         }).json()
         url_incidencia = ruta + f"/pagos/{efectivo['id']}"
-        incidencia = {**datos, "efectivo_no_recibido": True}
-        assert client.post(url_banco + "/eventos/solicitar", json=incidencia).status_code == 422
+        incidencia = {**datos, "dinero_recibido": False}
         assert client.post(url_incidencia + "/eventos/solicitar", json=incidencia).json()["situacion_efectivo"] == "NO_RECIBIDO"
         vigente = client.get(ruta + "/pagos", params={"concepto_id": otro["id"], "medio": "EFECTIVO"}).json()
         assert vigente["vigencia"]["ingresos_centavos"] == 15000

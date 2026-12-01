@@ -4,6 +4,16 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Bandeja y revisión de cancelaciones de Cobranza — 2026-11-30
+
+Las solicitudes muestran el estudiante, folio, concepto, importe y método. Se ampliaron los motivos y ahora se exige una respuesta explícita sobre la recepción del dinero, con advertencias según el método y la respuesta. Las exenciones quedan fuera de esa pregunta. La bandeja muestra solicitudes pendientes, autorizadas y rechazadas. El solicitante ve las suyas y las personas autorizadas pueden revisar las del departamento. El panel administrativo muestra el número pendiente a quienes pueden autorizar. La resolución exige justificación y una persona distinta de la solicitante.
+
+La solicitud pendiente o rechazada conserva el ingreso. La autorización conserva el folio, deja el recibo marcado como cancelado y guarda el motivo, solicitante y autorizador. Finanzas puede resolver la devolución por un importe total, parcial o cero. El registro de una devolución sigue siendo independiente y auditado. La devolución en efectivo afecta solo el turno abierto que la registra y la bancaria queda fuera del arqueo. Se conserva la vinculación de un nuevo recibo corregido. El saldo retenido requiere tratamiento de Finanzas para su aplicación a otro recibo.
+
+Pasaron 14 pruebas de interfaz, 4 de API y la compilación Vite. Se ejercitaron permisos, recepción obligatoria, rechazo, exenciones, devoluciones parciales y conservación de cortes. Sin migraciones. Preparado localmente. Pendiente revisar con cuentas autorizadas en un entorno de pruebas antes de publicar.
+
+---
+
 ## [Preparado] — Historial por concepto y solicitud de cancelación — 2026-11-30
 
 El historial combina el filtro de concepto con el método y los demás criterios. Incluye conceptos inactivos con recibos visibles y conserva las operaciones canceladas. Los indicadores distinguen ingresos y descuentos vigentes, cancelaciones, importe cancelado y devoluciones pendientes. El menú de cada fila ofrece una sola opción para abrir el PDF.

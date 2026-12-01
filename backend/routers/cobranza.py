@@ -32,7 +32,7 @@ MAX_ARQUEO_CENTAVOS = 10_000_000_000
 DENOMINACIONES = (100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5)
 
 
-def _acceso(db, usuario, departamento_id, gestionar=False, consultar=False):
+def _acceso(db, usuario, departamento_id, gestionar=False, consultar=False, revisar=False):
     dep = db.get(Departamento, departamento_id)
     if not es_departamento_finanzas(dep) or not dep.activo:
         raise HTTPException(404, "Departamento de Finanzas no disponible")
@@ -45,7 +45,8 @@ def _acceso(db, usuario, departamento_id, gestionar=False, consultar=False):
         and tiene_permiso_departamento(db, usuario, PERM_COBRANZA, dep.id)
     )
     consulta_departamento = consultar and _facultad(db, usuario, dep.id, PERM_COBRANZA_CONSULTAR)
-    if not responsable and (gestionar or not (operador or consulta_departamento)):
+    revision_autorizada = revisar and _facultad(db, usuario, dep.id, PERM_COBRANZA_AUTORIZAR)
+    if not responsable and (gestionar or not (operador or consulta_departamento or revision_autorizada)):
         raise HTTPException(403, "No tienes permiso para esta operación de Finanzas")
     return consulta_departamento if consultar else responsable
 
@@ -156,16 +157,19 @@ def areas(db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_
     for dep in db.query(Departamento).filter(Departamento.activo.is_(True)).order_by(Departamento.id):
         if not es_departamento_finanzas(dep):
             continue
-        puede_operar = True
+        puede_operar = puede_consultar = True
+        puede_autorizar = _facultad(db, usuario, dep.id, PERM_COBRANZA_AUTORIZAR)
         try:
             gestionar = _acceso(db, usuario, dep.id)
         except HTTPException as error:
             if error.status_code != 403:
                 raise
-            if not _facultad(db, usuario, dep.id, PERM_COBRANZA_CONSULTAR):
+            puede_consultar = _facultad(db, usuario, dep.id, PERM_COBRANZA_CONSULTAR)
+            if not puede_consultar and not puede_autorizar:
                 continue
             gestionar = puede_operar = False
-        result.append({"id": dep.id, "nombre": dep.nombre, "gestionar": gestionar, "puede_operar": puede_operar})
+        result.append({"id": dep.id, "nombre": dep.nombre, "gestionar": gestionar, "puede_operar": puede_operar,
+                       "puede_consultar": puede_consultar, "puede_autorizar": puede_autorizar})
     return result
 
 
@@ -344,19 +348,46 @@ def _existe_evento(tipo):
     ).exists()
 
 
-def _detalle_operacion(db, pago):
+def _importe_devolucion(db, pago):
     eventos = _eventos_pago(db, pago)
+    if any(e.tipo in ("EFECTIVO_NO_RECIBIDO", "BANCO_NO_RECIBIDO") for e in eventos):
+        raise HTTPException(409, "No se registró recepción de dinero para este recibo")
+    autorizado = next((e for e in eventos if e.tipo == "AJUSTE_AUTORIZADO"), None)
+    if autorizado:
+        if not autorizado.importe_centavos:
+            raise HTTPException(409, "Finanzas resolvió esta operación sin devolución")
+        return autorizado.importe_centavos
+    if any(e.tipo == "DINERO_RECIBIDO" for e in eventos):
+        raise HTTPException(409, "Finanzas debe autorizar el importe de la devolución")
+    return pago.importe_centavos
+
+
+def _detalle_operacion(db, pago, usuario):
+    eventos = _eventos_pago(db, pago)
+    tipos = {e.tipo for e in eventos}
+    confirmacion = ("SI" if "DINERO_RECIBIDO" in tipos else "NO" if
+                    tipos & {"EFECTIVO_NO_RECIBIDO", "BANCO_NO_RECIBIDO"} else None)
+    autorizacion = next((e for e in eventos if e.tipo == "AJUSTE_AUTORIZADO"), None)
+    solicitud = next((e for e in eventos if e.tipo == "SOLICITUD"), None)
+    devolucion_autorizada = autorizacion.importe_centavos if autorizacion else (
+        pago.importe_centavos if confirmacion is None else None)
     efectivo = "NO_APLICA" if pago.medio != "EFECTIVO" or not pago.importe_centavos else "SIN_DEVOLUCION"
     if any(e.tipo == "DEVOLUCION" for e in eventos):
         efectivo = "DEVUELTO"
     elif any(e.tipo == "EFECTIVO_NO_RECIBIDO" for e in eventos):
         efectivo = "NO_RECIBIDO"
     elif pago.estado == "CANCELADO" and efectivo == "SIN_DEVOLUCION":
-        efectivo = "PENDIENTE"
+        efectivo = "SIN_DEVOLUCION" if devolucion_autorizada == 0 else "PENDIENTE"
     return {
-        **_recibo(pago), "situacion_efectivo": efectivo,
+        **_recibo(pago), "situacion_efectivo": efectivo, "dinero_recibido": confirmacion,
+        "estado_solicitud": ("RECHAZADA" if "RECHAZO" in tipos else "AUTORIZADA" if pago.estado == "CANCELADO"
+                             else "PENDIENTE" if "SOLICITUD" in tipos else None),
+        "devolucion_autorizada_centavos": devolucion_autorizada,
+        "puede_resolver": bool(solicitud and solicitud.usuario_id != usuario.id and
+                              _facultad(db, usuario, pago.departamento_id, PERM_COBRANZA_AUTORIZAR)),
         "situacion_bancaria": (
-            "DEVUELTO" if any(e.tipo == "DEVOLUCION_BANCARIA" for e in eventos) else "PENDIENTE"
+            "DEVUELTO" if "DEVOLUCION_BANCARIA" in tipos else "NO_RECIBIDO" if confirmacion == "NO"
+            else "SIN_DEVOLUCION" if devolucion_autorizada == 0 else "PENDIENTE"
         ) if pago.medio == "TRANSFERENCIA" and pago.estado == "CANCELADO" else None,
         "reemplazado_por": db.query(PagoServicio.id).filter_by(reemplaza_id=pago.id).scalar(),
         "eventos": [{campo: getattr(e, campo) for campo in
@@ -367,51 +398,106 @@ def _detalle_operacion(db, pago):
 
 class EventoPagoIn(BaseModel):
     nota: str = Field(max_length=500)
-    motivo: Literal["ALUMNO_INCORRECTO", "DESCUENTO_INCORRECTO", "DUPLICADO", "OTRO"] | None = None
+    motivo: Literal["CONCEPTO_INCORRECTO", "ALUMNO_INCORRECTO", "DUPLICADO", "IMPORTE_INCORRECTO",
+                    "DESCUENTO_INCORRECTO", "METODO_INCORRECTO", "SERVICIO_NO_REALIZADO", "OTRO"] | None = None
     referencia_bancaria: str | None = Field(default=None, max_length=120)
     efectivo_no_recibido: bool = Field(default=False, strict=True)
+    dinero_recibido: bool | None = Field(default=None, strict=True)
+    importe_centavos: int | None = Field(default=None, ge=0, le=MAX_CENTAVOS, strict=True)
+
+
+def _solicitudes_visibles(db, usuario, dep_id):
+    _acceso(db, usuario, dep_id, consultar=True, revisar=True)
+    autoriza = _facultad(db, usuario, dep_id, PERM_COBRANZA_AUTORIZAR)
+    filas = db.query(PagoServicio, EventoCobranza).join(
+        EventoCobranza, (EventoCobranza.pago_id == PagoServicio.id) & (EventoCobranza.tipo == "SOLICITUD"),
+    ).filter(PagoServicio.departamento_id == dep_id)
+    return filas if autoriza else filas.filter(EventoCobranza.usuario_id == usuario.id)
+
+
+@router.get("/{dep_id}/cancelaciones")
+def cancelaciones(dep_id: int, antes: int | None = Query(default=None, gt=0),
+                  estado: Literal["PENDIENTE", "AUTORIZADA", "RECHAZADA"] = "PENDIENTE",
+                  db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    filas = _solicitudes_visibles(db, usuario, dep_id)
+    # La consulta principal incluye el evento de solicitud. La comprobación de rechazo usa otro alias.
+    rechazo = EventoCobranza.__table__.alias()
+    estados = {"PENDIENTE": PagoServicio.estado == "CANCELACION_PENDIENTE",
+               "AUTORIZADA": PagoServicio.estado == "CANCELADO",
+               "RECHAZADA": rechazo.select().where(rechazo.c.pago_id == PagoServicio.id, rechazo.c.tipo == "RECHAZO").exists()}
+    totales = filas.with_entities(*(func.count(case((condicion, 1))) for condicion in estados.values())).one()
+    filas = filas.filter(estados[estado])
+    if antes:
+        filas = filas.filter(EventoCobranza.id < antes)
+    resultados = filas.order_by(EventoCobranza.id.desc()).limit(31).all()
+    return {"totales": dict(zip(estados, totales)), "facultades": _facultades_pago(db, usuario, dep_id),
+            "siguiente": resultados[29][1].id if len(resultados) > 30 else None,
+            "solicitudes": [{**_recibo(pago), "motivo": solicitud.motivo, "solicitante": solicitud.usuario,
+                             "solicitado_en": _fecha_utc(solicitud.fecha), "estado_solicitud": estado,
+                             "puede_resolver": estado == "PENDIENTE" and solicitud.usuario_id != usuario.id}
+                            for pago, solicitud in resultados[:30]]}
 
 
 @router.get("/{dep_id}/pagos/{pago_id}/detalle")
 def detalle_pago(dep_id: int, pago_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
-    return _detalle_operacion(db, _pago_visible(db, usuario, dep_id, pago_id))
+    solicitud = _solicitudes_visibles(db, usuario, dep_id).filter(PagoServicio.id == pago_id).first()
+    return _detalle_operacion(db, solicitud[0] if solicitud else _pago_visible(db, usuario, dep_id, pago_id), usuario)
 
 
 @router.post("/{dep_id}/pagos/{pago_id}/eventos/{accion}")
-def registrar_evento_pago(dep_id: int, pago_id: int, accion: Literal["anotar", "solicitar", "autorizar", "devolver", "devolver_banco"],
+def registrar_evento_pago(dep_id: int, pago_id: int, accion: Literal["anotar", "solicitar", "autorizar", "rechazar", "autorizar_ajuste", "devolver", "devolver_banco"],
                          data: EventoPagoIn, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     db.query(Departamento).filter_by(id=dep_id).with_for_update().first()
-    pago = _pago_visible(db, usuario, dep_id, pago_id)
+    revision = accion in ("autorizar", "rechazar", "autorizar_ajuste")
+    solicitud_visible = _solicitudes_visibles(db, usuario, dep_id).filter(PagoServicio.id == pago_id).first() if revision else None
+    pago = solicitud_visible[0] if solicitud_visible else _pago_visible(db, usuario, dep_id, pago_id)
     nota = data.nota.strip()
     if not nota:
         raise HTTPException(422, "Escribe una justificación u observación")
     if data.efectivo_no_recibido and (accion != "solicitar" or pago.medio != "EFECTIVO"):
         raise HTTPException(422, "La incidencia de efectivo solo aplica a una solicitud sobre un pago en efectivo")
     tipo = {"anotar": "ANOTACION", "solicitar": "SOLICITUD", "autorizar": "AUTORIZACION",
+            "rechazar": "RECHAZO", "autorizar_ajuste": "AJUSTE_AUTORIZADO",
             "devolver": "DEVOLUCION", "devolver_banco": "DEVOLUCION_BANCARIA"}[accion]
     motivo = data.motivo if accion == "solicitar" else None
     if accion == "anotar":
         _acceso(db, usuario, dep_id)
-    elif not _facultades_pago(db, usuario, dep_id)["devolver" if accion == "devolver_banco" else accion]:
+    elif not _facultades_pago(db, usuario, dep_id)["autorizar" if revision else "devolver" if accion == "devolver_banco" else accion]:
         raise HTTPException(403, "No tienes permiso para realizar esta acción")
     turno_id = importe = referencia_bancaria = None
     if accion == "solicitar":
-        if pago.estado != "REGISTRADO":
+        if pago.estado != "REGISTRADO" or db.query(EventoCobranza.id).filter_by(pago_id=pago.id, tipo="SOLICITUD").first():
             raise HTTPException(409, "Este pago ya tiene una cancelación solicitada")
         if not data.motivo:
             raise HTTPException(422, "Selecciona el motivo de cancelación")
+        recibido = False if data.efectivo_no_recibido else data.dinero_recibido
+        solicita_confirmacion = pago.medio in ("EFECTIVO", "TRANSFERENCIA", "TARJETA") and pago.importe_centavos > 0
+        if solicita_confirmacion and recibido is None:
+            raise HTTPException(422, "Indica si el dinero fue recibido")
         pago.estado = "CANCELACION_PENDIENTE"
-        if data.efectivo_no_recibido:
-            db.add(EventoCobranza(pago_id=pago.id, tipo="EFECTIVO_NO_RECIBIDO",
+        if solicita_confirmacion:
+            registro = "DINERO_RECIBIDO" if recibido else "EFECTIVO_NO_RECIBIDO" if pago.medio == "EFECTIVO" else "BANCO_NO_RECIBIDO"
+            db.add(EventoCobranza(pago_id=pago.id, tipo=registro,
                                  nota="Incidencia declarada en la solicitud de cancelación.",
                                  usuario_id=usuario.id, usuario=usuario.nombre, fecha=datetime.now(timezone.utc)))
-    elif accion == "autorizar":
-        if pago.estado != "CANCELACION_PENDIENTE":
+    elif revision:
+        estado_requerido = "CANCELADO" if accion == "autorizar_ajuste" else "CANCELACION_PENDIENTE"
+        if pago.estado != estado_requerido:
             raise HTTPException(409, "El pago no tiene una cancelación pendiente")
         solicitud = db.query(EventoCobranza).filter_by(pago_id=pago.id, tipo="SOLICITUD").one()
         if solicitud.usuario_id == usuario.id:
             raise HTTPException(403, "Otra persona autorizada debe aprobar esta cancelación")
-        pago.estado = "CANCELADO"
+        if accion == "autorizar_ajuste":
+            tipos = {evento.tipo for evento in _eventos_pago(db, pago)}
+            if pago.medio not in ("EFECTIVO", "TRANSFERENCIA") or tipos & {
+                "EFECTIVO_NO_RECIBIDO", "BANCO_NO_RECIBIDO", "AJUSTE_AUTORIZADO", "DEVOLUCION", "DEVOLUCION_BANCARIA",
+            }:
+                raise HTTPException(409, "Esta operación no admite una nueva autorización de devolución")
+            if data.importe_centavos is None or data.importe_centavos > pago.importe_centavos:
+                raise HTTPException(422, "Indica un importe de devolución hasta el total del recibo")
+            importe = data.importe_centavos
+        else:
+            pago.estado = "CANCELADO" if accion == "autorizar" else "REGISTRADO"
     elif accion == "devolver":
         if pago.estado != "CANCELADO" or pago.medio != "EFECTIVO" or not pago.importe_centavos:
             raise HTTPException(409, "Este pago no admite devolución de efectivo")
@@ -422,9 +508,10 @@ def registrar_evento_pago(dep_id: int, pago_id: int, accion: Literal["anotar", "
         turno = _turno_abierto(db, dep_id)
         if not turno or turno.cajero_id != usuario.id:
             raise HTTPException(409, "Abre tu turno de caja para registrar la devolución")
-        if _serializar_turno(db, turno)["esperado_centavos"] < pago.importe_centavos:
+        importe = _importe_devolucion(db, pago)
+        if _serializar_turno(db, turno)["esperado_centavos"] < importe:
             raise HTTPException(409, "El efectivo esperado de tu turno es insuficiente para la devolución")
-        turno_id, importe = turno.id, pago.importe_centavos
+        turno_id = turno.id
         if turno_id != pago.turno_id:
             motivo = "REGULARIZACION"
     elif accion == "devolver_banco":
@@ -435,12 +522,12 @@ def registrar_evento_pago(dep_id: int, pago_id: int, accion: Literal["anotar", "
         referencia_bancaria = (data.referencia_bancaria or "").strip()
         if not _normalizar_referencia_bancaria(referencia_bancaria):
             raise HTTPException(422, "Captura la referencia de la devolución bancaria realizada")
-        importe = pago.importe_centavos
+        importe = _importe_devolucion(db, pago)
     db.add(EventoCobranza(pago_id=pago.id, tipo=tipo, motivo=motivo, referencia_bancaria=referencia_bancaria,
                          nota=nota, usuario_id=usuario.id, usuario=usuario.nombre, fecha=datetime.now(timezone.utc),
                          turno_id=turno_id, importe_centavos=importe))
     db.commit()
-    return _detalle_operacion(db, pago)
+    return _detalle_operacion(db, pago, usuario)
 
 
 @router.get("/{dep_id}/pagos")
@@ -485,8 +572,13 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
     vigente = PagoServicio.estado != "CANCELADO"
     devolucion_pendiente = cancelado & or_(
         (PagoServicio.medio == "EFECTIVO") & ~_existe_evento("DEVOLUCION") & ~_existe_evento("EFECTIVO_NO_RECIBIDO"),
-        (PagoServicio.medio == "TRANSFERENCIA") & ~_existe_evento("DEVOLUCION_BANCARIA"),
+        (PagoServicio.medio == "TRANSFERENCIA") & ~_existe_evento("DEVOLUCION_BANCARIA") & ~_existe_evento("BANCO_NO_RECIBIDO"),
     )
+    importe_autorizado = db.query(EventoCobranza.importe_centavos).filter(
+        EventoCobranza.pago_id == PagoServicio.id, EventoCobranza.tipo == "AJUSTE_AUTORIZADO",
+    ).scalar_subquery()
+    pendiente_autorizado = case((_existe_evento("DINERO_RECIBIDO"), importe_autorizado),
+                                else_=func.coalesce(importe_autorizado, PagoServicio.importe_centavos))
     def monto_si(condicion, columna=PagoServicio.importe_centavos):
         return func.coalesce(func.sum(case((condicion, columna), else_=0)), 0)
 
@@ -499,7 +591,7 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
         func.count(case((exento, 1))), func.coalesce(func.sum(descuento), 0),
         _suma_medio("EFECTIVO"), _suma_medio("TRANSFERENCIA"),
         monto_si(vigente), monto_si(cancelado), func.count(case((cancelado, 1))),
-        monto_si(devolucion_pendiente), monto_si(vigente, descuento),
+        monto_si(devolucion_pendiente, pendiente_autorizado), monto_si(vigente, descuento),
         monto_si(vigente & (PagoServicio.medio == "EFECTIVO")),
         monto_si(vigente & (PagoServicio.medio == "TRANSFERENCIA")),
         func.count(case((vigente & exento, 1))),
@@ -538,10 +630,20 @@ def recuperar_pago(dep_id: int, operacion: UUID, respuesta: Response, db: Sessio
 def descargar_recibo(dep_id: int, pago_id: int, db: Session = Depends(get_db),
                      usuario: Usuario = Depends(get_current_user),
                      formato: Literal["a4-horizontal", "media-carta", "a4-individual", "a4-doble"] = "a4-horizontal"):
-    pago = _pagos_visibles(db, usuario, dep_id).filter_by(id=pago_id).with_for_update().first()
+    solicitud = _solicitudes_visibles(db, usuario, dep_id).filter(PagoServicio.id == pago_id).first()
+    filas = db.query(PagoServicio).filter_by(departamento_id=dep_id) if solicitud else _pagos_visibles(db, usuario, dep_id)
+    pago = filas.filter_by(id=pago_id).with_for_update().first()
     if not pago:
         raise HTTPException(404, "Recibo no encontrado")
     recibo = _recibo(pago)
+    if pago.estado == "CANCELADO":
+        eventos = {e.tipo: e for e in _eventos_pago(db, pago)}
+        recibo["cancelacion"] = {
+            "solicitante": eventos["SOLICITUD"].usuario if "SOLICITUD" in eventos else None,
+            "motivo": eventos["SOLICITUD"].motivo if "SOLICITUD" in eventos else None,
+            "autorizador": eventos["AUTORIZACION"].usuario if "AUTORIZACION" in eventos else None,
+            "fecha": _fecha_utc(eventos["AUTORIZACION"].fecha) if "AUTORIZACION" in eventos else None,
+        }
     recibo["reimpresion"] = bool(pago.codigo_verificacion)
     if not pago.codigo_verificacion:
         pago.codigo_verificacion = token_urlsafe(24)

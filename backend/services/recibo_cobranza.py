@@ -19,6 +19,12 @@ SECUNDARIO = colors.HexColor("#435A53")
 BORDE = colors.HexColor("#CCDAD4")
 CLARO = colors.HexColor("#EDF6F1")
 MEDIOS = {"EFECTIVO": "Efectivo", "TRANSFERENCIA": "Transferencia", "TARJETA": "Tarjeta", "EXENTO": "Exención de pago"}
+MOTIVOS_CANCELACION = {
+    "CONCEPTO_INCORRECTO": "Concepto incorrecto", "ALUMNO_INCORRECTO": "Estudiante incorrecto",
+    "DUPLICADO": "Pago duplicado", "IMPORTE_INCORRECTO": "Importe incorrecto",
+    "DESCUENTO_INCORRECTO": "Descuento incorrecto", "METODO_INCORRECTO": "Método de pago incorrecto",
+    "SERVICIO_NO_REALIZADO": "Servicio no realizado", "OTRO": "Otro motivo",
+}
 
 UNIDADES = (
     "cero", "un", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve",
@@ -195,6 +201,15 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
         [("BACKGROUND", (1, 0), (2, 0), CLARO), ("VALIGN", (1, 0), (2, 0), "MIDDLE")],
     )
     campos_pago = [("Forma de pago", MEDIOS.get(recibo["medio"], recibo["medio"]))]
+    if cancelacion := recibo.get("cancelacion"):
+        if motivo := MOTIVOS_CANCELACION.get(cancelacion["motivo"]):
+            campos_pago.append(("Motivo de cancelación", motivo))
+        if cancelacion["solicitante"]:
+            campos_pago.append(("Solicitó cancelación", cancelacion["solicitante"]))
+        if cancelacion["autorizador"]:
+            campos_pago.append(("Autorizó cancelación", cancelacion["autorizador"]))
+        if cancelacion["fecha"]:
+            campos_pago.append(("Fecha de cancelación", as_mx(cancelacion["fecha"]).strftime("%d/%m/%Y %H:%M")))
     if beneficio:
         campos_pago.append(("Beneficio", beneficio["nombre"]))
         campos_pago.append(("Descuento", _pesos(beneficio["descuento_centavos"])))
@@ -247,7 +262,10 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
         canvas.setFillColor(SECUNDARIO)
         pie_y = 13 if compacto else 26
         leyenda = "Comprobante interno de pago"
-        if recibo.get("reimpresion"):
+        if recibo.get("estado") == "CANCELADO":
+            canvas.setFillColor(colors.HexColor("#A32A2A"))
+            leyenda = "CANCELADO · SIN VALIDEZ COMO COMPROBANTE VIGENTE"
+        elif recibo.get("reimpresion"):
             leyenda += " · REIMPRESIÓN"
         canvas.drawString(margen + 6, pie_y, leyenda)
         canvas.drawRightString(ancho_pagina - margen - 6, pie_y, f"SIGA UTECAN | {recibo['folio']} | Página {documento.page}")

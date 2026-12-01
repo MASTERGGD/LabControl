@@ -277,6 +277,10 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     if (url.endsWith('/caja')) return Promise.resolve({ data: { requiere_turno: false, turno: null } });
     if (url.endsWith('/conceptos')) return Promise.resolve({ data: [] });
     if (url.endsWith('/12/detalle')) return Promise.resolve({ data: { ...recibo, eventos: [], situacion_efectivo: 'SIN_DEVOLUCION' } });
+    if (url.endsWith('/cancelaciones')) return Promise.resolve({ data: {
+      totales: { PENDIENTE: 1, AUTORIZADA: 0, RECHAZADA: 0 }, facultades: { autorizar: false },
+      solicitudes: [{ ...recibo, motivo: 'CONCEPTO_INCORRECTO', solicitante: 'Cajera de prueba' }],
+    } });
     return Promise.resolve({ data: { recibos: [recibo], siguiente: 12, conceptos: [{ id: 8, nombre: 'Reinscripción' }],
       facultades: { solicitar: true },
       resumen: { cantidad: 31, importe_centavos: 465000, promedio_centavos: 15000 },
@@ -320,8 +324,16 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     const dialogo = host.querySelector('dialog[open]');
     expect(dialogo.textContent).toContain('CJ-00000012 · Reinscripción');
     expect(dialogo.textContent).toContain('cualquier devolución se registra por separado');
-    expect(dialogo.textContent).toContain('El efectivo no fue recibido');
+    expect(dialogo.textContent).toContain('¿Se recibió el efectivo?');
+    expect(dialogo.querySelectorAll('input[name="recepcion"]')).toHaveLength(2);
+    expect(dialogo.querySelector('input[name="recepcion"]:checked')).toBeNull();
     expect(boton('Solicitar cancelación').disabled).toBe(true);
+    await act(async () => boton('Cerrar').click());
+    await act(async () => boton('Cancelaciones').click());
+    expect(host.textContent).toContain('Mis solicitudes de cancelación');
+    expect(host.textContent).toContain('Pendientes · 1');
+    expect(host.textContent).toContain('Cajera de prueba');
+    expect(boton('Consultar solicitud')).toBeDefined();
   } finally {
     act(() => root.unmount());
     HTMLDialogElement.prototype.showModal = abrirAnterior;

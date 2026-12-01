@@ -44,11 +44,13 @@ function ActividadCobranza({ usuarioId, departamentoId }) {
         if (!vigente) return;
         if (!area) { setResultado({ sinAcceso: true }); return; }
         const base = '/cobranza/' + area.id;
-        const [{ data }, caja] = await Promise.all([
-          api.get(base + '/pagos', { params: { rango: 'hoy' } }),
+        const [{ data }, caja, cancelaciones] = await Promise.all([
+          area.puede_consultar === false ? { data: {} } : api.get(base + '/pagos', { params: { rango: 'hoy' } }),
           api.get(base + '/caja').then(res => res.data).catch(() => null),
+          area.puede_autorizar ? api.get(base + '/cancelaciones').then(res => res.data).catch(() => null) : null,
         ]);
-        if (vigente) setResultado({ ...data, turno: caja?.turno, delDepartamento: area.gestionar });
+        if (vigente) setResultado({ ...data, turno: caja?.turno, delDepartamento: area.gestionar,
+          puedeConsultar: area.puede_consultar !== false, pendientes: cancelaciones?.totales?.PENDIENTE });
       } catch {
         if (vigente) setResultado({ error: true });
       }
@@ -61,8 +63,12 @@ function ActividadCobranza({ usuarioId, departamentoId }) {
   return <section aria-labelledby="actividad-cobranza" className="space-y-3">
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h2 id="actividad-cobranza" className="font-semibold">{resultado?.delDepartamento ? 'Cobranza del departamento' : 'Mi actividad de cobranza'}</h2>
-      <Link to={historial} className="text-sm font-semibold text-[color:var(--accent-success-ui)]">Ver historial</Link>
+      {resultado?.puedeConsultar !== false && <Link to={historial} className="text-sm font-semibold text-[color:var(--accent-success-ui)]">Ver historial</Link>}
     </header>
+    {resultado?.pendientes != null && <Link to="/admin/cobranza?vista=cancelaciones"
+      className="inline-flex items-center gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-sm font-semibold text-[color:var(--accent-warning-ui)]">
+      Solicitudes de cancelación pendientes · {resultado.pendientes}
+    </Link>}
     {!resultado && <p role="status" className={secundario}>Consultando operaciones de hoy…</p>}
     {resultado?.error && <p role="status" className={secundario}>No se pudo consultar la actividad de hoy.</p>}
     {resultado?.turno && <div className={tarjeta + ' bg-emerald-500/5'}>

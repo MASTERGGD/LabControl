@@ -12,10 +12,19 @@ import api from '../../hooks/useApi';
 
 const medios = { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia', TARJETA: 'Tarjeta', EXENTO: 'Exención de pago' };
 const estadosPago = { CANCELADO: 'Cancelado', CANCELACION_PENDIENTE: 'Cancelación pendiente' };
-const motivosCancelacion = { ALUMNO_INCORRECTO: 'Alumno incorrecto', DESCUENTO_INCORRECTO: 'Descuento incorrecto', DUPLICADO: 'Pago duplicado', OTRO: 'Otro motivo' };
-const accionesPago = { anotar: 'Agregar anotación', solicitar: 'Solicitar cancelación', autorizar: 'Autorizar cancelación', devolver: 'Registrar devolución', devolver_banco: 'Registrar devolución bancaria' };
-const eventosPago = { ANOTACION: 'Anotación', SOLICITUD: 'Solicitud de cancelación', AUTORIZACION: 'Cancelación autorizada', DEVOLUCION: 'Devolución de efectivo', DEVOLUCION_BANCARIA: 'Devolución bancaria', EFECTIVO_NO_RECIBIDO: 'Incidencia de efectivo no recibido' };
-const estadoEfectivo = { NO_APLICA: 'No aplica', SIN_DEVOLUCION: 'Sin devolución', PENDIENTE: 'Devolución pendiente', DEVUELTO: 'Devuelto', NO_RECIBIDO: 'Efectivo no recibido · revisar con Finanzas' };
+const motivosCancelacion = {
+  CONCEPTO_INCORRECTO: 'Concepto incorrecto', ALUMNO_INCORRECTO: 'Estudiante incorrecto', DUPLICADO: 'Pago duplicado',
+  IMPORTE_INCORRECTO: 'Importe incorrecto', DESCUENTO_INCORRECTO: 'Descuento incorrecto',
+  METODO_INCORRECTO: 'Método de pago incorrecto', SERVICIO_NO_REALIZADO: 'Servicio no realizado', OTRO: 'Otro motivo',
+};
+const accionesPago = { anotar: 'Agregar anotación', solicitar: 'Solicitar cancelación', autorizar: 'Autorizar cancelación',
+  rechazar: 'Rechazar solicitud', autorizar_ajuste: 'Autorizar devolución', devolver: 'Registrar devolución', devolver_banco: 'Registrar devolución bancaria' };
+const eventosPago = { ANOTACION: 'Anotación', SOLICITUD: 'Solicitud de cancelación', AUTORIZACION: 'Cancelación autorizada',
+  RECHAZO: 'Solicitud rechazada', AJUSTE_AUTORIZADO: 'Importe de devolución autorizado', DEVOLUCION: 'Devolución de efectivo',
+  DEVOLUCION_BANCARIA: 'Devolución bancaria', EFECTIVO_NO_RECIBIDO: 'Incidencia de efectivo no recibido',
+  BANCO_NO_RECIBIDO: 'Incidencia de pago no recibido', DINERO_RECIBIDO: 'Recepción de dinero confirmada' };
+const estadoEfectivo = { NO_APLICA: 'No aplica', SIN_DEVOLUCION: 'Sin devolución', PENDIENTE: 'Devolución pendiente', DEVUELTO: 'Devuelto', NO_RECIBIDO: 'Dinero no recibido · revisar con Finanzas' };
+const estadosSolicitud = { PENDIENTE: 'Pendientes', AUTORIZADA: 'Autorizadas', RECHAZADA: 'Rechazadas' };
 const boton = 'rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50';
 const botonPrincipal = boton + ' bg-emerald-700 text-[#fff]';
 const panel = 'space-y-4 rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-5';
@@ -373,6 +382,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const [historial, setHistorial] = useState([]);
   const [resumenHistorial, setResumenHistorial] = useState(null);
   const [conceptosHistorial, setConceptosHistorial] = useState([]);
+  const [estadoSolicitud, setEstadoSolicitud] = useState('PENDIENTE');
+  const [bandeja, setBandeja] = useState(null);
   const [siguiente, setSiguiente] = useState(null);
   const [filtros, setFiltros] = useState(filtrosVacios);
   const [filtrosAplicados, setFiltrosAplicados] = useState(filtrosVacios);
@@ -712,23 +723,42 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     });
   };
 
+  const consultarCancelaciones = async (estado = estadoSolicitud, antes) => {
+    const { data } = await api.get(base + '/cancelaciones', { params: { estado, ...(antes && { antes }) } });
+    setBandeja(prev => ({ ...data, solicitudes: antes ? [...prev.solicitudes, ...data.solicitudes] : data.solicitudes }));
+    setFacultades(data.facultades ?? {});
+  };
+
+  useEffect(() => {
+    if (vistaInicial === 'cancelaciones' && !leerOperacion(claveOperacion)) ejecutar(() => consultarCancelaciones());
+  }, [vistaInicial, claveOperacion]);
+
+  const requiereRecepcion = evento?.accion === 'solicitar' && recibo?.medio !== 'EXENTO' && recibo?.importe_centavos > 0;
+  const importeAjuste = aCentavos(evento?.importe ?? '');
+  const ajusteValido = /^[0-9]{1,7}(?:\.[0-9]{1,2})?$/.test(evento?.importe ?? '') &&
+    importeAjuste <= (recibo?.importe_centavos ?? 0);
+  const eventoIncompleto = !evento?.nota.trim() || (evento?.accion === 'solicitar' && !evento.motivo) ||
+    (requiereRecepcion && !evento.recepcion) || (evento?.accion === 'devolver_banco' && !evento.referencia?.trim()) ||
+    (evento?.accion === 'autorizar_ajuste' && !ajusteValido);
+
   const guardarEvento = e => {
     e.preventDefault();
-    if (ocupado || !evento.nota.trim() || (evento.accion === 'solicitar' && !evento.motivo) ||
-      (evento.accion === 'devolver_banco' && !evento.referencia?.trim())) return;
+    if (ocupado || eventoIncompleto) return;
     ejecutar(async () => {
       const { data } = await api.post(base + '/pagos/' + recibo.id + '/eventos/' + evento.accion, {
         nota: evento.nota.trim(), ...(evento.motivo ? { motivo: evento.motivo } : {}),
         ...(evento.accion === 'devolver_banco' && { referencia_bancaria: evento.referencia.trim() }),
-        ...(evento.accion === 'solicitar' && evento.efectivoNoRecibido && { efectivo_no_recibido: true }),
+        ...(requiereRecepcion && { dinero_recibido: evento.recepcion === 'SI' }),
+        ...(evento.accion === 'autorizar_ajuste' && { importe_centavos: importeAjuste }),
       });
       setRecibo(data);
       setDetalle(data);
       setEvento(null);
       setHistorial(filas => filas.map(fila => fila.id === data.id ? { ...fila, estado: data.estado } : fila));
-      if (['autorizar', 'devolver', 'devolver_banco'].includes(evento.accion)) {
+      if (vista === 'cancelaciones' || ['autorizar', 'autorizar_ajuste', 'devolver', 'devolver_banco'].includes(evento.accion)) {
         try {
-          await consultarHistorial(filtrosAplicados);
+          if (vista === 'cancelaciones') await consultarCancelaciones();
+          else await consultarHistorial(filtrosAplicados);
         } catch {
           setError('La operación se guardó. Actualiza el historial para ver los totales.');
         }
@@ -755,7 +785,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   return <div className="space-y-3 lg:space-y-5">
     <nav aria-label="Opciones de cobranza" className="flex flex-wrap gap-2">
       {Object.entries({ ...(area.puede_operar !== false && { pago: 'Registrar pago', caja: 'Control de caja' }),
-        historial: 'Historial', ...(area.gestionar && { tabulador: 'Tabulador' }) })
+        ...(area.puede_consultar !== false && { historial: 'Historial' }), cancelaciones: 'Cancelaciones',
+        ...(area.gestionar && { tabulador: 'Tabulador' }) })
         .map(([id, nombre]) => <button key={id} type="button" disabled={ocupado || !!operacion} aria-pressed={vista === id}
           className={vista === id ? botonTonal : boton} onClick={() => {
             if (id === 'pago' && vista === 'pago' && recibo) {
@@ -764,7 +795,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
             }
             setVista(id); setError(''); setRecibo(null); setDetalle(null); setEvento(null);
             if (id === 'historial') cargarHistorial(null);
-          }}>{nombre}</button>)}
+            if (id === 'cancelaciones') ejecutar(() => consultarCancelaciones());
+          }}>{nombre}{id === 'cancelaciones' && bandeja?.totales?.PENDIENTE > 0 && <span className="ml-2 text-[color:var(--accent-warning-ui)]">{bandeja.totales.PENDIENTE}</span>}</button>)}
     </nav>
     {error && <p role="alert" className="rounded-lg border border-red-500/30 p-3">{error}</p>}
     {vista === 'pago' && operacion && <section className={panel + ' border-amber-500/30'} aria-label="Cobro por recuperar">
@@ -1121,11 +1153,35 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
         <button type="button" className={boton} onClick={() => { setUltimoCorte(null); setVista('caja'); }}>Ir a Control de caja</button>
       </div>
     </PanelLateral>}
-    {recibo && vista === 'historial' && <PanelLateral titulo="Detalle del pago" cerrar={() => { setRecibo(null); setDetalle(null); setEvento(null); }}>
+    {vista === 'cancelaciones' && bandeja && <section className={panel} aria-label="Solicitudes de cancelación">
+      <h2 className="text-xl font-bold">{facultades.autorizar ? 'Solicitudes de cancelación' : 'Mis solicitudes de cancelación'}</h2>
+      <div className="grid gap-2 sm:grid-cols-3" aria-label="Estado de las solicitudes">
+        {Object.entries(estadosSolicitud).map(([estado, etiqueta]) =>
+          <button key={estado} type="button" className={(estado === estadoSolicitud ? botonTonal : boton) + ' text-left'}
+            aria-pressed={estado === estadoSolicitud} disabled={ocupado} onClick={() => {
+              setEstadoSolicitud(estado); ejecutar(() => consultarCancelaciones(estado));
+            }}>{etiqueta} · {bandeja.totales[estado]}</button>)}
+      </div>
+      {!bandeja.solicitudes.length && <p>No hay solicitudes en este estado.</p>}
+      <ul className="divide-y divide-[var(--surface-border)]">{bandeja.solicitudes.map(solicitud => <li key={solicitud.id}
+        className="flex flex-wrap items-center justify-between gap-3 py-3">
+        <div><p className="font-semibold">{solicitud.folio} · {solicitud.concepto}</p>
+          <p>{motivosCancelacion[solicitud.motivo]} · {medios[solicitud.medio]} · {dinero(solicitud.importe_centavos)}</p>
+          <p className="text-sm text-[color:var(--text-secondary)]">{solicitud.solicitante} · {fecha(solicitud.solicitado_en)}</p>
+        </div>
+        <button type="button" className={boton} disabled={ocupado} onClick={() => abrirDetalle(solicitud, 'detalle')}>
+          {facultades.autorizar && solicitud.puede_resolver ? 'Revisar solicitud' : 'Consultar solicitud'}
+        </button>
+      </li>)}</ul>
+      {bandeja.siguiente && <button type="button" className={boton} disabled={ocupado}
+        onClick={() => ejecutar(() => consultarCancelaciones(estadoSolicitud, bandeja.siguiente))}>Ver más solicitudes</button>}
+    </section>}
+    {recibo && ['historial', 'cancelaciones'].includes(vista) && <PanelLateral titulo="Detalle del pago" cerrar={() => { setRecibo(null); setDetalle(null); setEvento(null); }}>
       {error && <p role="alert" className="mb-3 text-sm">{error}</p>}
       {!evento && <Recibo key={recibo.id} recibo={recibo} descargar={obtenerRecibo} imprimir={imprimirRecibo} ocupado={ocupado} />}
       {detalle && <section className={panel + ' mt-4'}>
         {!evento && <h3 className="font-semibold">Seguimiento de la operación</h3>}
+        {!evento && detalle.estado_solicitud === 'RECHAZADA' && <p>Solicitud rechazada. El recibo sigue vigente.</p>}
         {evento?.accion !== 'solicitar' && <p>{detalle.situacion_bancaria ? 'Devolución bancaria' : 'Situación del efectivo'} · {estadoEfectivo[detalle.situacion_bancaria || detalle.situacion_efectivo]}</p>}
         {!!detalle.eventos.length && <ul className="space-y-3">{detalle.eventos.map(item => <li key={item.id}>
           <strong>{eventosPago[item.tipo]}</strong>
@@ -1134,10 +1190,21 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
           <p className="break-words">{item.nota}</p>
           {item.turno_id && <p>{dinero(item.importe_centavos)} · {'TC-' + String(item.turno_id).padStart(6, '0')}</p>}
           {item.referencia_bancaria && <p className="break-words">{dinero(item.importe_centavos)} · {item.referencia_bancaria}</p>}
+          {item.tipo === 'AJUSTE_AUTORIZADO' && <p>{dinero(item.importe_centavos)}</p>}
         </li>)}</ul>}
-        {facultades.devolver && detalle.situacion_efectivo === 'PENDIENTE' && !evento &&
+        {detalle.puede_resolver && detalle.estado_solicitud === 'PENDIENTE' && !evento && <div className="flex flex-wrap gap-2">
+          {['autorizar', 'rechazar'].map(accion => <button type="button" key={accion} className={boton}
+            onClick={() => setEvento({ accion, nota: '' })}>{accionesPago[accion]}</button>)}
+        </div>}
+        {detalle.dinero_recibido === 'SI' && detalle.estado === 'CANCELADO' && detalle.devolucion_autorizada_centavos == null &&
+          ['EFECTIVO', 'TRANSFERENCIA'].includes(detalle.medio) && !evento && <div>
+            <p>El dinero recibido está pendiente de tratamiento por Finanzas.</p>
+            {detalle.puede_resolver && <button type="button" className={boton} onClick={() =>
+              setEvento({ accion: 'autorizar_ajuste', nota: '', importe: '' })}>Resolver tratamiento del dinero</button>}
+          </div>}
+        {facultades.devolver && detalle.devolucion_autorizada_centavos > 0 && detalle.situacion_efectivo === 'PENDIENTE' && !evento &&
           <button type="button" className={boton} onClick={() => setEvento({ accion: 'devolver', nota: '', motivo: '' })}>{accionesPago.devolver}</button>}
-        {facultades.devolver && detalle.situacion_bancaria === 'PENDIENTE' && !evento &&
+        {facultades.devolver && detalle.devolucion_autorizada_centavos > 0 && detalle.situacion_bancaria === 'PENDIENTE' && !evento &&
           <button type="button" className={boton} onClick={() => setEvento({ accion: 'devolver_banco', nota: '', referencia: '' })}>{accionesPago.devolver_banco}</button>}
         {area.puede_operar !== false && detalle.estado === 'CANCELADO' && !detalle.reemplazado_por && !evento &&
           <button type="button" className={boton} onClick={() => {
@@ -1147,11 +1214,16 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
           <h4 className="font-semibold">{accionesPago[evento.accion]}</h4>
           {evento.accion === 'solicitar' && <div className={'rounded-lg p-3 ' + tonal}>
             <p className="font-semibold">{recibo.folio} · {recibo.concepto}</p>
+            <p>{estiloNombre(recibo.alumno || '')}</p>
             <p>{dinero(recibo.importe_centavos)} · {medios[recibo.medio]}</p>
             <p className="text-sm">Otra persona con permiso autorizará la cancelación. El recibo conservará su folio y cualquier devolución se registra por separado.</p>
           </div>}
-          {evento.accion === 'devolver' && <p>Confirma que entregaste {dinero(recibo.importe_centavos)} desde tu turno abierto.</p>}
-          {evento.accion === 'devolver_banco' && <label>Referencia de la devolución bancaria de {dinero(recibo.importe_centavos)}
+          {evento.accion === 'autorizar_ajuste' && <label>Importe a devolver (hasta {dinero(recibo.importe_centavos)} o 0 si no corresponde)
+            <input className="input-dark" inputMode="decimal" value={evento.importe}
+              onChange={e => setEvento({ ...evento, importe: e.target.value })} />
+          </label>}
+          {evento.accion === 'devolver' && <p>Confirma que entregaste {dinero(detalle.devolucion_autorizada_centavos)} desde tu turno abierto.</p>}
+          {evento.accion === 'devolver_banco' && <label>Referencia de la devolución bancaria de {dinero(detalle.devolucion_autorizada_centavos)}
             <input className="input-dark" maxLength={120} value={evento.referencia}
               onChange={e => setEvento({ ...evento, referencia: e.target.value })} />
           </label>}
@@ -1160,18 +1232,23 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
             <option value="">Selecciona un motivo</option>
             {Object.entries(motivosCancelacion).map(([clave, texto]) => <option key={clave} value={clave}>{texto}</option>)}
           </select></label>}
-          {evento.accion === 'solicitar' && recibo.medio === 'EFECTIVO' &&
-            <label className="flex items-start gap-2">
-              <input type="checkbox" checked={Boolean(evento.efectivoNoRecibido)}
-                onChange={e => setEvento({ ...evento, efectivoNoRecibido: e.target.checked })} />
-              El efectivo no fue recibido. Registrar como incidencia para revisión de Finanzas.
-            </label>}
+          {requiereRecepcion && <fieldset className="space-y-2">
+            <legend className="font-semibold">{recibo.medio === 'EFECTIVO' ? '¿Se recibió el efectivo?' :
+              recibo.medio === 'TRANSFERENCIA' ? '¿Se recibió la transferencia?' : '¿Se recibió el pago?'}</legend>
+            {[['SI', 'Sí, se recibió'], ['NO', 'No, fue un error de registro']].map(([valor, texto]) =>
+              <label className="flex items-center gap-2" key={valor}><input type="radio" name="recepcion" required
+                checked={evento.recepcion === valor} onChange={() => setEvento({ ...evento, recepcion: valor })} />{texto}</label>)}
+            {evento.recepcion && <p className="rounded-lg bg-amber-500/10 p-2 text-sm text-[color:var(--accent-warning-ui)]">
+              {evento.recepcion === 'NO' ? 'Se registrará una incidencia para Finanzas, sin devolución.' :
+                'Finanzas debe determinar el tratamiento del dinero. La solicitud no genera una devolución.'}
+            </p>}
+          </fieldset>}
           <label>{evento.accion === 'anotar' ? 'Anotación' : 'Justificación'}<textarea autoFocus className="input-dark" maxLength={500}
             value={evento.nota} onChange={e => setEvento({ ...evento, nota: e.target.value })} /></label>
           {(!evento.nota.trim() || (evento.accion === 'solicitar' && !evento.motivo)) &&
             <p className="text-sm">Completa {evento.accion === 'solicitar' && !evento.motivo ? 'el motivo' : 'el campo de texto'} para continuar.</p>}
-          <button className={botonPrincipal} disabled={ocupado || !evento.nota.trim() || (evento.accion === 'solicitar' && !evento.motivo) ||
-            (evento.accion === 'devolver_banco' && !evento.referencia?.trim())}>
+          <button className={evento.accion === 'autorizar' ? boton + ' bg-red-700 text-white' : botonPrincipal}
+            disabled={ocupado || eventoIncompleto}>
             {accionesPago[evento.accion]}
           </button>
           <button type="button" className={boton} disabled={ocupado} onClick={() => setEvento(null)}>Volver al detalle</button>
@@ -1201,7 +1278,7 @@ export default function Cobranza() {
   }, []);
   const area = areas?.find(item => String(item.id) === areaId);
   const destino = parametros.get('vista');
-  const vistaInicial = area?.puede_operar === false ? 'historial' :
+  const vistaInicial = destino === 'cancelaciones' || area?.puede_consultar === false ? 'cancelaciones' : area?.puede_operar === false ? 'historial' :
     ['historial', 'caja'].includes(destino) || (destino === 'tabulador' && area?.gestionar) ? destino : 'pago';
   return <AdminLayout>
     <div className="space-y-5">
