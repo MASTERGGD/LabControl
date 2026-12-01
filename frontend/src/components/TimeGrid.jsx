@@ -30,6 +30,7 @@ export default function TimeGrid({
   renderCell,
   showBreak = true,
   compacto = false,
+  extensiones,
 }) {
   return (
     <div className={'time-grid ' + (compacto ? 'max-h-[65dvh] overflow-auto' : 'overflow-x-auto')}
@@ -60,7 +61,7 @@ export default function TimeGrid({
                 padding: '10px 12px',
               }}
             >
-              <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider">Hora</span>
+              <span className={'text-xs font-semibold uppercase tracking-wider ' + (extensiones ? 'text-[color:var(--text-primary)]' : 'text-slate-600')}>Hora</span>
             </th>
 
             {/* Día por día */}
@@ -131,32 +132,37 @@ export default function TimeGrid({
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    <span className="text-xs font-mono font-semibold text-slate-400 block leading-tight">
+                    <span className={'block font-mono text-xs font-semibold leading-tight ' + (extensiones ? 'text-[color:var(--text-primary)]' : 'text-slate-400')}>
                       {hora}
                     </span>
                     {hFin && (
-                      <span className="text-xs font-mono text-slate-600 block leading-tight mt-0.5">
+                      <span className={'mt-0.5 block font-mono text-xs leading-tight ' + (extensiones ? 'text-[color:var(--text-secondary)]' : 'text-slate-600')}>
                         {hFin}
                       </span>
                     )}
                   </td>
 
                   {/* Celdas de contenido */}
-                  {dias.map(dia => (
+                  {dias.map(dia => {
+                    const extension = extensiones?.[dia]?.[hora];
+                    if (extension === 0) return null;
+                    return (
                     <td
                       key={dia}
+                      rowSpan={extension > 1 ? extension : undefined}
                       style={{
                         borderTop:   `1px solid ${BORDER_ROW}`,
                         borderRight: `1px solid ${BORDER_COL}`,
                         borderBottom: 'none',
-                        height: `${rowH}px`,
+                        height: `${rowH * (extension || 1)}px`,
                         verticalAlign: 'top',
                         padding: '4px 6px',
                       }}
                     >
                       {renderCell(dia, hora)}
                     </td>
-                  ))}
+                    );
+                  })}
                 </tr>
               </React.Fragment>
             );

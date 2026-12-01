@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useToast } from '../../context/ToastContext';
 import AdminLayout from '../../components/AdminLayout';
-import CuatrimestreSelect, { getCuatrimestreActual } from '../../components/CuatrimestreSelect';
 import TimeGrid from '../../components/TimeGrid';
 import SelectDark from '../../components/SelectDark';
 import api from '../../hooks/useApi';
@@ -12,6 +11,7 @@ import { IconoSiga } from '../../components/IconoSiga';
 import { getApiErrorMessage } from '../../utils/apiError';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { usePeriodo } from '../../context/PeriodoContext';
 
 const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const HORAS = [
@@ -46,6 +46,32 @@ const PERIODOS_SABATINOS = [
   { n: 9, inicio: '16:00', fin: '17:00' },
   { n: 10, inicio: '17:00', fin: '18:00' },
 ];
+
+function construirCuadricula(horarios) {
+  const dias = DIAS.map((_, dia) => {
+    const turnos = horarios.filter(h => h.dia_semana === dia);
+    const plantilla = dia === 5 ? PERIODOS_SABATINOS : PERIODOS_UTECAN;
+    const huecos = plantilla.flatMap(p => [
+      { inicio: p.inicio, fin: p.fin },
+      ...(p.receso ? [{ inicio: p.receso[0], fin: p.receso[1], receso: true }] : []),
+    ]).filter(p => !turnos.some(h => h.hora_inicio < p.fin && h.hora_fin > p.inicio));
+    return [...turnos.map(slot => ({ inicio: slot.hora_inicio, fin: slot.hora_fin, slot })), ...huecos];
+  });
+  const limites = [...new Set(dias.flatMap(celdas => celdas.flatMap(celda => [celda.inicio, celda.fin])))].sort();
+  const horas = limites.slice(0, -1);
+  const finales = Object.fromEntries(horas.map((hora, i) => [hora, limites[i + 1]]));
+  const extensiones = dias.map(celdas => {
+    const extensionesDia = {};
+    for (const celda of celdas) {
+      const inicio = limites.indexOf(celda.inicio);
+      const fin = limites.indexOf(celda.fin);
+      extensionesDia[celda.inicio] = fin - inicio;
+      for (const hora of limites.slice(inicio + 1, fin)) extensionesDia[hora] = 0;
+    }
+    return extensionesDia;
+  });
+  return { horas, finales, extensiones, celdas: dias.map(dia => Object.fromEntries(dia.map(celda => [celda.inicio, celda]))) };
+}
 
 // ─── Modal horario individual ──────────────────────────────────────────────────
 
@@ -636,7 +662,7 @@ function ModalBloquear({ slot, onClose, onBloqueado }) {
 }
 
 // ─── Drawer detalle de reservación (panel lateral) ───────────────────────────
-function DrawerDetalleReservacion({ slot, onClose, onCancelada, esSuperAdmin, puedeBloquear, onBloquear }) {
+function DrawerDetalleReservacion({ slot, onClose, onCancelada, esSuperAdmin, puedeBloquear, onBloquear, soloConsulta, esPreparacion }) {
   const r = slot.reservacion;
   const [cancelando, setCancelando]       = useState(false);
   const [motivoCancelacion,setMotivoCancelacion]=useState('');
@@ -766,7 +792,7 @@ function DrawerDetalleReservacion({ slot, onClose, onCancelada, esSuperAdmin, pu
           </div>
 
           {/* ── Requerimientos del docente (panel admin) ── */}
-          {r?.estado !== 'IMPARTIDA' && (
+          {!soloConsulta && !esPreparacion && r?.estado !== 'IMPARTIDA' && (
             <div className="rounded-xl p-4 space-y-3" style={{ background:'rgba(15,23,42,0.65)', border:'1px solid rgba(255,255,255,0.08)' }}>
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -867,7 +893,7 @@ function DrawerDetalleReservacion({ slot, onClose, onCancelada, esSuperAdmin, pu
                 )}
 
                 {/* Botones de acción — solo si no está resuelto */}
-                {req.estado === 'PENDIENTE' && (
+                {!soloConsulta && req.estado === 'PENDIENTE' && (
                   <div className="space-y-2 pt-1">
                     {/* Campo de nota opcional */}
                     {mostrarNotaReq ? (
@@ -930,7 +956,7 @@ function DrawerDetalleReservacion({ slot, onClose, onCancelada, esSuperAdmin, pu
 
           {/* Acciones */}
           <div className="space-y-2 pb-4">
-            {(esSuperAdmin || puedeBloquear) && (
+            {!soloConsulta && (esSuperAdmin || puedeBloquear) && (
               <button onClick={onBloquear}
                 className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium transition-all
                            bg-violet-600/20 hover:bg-violet-600 text-violet-400 hover:text-white border border-violet-500/30 hover:border-violet-500">
@@ -938,7 +964,7 @@ function DrawerDetalleReservacion({ slot, onClose, onCancelada, esSuperAdmin, pu
               </button>
             )}
             <button onClick={onClose} className="btn-ghost w-full">Cerrar</button>
-            {!confirmar ? (
+            {!soloConsulta && (!confirmar ? (
               <button onClick={() => setConfirmar(true)}
                 className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium transition-all
                            bg-red-600/10 hover:bg-red-600/20 text-red-400 border border-red-500/20 hover:border-red-500/40">
@@ -957,7 +983,7 @@ function DrawerDetalleReservacion({ slot, onClose, onCancelada, esSuperAdmin, pu
                   </button>
                 </div>
               </div>
-            )}
+            ))}
           </div>
         </div>
       </div>
@@ -969,7 +995,7 @@ function DrawerDetalleReservacion({ slot, onClose, onCancelada, esSuperAdmin, pu
 
 // ─── Modal detalle de bloqueo ──────────────────────────────────────────────────
 
-function ModalDetalleBloqueo({ slot, onClose, onDesbloqueado }) {
+function ModalDetalleBloqueo({ slot, onClose, onDesbloqueado, soloConsulta }) {
   const b = slot.bloqueo;
   const [desbloqueando, setDesbloqueando] = useState(false);
   const [error, setError]                 = useState('');
@@ -1028,10 +1054,10 @@ function ModalDetalleBloqueo({ slot, onClose, onDesbloqueado }) {
               className="flex-1 bg-gray-700 hover:bg-gray-600 text-white rounded-lg py-2.5 text-sm font-medium transition-colors">
               Cerrar
             </button>
-            <button onClick={handleDesbloquear} disabled={desbloqueando}
+            {!soloConsulta && <button onClick={handleDesbloquear} disabled={desbloqueando}
               className="flex-1 bg-purple-700 hover:bg-purple-600 disabled:opacity-60 text-white rounded-lg py-2.5 text-sm font-semibold transition-colors">
               {desbloqueando ? 'Desbloqueando...' : '🔓 Desbloquear'}
-            </button>
+            </button>}
           </div>
         </div>
       </div>
@@ -1045,7 +1071,9 @@ export default function Horarios() {
   const esSuperAdmin                  = usuario?.rol === 'SUPER_ADMIN';
   const [labs, setLabs]               = useState([]);
   const [labSeleccionado, setLabSeleccionado] = useState('');
-  const [cuatrimestre, setCuatrimestre] = useState(getCuatrimestreActual);
+  const { periodo, esHistorico, esPreparacion, esCerrado, cargando: cargandoPeriodo } = usePeriodo();
+  const cuatrimestre = periodo?.clave?.trim().toUpperCase().replace(/\s*[-–—]\s*|\s+/g, '-') ?? '';
+  const soloConsulta = !cuatrimestre || esCerrado || (esHistorico && !esPreparacion);
   const [horarios, setHorarios]       = useState([]);
   const [loading, setLoading]         = useState(false);
   const [errorHorarios, setErrorHorarios] = useState('');
@@ -1063,13 +1091,17 @@ export default function Horarios() {
   const [dragStartKey, setDragStartKey] = useState(null);
   const [selectedCells, setSelectedCells] = useState(new Set());
   const omitirClicArrastre = useRef(false);
+  const consultaHorarios = useRef(0);
 
   const laboratorio = labs.find(lab => Number(lab.id) === Number(labSeleccionado));
   const laboratorioValido = Boolean(laboratorio);
   const esQuimica = ['QUIMICA','AGROINDUSTRIA'].includes((laboratorio?.categoria || '').toUpperCase());
-  const puedeGestionarQuimica = laboratorioValido && esQuimica && (esSuperAdmin || (['LAB_ADMIN','RESPONSABLE_LAB'].includes(usuario?.rol) && Number(usuario?.laboratorio_id)===Number(labSeleccionado)));
-  const puedeEditar = esSuperAdmin || (usuario?.rol === 'LAB_ADMIN' && Number(usuario.laboratorio_id) === Number(labSeleccionado));
-  useEffect(()=>{setSlotAcciones(null);setSolicitudBloqueo(null);setSlotDetalle(null);setSlotEditar(null);setSlotBloquear(null);setSlotBloqueo(null);},[labSeleccionado, cuatrimestre]);
+  const puedeGestionarQuimica = !soloConsulta && laboratorioValido && esQuimica && (esSuperAdmin || (['LAB_ADMIN','RESPONSABLE_LAB'].includes(usuario?.rol) && Number(usuario?.laboratorio_id)===Number(labSeleccionado)));
+  const puedeEditar = !soloConsulta && (esSuperAdmin || (usuario?.rol === 'LAB_ADMIN' && Number(usuario.laboratorio_id) === Number(labSeleccionado)));
+  useEffect(() => {
+    setSlotAcciones(null); setSolicitudBloqueo(null); setSlotDetalle(null); setSlotEditar(null); setSlotBloquear(null); setSlotBloqueo(null);
+    setModalNuevo(false); setModalBulk(false); setModalUtecan(false);
+  }, [labSeleccionado, cuatrimestre, soloConsulta]);
   const abrirBloqueoDisponibilidad = slot => {
     setIsDragging(false);setSelectedCells(new Set());setSlotAcciones(null);
     setSolicitudBloqueo({...slot,laboratorio_id:Number(labSeleccionado)});
@@ -1089,18 +1121,19 @@ export default function Horarios() {
   }, []);
 
   const cargarHorarios = useCallback(async () => {
+    const consulta = ++consultaHorarios.current;
     setErrorHorarios('');
-    if (!laboratorioValido || !cuatrimestre) { setHorarios([]); return; }
+    if (!laboratorioValido || !cuatrimestre) { setHorarios([]); setLoading(false); return; }
     setLoading(true);
     try {
       const { data } = await api.get(
         `/horarios?laboratorio_id=${labSeleccionado}&cuatrimestre=${encodeURIComponent(cuatrimestre)}&solo_activos=true`
       );
-      setHorarios(data);
+      if (consulta === consultaHorarios.current) setHorarios(data);
     } catch (err) {
-      setErrorHorarios(getApiErrorMessage(err, 'No se pudieron cargar los horarios.'));
+      if (consulta === consultaHorarios.current) setErrorHorarios(getApiErrorMessage(err, 'No se pudieron cargar los horarios.'));
     } finally {
-      setLoading(false);
+      if (consulta === consultaHorarios.current) setLoading(false);
     }
   }, [labSeleccionado, cuatrimestre, laboratorioValido]);
 
@@ -1110,7 +1143,7 @@ export default function Horarios() {
   useEffect(() => {
     const onMouseUp = () => {
       // Capa 1: Super admin nunca usa arrastre para crear — su click abre modal de bloqueo
-      if (isDragging && selectedCells.size > 1 && !esSuperAdmin && !puedeGestionarQuimica) {
+      if (isDragging && selectedCells.size > 1 && puedeEditar && !esSuperAdmin && !puedeGestionarQuimica) {
         omitirClicArrastre.current = true;
         window.setTimeout(() => { omitirClicArrastre.current = false; }, 0);
         // Extract hour range from selected cells
@@ -1137,28 +1170,14 @@ export default function Horarios() {
     };
     document.addEventListener('mouseup', onMouseUp);
     return () => document.removeEventListener('mouseup', onMouseUp);
-  }, [horarios, isDragging, selectedCells, esSuperAdmin, puedeGestionarQuimica]);
+  }, [horarios, isDragging, selectedCells, esSuperAdmin, puedeEditar, puedeGestionarQuimica]);
 
 
-  // Construir grid: { "08:00": { 0: horario|null, 1: horario|null, ... } }
-  const grid = {};
-  // mapa inicio → fin para mostrar rango en columna de hora
-  const horaFinMap = {};
-  horarios.forEach(h => {
-    if (!grid[h.hora_inicio]) grid[h.hora_inicio] = {};
-    grid[h.hora_inicio][h.dia_semana] = h;
-    // Una fila puede contener rangos distintos por día. La etiqueta lateral
-    // representa el periodo base y no debe tomar el turno más largo por accidente.
-    if (!horaFinMap[h.hora_inicio] || h.hora_fin < horaFinMap[h.hora_inicio]) {
-      horaFinMap[h.hora_inicio] = h.hora_fin;
-    }
-  });
-  PERIODOS_SABATINOS.forEach(({ inicio, fin }) => { horaFinMap[inicio] ??= fin; });
-  const horasConSlots = Object.keys(horaFinMap).sort();
+  const { horas, finales, extensiones, celdas } = construirCuadricula(horarios);
   const disponibles = horarios.filter(h => estadoTurno(h) === 'disponible').length;
   const reservados = horarios.filter(h => estadoTurno(h) === 'reservado').length;
   const bloqueados = horarios.filter(h => estadoTurno(h) === 'bloqueado').length;
-  const ocupacion = disponibles + reservados ? Math.round(reservados / (disponibles + reservados) * 100) + '%' : '—';
+  const ocupacion = disponibles + reservados ? Math.round(reservados / (disponibles + reservados) * 100) : null;
 
   return (
     <AdminLayout>
@@ -1168,40 +1187,44 @@ export default function Horarios() {
           <p className={textoSecundario}>Disponibilidad semanal del cuatrimestre por laboratorio.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={botonHorario} disabled={!laboratorioValido} onClick={() => setModalUtecan(true)}><IconoSiga tipo="calendario" />Plantilla UTECAN</button>
-          <button type="button" className={botonHorario} disabled={!laboratorioValido} onClick={() => setModalBulk(true)}>Carga masiva</button>
-          <button type="button" className={botonPrimarioHorario} disabled={!laboratorioValido} onClick={() => setModalNuevo(true)}>Nuevo turno</button>
+          <button type="button" className={botonHorario} disabled={!laboratorioValido || soloConsulta} onClick={() => setModalUtecan(true)}><IconoSiga tipo="calendario" />Plantilla UTECAN</button>
+          <button type="button" className={botonHorario} disabled={!laboratorioValido || soloConsulta} onClick={() => setModalBulk(true)}>Carga masiva</button>
+          <button type="button" className={botonPrimarioHorario} disabled={!laboratorioValido || soloConsulta} onClick={() => setModalNuevo(true)}>Nuevo turno</button>
         </div>
       </header>
 
       <div className={superficieHorario + ' mb-3 flex flex-wrap items-end gap-3'}>
-        <div className="min-w-52 flex-1">
+        <div className="w-full max-w-sm sm:min-w-52">
           <p className={textoSecundario}>Laboratorio</p>
           <SelectDark value={labSeleccionado} onChange={v => setLabSeleccionado(Number(v))}
             options={labs.map(l => ({ value: l.id, label: l.nombre }))} />
         </div>
-        <div className="min-w-44">
-          <p className={textoSecundario}>Periodo escolar</p>
-          <CuatrimestreSelect value={cuatrimestre} onChange={setCuatrimestre} />
+        <div className="rounded-lg border border-[var(--surface-border)] px-3 py-1.5">
+          <p className={textoSecundario}>Periodo global</p>
+          <p className="text-sm font-semibold">{periodo?.clave || 'Sin periodo seleccionado'}{periodo && soloConsulta && ' · Solo consulta'}</p>
         </div>
       </div>
 
       {puedeGestionarQuimica && <GestionDisponibilidadLaboratorio key={labSeleccionado} laboratorioId={labSeleccionado}
         turnoSeleccionado={solicitudBloqueo} onActualizado={cargarHorarios} />}
-      {cargandoLabs || loading ? <p role="status" className={superficieHorario}>Consultando horarios…</p> :
-      errorLabs || errorHorarios || !laboratorioValido ? <p role="alert" className={superficieHorario}>
-        {errorLabs || errorHorarios || (labs.length ? 'Selecciona un laboratorio disponible para consultar sus horarios.' :
+      {cargandoLabs || cargandoPeriodo || loading ? <p role="status" className={superficieHorario}>Consultando horarios…</p> :
+      errorLabs || errorHorarios || !cuatrimestre || !laboratorioValido ? <p role="alert" className={superficieHorario}>
+        {errorLabs || errorHorarios || (!cuatrimestre ? 'Selecciona un periodo escolar en la barra superior.' : labs.length ? 'Selecciona un laboratorio disponible para consultar sus horarios.' :
           'No tienes laboratorios activos disponibles. Solicita revisar tu asignación.')}
       </p> : <>
         {horarios.length === 0 && <div className={superficieHorario + ' mb-3 flex flex-wrap items-center justify-between gap-2'}>
           <p className={textoSecundario}>No hay turnos habilitados en este periodo.</p>
-          <button type="button" className={botonHorario} onClick={() => setModalBulk(true)}>Crear con carga masiva</button>
+          {!soloConsulta && <button type="button" className={botonHorario} onClick={() => setModalBulk(true)}>Crear con carga masiva</button>}
         </div>}
-        <dl className={superficieHorario + ' mb-3 flex flex-wrap gap-x-6 gap-y-2'}>
+        <dl className={superficieHorario + ' mb-3 grid grid-cols-2 gap-3 lg:grid-flow-col lg:auto-cols-fr'}>
           <div><dt className={textoSecundario}>Turnos disponibles</dt><dd className="text-lg font-bold tabular-nums">{disponibles}</dd></div>
           <div><dt className={textoSecundario}>Turnos reservados</dt><dd className="text-lg font-bold tabular-nums">{reservados}</dd></div>
           {bloqueados > 0 && <div><dt className={textoSecundario}>Turnos bloqueados</dt><dd className="text-lg font-bold tabular-nums">{bloqueados}</dd></div>}
-          <div><dt className={textoSecundario}>Ocupación de turnos</dt><dd className="text-lg font-bold tabular-nums">{ocupacion}</dd>
+          <div className="col-span-2 lg:col-span-1"><dt className={textoSecundario}>Ocupación de turnos</dt><dd className="text-lg font-bold tabular-nums">{ocupacion === null ? '—' : ocupacion + '%'}</dd>
+            {ocupacion !== null && <dd className="my-1"><div role="progressbar" aria-label="Ocupación de turnos" aria-valuenow={ocupacion}
+              className="h-1.5 overflow-hidden rounded-full bg-[var(--surface-border)]">
+              <div className="h-full rounded-full bg-emerald-600" style={{ width: ocupacion + '%' }} />
+            </div></dd>}
             <dd className={textoSecundario}>Reservados ÷ (disponibles + reservados). Excluye bloqueados.</dd></div>
         </dl>
         <section className={superficieHorario + ' !p-0'}>
@@ -1209,21 +1232,23 @@ export default function Horarios() {
             {Object.entries(estadosTurno).map(([id, { etiqueta, tono }]) =>
               <li key={id} className={'rounded-lg border px-2 py-1 ' + tono}>{etiqueta}</li>)}
           </ul>
-          <TimeGrid compacto dias={[0, 1, 2, 3, 4, 5]} horas={horasConSlots} horaFinMap={horaFinMap} showBreak
+          <TimeGrid compacto dias={[0, 1, 2, 3, 4, 5]} horas={horas} horaFinMap={finales} extensiones={extensiones} showBreak={false}
             renderCell={(dia, hora) => {
-              const directo = grid[hora]?.[dia];
-              const slot = directo ?? horarios.find(turno => turno.dia_semana === dia && turno.activo &&
-                turno.hora_inicio < hora && turno.hora_fin > hora);
-              const inicio = slot?.hora_inicio ?? hora;
-              const finFila = horaFinMap[hora];
-              const fin = slot?.hora_fin ?? (dia === 5 ? PERIODOS_SABATINOS : PERIODOS_UTECAN).find(p => p.inicio === hora)?.fin ?? finFila;
+              const celda = celdas[dia][hora];
+              if (!celda) return null;
+              const { slot, inicio, fin } = celda;
+              if (celda.receso) return <p className={'rounded-lg bg-[var(--surface-panel-soft)] p-2 font-semibold ' + textoSecundario}>
+                Receso <span className="block tabular-nums">{inicio}–{fin}</span>
+              </p>;
               const estado = estadoTurno(slot);
               const { etiqueta, tono, icono } = estadosTurno[estado];
               const res = slot?.reservacion;
               const cellKey = hora + '|' + dia;
-              const arrastrable = directo && estado === 'disponible' && puedeEditar && !esSuperAdmin && !puedeGestionarQuimica;
+              const arrastrable = slot && estado === 'disponible' && puedeEditar && !esSuperAdmin && !puedeGestionarQuimica;
               return <button type="button" aria-haspopup="dialog"
-                aria-label={[DIAS[dia], inicio + '–' + fin, etiqueta, res?.materia, slot && !directo && 'Continuación'].filter(Boolean).join(', ')}
+                aria-label={[DIAS[dia], inicio + '–' + fin, etiqueta, res?.materia].filter(Boolean).join(', ')}
+                disabled={soloConsulta && !slot}
+                style={{ minHeight: (extensiones[dia][hora] || 1) * 64 - 8 }}
                 className={botonHorario + ' !flex min-h-12 w-full !items-start !justify-start !px-2 !py-1.5 text-left ' +
                   tono + (selectedCells.has(cellKey) ? ' ring-2 ring-inset ring-emerald-500' : '')}
                 onMouseDown={e => {
@@ -1243,11 +1268,11 @@ export default function Horarios() {
                 }}>
                 <IconoSiga tipo={icono} />
                 <span className="min-w-0">
-                  <span className="block text-xs font-semibold">{etiqueta}{res?.estado === 'EN_DISPUTA' ? ' · En disputa' : ''}{slot && !directo ? ' · Continuación' : ''}</span>
+                  <span className="block text-xs font-semibold">{etiqueta}{res?.estado === 'EN_DISPUTA' ? ' · En disputa' : ''}</span>
                   {res?.materia && <span className="block break-words text-sm font-semibold">{res.materia}</span>}
                   {res && <span className={'block break-words ' + textoSecundario}>{[res.docente_nombre, res.grupo].filter(Boolean).join(' · ')}</span>}
                   {slot?.bloqueo?.motivo && <span className={'block break-words ' + textoSecundario}>{slot.bloqueo.motivo}</span>}
-                  {fin !== finFila && <span className={'block tabular-nums ' + textoSecundario}>Hasta {fin}</span>}
+                  {fin !== finales[hora] && <span className={'block tabular-nums ' + textoSecundario}>{inicio}–{fin}</span>}
                 </span>
               </button>;
             }}
@@ -1256,7 +1281,7 @@ export default function Horarios() {
       </>}
 
       {/* Modales */}
-      {laboratorioValido && (modalNuevo || slotEditar) && (
+      {laboratorioValido && !soloConsulta && (modalNuevo || slotEditar) && (
         <ModalHorario
           labId={labSeleccionado}
           laboratorio={laboratorio.nombre}
@@ -1267,7 +1292,7 @@ export default function Horarios() {
           onSave={() => { setModalNuevo(false); setSlotEditar(null); cargarHorarios(); }}
         />
       )}
-      {laboratorioValido && modalBulk && (
+      {laboratorioValido && !soloConsulta && modalBulk && (
         <ModalBulk
           labId={labSeleccionado}
           cuatrimestre={cuatrimestre}
@@ -1275,7 +1300,7 @@ export default function Horarios() {
           onSave={cargarHorarios}
         />
       )}
-      {laboratorioValido && modalUtecan && (
+      {laboratorioValido && !soloConsulta && modalUtecan && (
         <ModalPeriodosUtecan
           labId={labSeleccionado}
           cuatrimestre={cuatrimestre}
@@ -1286,6 +1311,8 @@ export default function Horarios() {
       {slotDetalle && (
         <DrawerDetalleReservacion
           slot={slotDetalle}
+          soloConsulta={soloConsulta}
+          esPreparacion={esPreparacion}
           esSuperAdmin={esSuperAdmin}
           puedeBloquear={puedeGestionarQuimica}
           onClose={() => setSlotDetalle(null)}
@@ -1312,7 +1339,7 @@ export default function Horarios() {
           setSlotAcciones(null);
         }}>Habilitar turno</button>}
       </DialogoTurno>}
-      {slotBloquear && !esQuimica && (
+      {slotBloquear && !soloConsulta && !esQuimica && (
         <ModalBloquear
           slot={slotBloquear}
           onClose={() => setSlotBloquear(null)}
@@ -1322,6 +1349,7 @@ export default function Horarios() {
       {slotBloqueo && (
         <ModalDetalleBloqueo
           slot={slotBloqueo}
+          soloConsulta={soloConsulta}
           onClose={() => setSlotBloqueo(null)}
           onDesbloqueado={() => { setSlotBloqueo(null); cargarHorarios(); }}
         />

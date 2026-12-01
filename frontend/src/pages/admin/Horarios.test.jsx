@@ -8,13 +8,44 @@ jest.mock('../../components/AdminLayout',()=>({children})=><div>{children}</div>
 let mockUsuario={rol:'ADMIN'};
 jest.mock('../../context/AuthContext',()=>({useAuth:()=>({usuario:mockUsuario})}));
 jest.mock('../../context/ThemeContext',()=>({useTheme:()=>({themeKey:'day'})}));
-jest.mock('../../components/CuatrimestreSelect',()=>({__esModule:true,default:()=>null,getCuatrimestreActual:()=> 'SEP-DIC-2026'}));
+let mockPeriodo;
+jest.mock('../../context/PeriodoContext',()=>({usePeriodo:()=>mockPeriodo}));
 jest.mock('../../components/SelectDark',()=>()=>null);
 let root,container;
-beforeEach(()=>{mockUsuario={rol:'ADMIN'};global.IS_REACT_ACT_ENVIRONMENT=true;container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);window.history.replaceState({},'', '/');});
+beforeEach(()=>{mockUsuario={rol:'ADMIN'};mockPeriodo={periodo:{clave:'SEP-DIC 2026'}};global.IS_REACT_ACT_ENVIRONMENT=true;container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);window.history.replaceState({},'', '/');});
 afterEach(()=>{act(()=>root.unmount());container.remove();});
 const render=()=>act(async()=>root.render(<MemoryRouter><Horarios/></MemoryRouter>));
 const button=text=>[...container.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
+test('representa un turno largo una sola vez y conserva el periodo sabatino',async()=>{
+ mockUsuario={rol:'LAB_ADMIN',laboratorio_id:4};
+ const horario={id:1,dia_semana:0,hora_inicio:'14:00',hora_fin:'15:00',activo:true};
+ api.get.mockImplementation(url=>Promise.resolve({data:url.startsWith('/laboratorios')?[{id:4,nombre:'Prueba'}]:[
+   horario,{...horario,id:2,dia_semana:5,hora_inicio:'14:15'},
+   {...horario,id:3,dia_semana:1,reservado:true,reservacion:{id:22,materia:'Materia de prueba'}},
+   {...horario,id:4,dia_semana:1,hora_inicio:'15:00',hora_fin:'16:00',reservado:true,reservacion:{id:23,materia:'Materia de prueba'}},
+ ]}));
+ await render();
+ const lunes=container.querySelectorAll('button[aria-label="Lunes, 14:00–15:00, Disponible"]');
+ expect(lunes).toHaveLength(1);
+ expect(lunes[0].closest('td').rowSpan).toBe(2);
+ expect(container.querySelector('button[aria-label="Sábado, 14:15–15:00, Disponible"]')).not.toBeNull();
+ expect(container.querySelectorAll('button[aria-label$="Reservado, Materia de prueba"]')).toHaveLength(2);
+ expect(container.textContent).not.toContain('Continuación');
+ expect(container.querySelector('[role="progressbar"]').getAttribute('aria-valuenow')).toBe('50');
+});
+test('consulta el periodo global y desactiva cambios en periodos cerrados',async()=>{
+ mockUsuario={rol:'LAB_ADMIN',laboratorio_id:4};
+ mockPeriodo={periodo:{clave:'MAY–AGO 2026'},esHistorico:true,esCerrado:true};
+ api.get.mockImplementation(url=>Promise.resolve({data:url.startsWith('/laboratorios')?[{id:4,nombre:'Prueba'}]:[]}));
+ await render();
+ expect(api.get).toHaveBeenCalledWith(expect.stringContaining('cuatrimestre=MAY-AGO-2026'));
+ expect(button('Nuevo turno').disabled).toBe(true);
+ expect(container.textContent).toContain('Solo consulta');
+ mockPeriodo={periodo:{clave:'SEP-DIC 2026'},esHistorico:true,esPreparacion:true};
+ await render();
+ expect(api.get).toHaveBeenCalledWith(expect.stringContaining('cuatrimestre=SEP-DIC-2026'));
+ expect(button('Nuevo turno').disabled).toBe(false);
+});
 test('sin laboratorio no ofrece carga masiva ni creación',async()=>{
  api.get.mockResolvedValue({data:[]});await render();
  expect(container.textContent).toContain('No tienes laboratorios activos disponibles');

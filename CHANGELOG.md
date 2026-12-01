@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Bloques semanales y periodo global en Horarios — 2026-12-01
+
+La cuadrícula repetía los turnos que cruzaban el inicio de un tramo de otra plantilla. Ahora cada turno ocupa un solo bloque entre sus horas reales, con recesos por día y selección individual. Los indicadores mantienen el conteo y añaden una barra de ocupación. Horarios consulta el periodo global, ofrece solo consulta para periodos históricos o cerrados y permite preparar turnos según los permisos existentes.
+
+Pasaron 19 pruebas de interfaz, 22 de API y la compilación Vite. Chrome verificó la apertura por teclado y la cuadrícula en ambos temas a 1366 × 768, 1920 × 1080 y 390 × 844 con datos ficticios. Preparado localmente, sin migración ni despliegue. Pendiente validar con datos institucionales y confirmar agrupaciones de reservaciones cuando la consulta exponga una identidad común.
+
+---
+
 ## [Preparado] — Horarios de laboratorio más claros — 2026-12-01
 
 La cuadrícula no distinguía con claridad la disponibilidad y los huecos sin turno. Ahora identifica cuatro estados con texto, iconos y superficies, conserva el receso y fija los encabezados durante el desplazamiento. El resumen muestra la ocupación sobre turnos disponibles y reservados. El diálogo de edición muestra el contexto semanal y confirma antes de eliminar. La API conserva el alcance de escritura por laboratorio y bloquea cambios sobre turnos con reservaciones activas.
