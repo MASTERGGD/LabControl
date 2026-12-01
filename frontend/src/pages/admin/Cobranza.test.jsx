@@ -7,7 +7,47 @@ import Cobranza from './Cobranza';
 
 jest.mock('../../components/AdminLayout', () => ({ __esModule: true, default: ({ children }) => children }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ usuario: { id: 4 } }) }));
-jest.mock('../../hooks/useApi', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
+jest.mock('../../hooks/useApi', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn() } }));
+
+test('la configuración del PIN distingue campos inválidos, contraseña incorrecta y guardado confirmado', async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const abrir = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent === texto);
+  api.get.mockImplementation(async url => ({ data: url === '/cobranza' ? [{ id: 1, puede_configurar_pin: true }] :
+    url.endsWith('/cancelaciones') ? { totales: { PENDIENTE: 0, AUTORIZADA: 0, RECHAZADA: 0 }, solicitudes: [] } :
+      url.endsWith('/caja') ? { requiere_turno: true, turno: null } : [] }));
+  api.put.mockRejectedValueOnce({ response: { data: { detail: 'La contraseña de SIGA es incorrecta' } } })
+    .mockResolvedValueOnce({ data: { pin_configurado: true } });
+  try {
+    await act(async () => root.render(<Cobranza />));
+    await act(async () => boton('Cancelaciones').click());
+    await act(async () => boton('Configurar PIN de cancelación').click());
+    const form = boton('Guardar PIN').form;
+    const enviar = () => act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    form.elements.contrasena.value = 'Prueba local';
+    form.elements.pin.value = '82170394';
+    form.elements.confirmacion.value = '00000000';
+    await enviar();
+    expect(form.textContent).toContain('La confirmación debe coincidir');
+    expect(api.put).not.toHaveBeenCalled();
+    form.elements.confirmacion.value = form.elements.pin.value;
+    await enviar();
+    expect(form.textContent).toContain('La contraseña de SIGA es incorrecta');
+    expect(form.elements.contrasena.value).toBe('');
+    form.elements.contrasena.value = 'Prueba corregida';
+    await enviar();
+    expect(host.querySelector('dialog')).toBeNull();
+    expect(host.textContent).toContain('PIN de cancelación guardado.');
+    expect(boton('Cambiar PIN de cancelación')).toBeDefined();
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    HTMLDialogElement.prototype.showModal = abrir;
+  }
+});
 
 test('registra una transferencia verificada sin turno y bloquea referencia duplicada e importe distinto', async () => {
   jest.useFakeTimers();

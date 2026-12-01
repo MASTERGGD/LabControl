@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Confirmación al configurar el PIN de cancelación — 2026-11-30
+
+El formulario borraba los campos y mostraba un aviso genérico cuando faltaba un dato o los PIN no coincidían. Ahora identifica el campo que requiere atención. Si el servidor rechaza la contraseña de SIGA, el motivo aparece dentro del panel. El panel se cierra y muestra la confirmación cuando el servidor confirma el guardado.
+
+Pasaron 10 pruebas de interfaz de Cobranza. Cambio preparado localmente, sin migración. Pendiente publicar y revisar el flujo en el navegador de caja.
+
+---
+
 ## [Preparado] — PIN personal de cancelaciones en caja — 2026-11-30
 
 La persona responsable de Finanzas puede configurar o cambiar, desde su sesión y con su contraseña de SIGA, un PIN personal de 8 a 16 dígitos. En caja se utiliza ese PIN para resolver la solicitud pendiente, con límite de intentos y sin pedir de nuevo correo ni justificación. Se conserva la justificación original y la bitácora distingue a quien solicitó de quien autorizó. El PIN anterior se invalida al cambiarlo o reasignar la responsabilidad. La revisión desde la bandeja y las devoluciones siguen operando por separado.

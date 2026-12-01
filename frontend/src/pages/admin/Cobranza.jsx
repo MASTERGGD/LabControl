@@ -388,6 +388,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const [configurandoPin, setConfigurandoPin] = useState(false);
   const [pinConfigurado, setPinConfigurado] = useState(Boolean(area.pin_configurado));
   const [avisoPin, setAvisoPin] = useState('');
+  const [errorPin, setErrorPin] = useState('');
   const [siguiente, setSiguiente] = useState(null);
   const [filtros, setFiltros] = useState(filtrosVacios);
   const [filtrosAplicados, setFiltrosAplicados] = useState(filtrosVacios);
@@ -790,13 +791,27 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     const contrasena = String(campos.get('contrasena') ?? '');
     const pin = String(campos.get('pin') ?? '');
     const confirmacion = String(campos.get('confirmacion') ?? '');
-    e.currentTarget.reset();
-    if (!contrasena || !/^[0-9]{8,16}$/.test(pin) || pin !== confirmacion) {
-      setError('Captura tu contraseña de SIGA y confirma el mismo PIN de 8 a 16 dígitos en ambos campos.');
+    const formulario = e.currentTarget;
+    const pendiente = !contrasena ? ['contrasena', 'Ingresa la contraseña con la que inicias sesión en SIGA.'] :
+      !/^[0-9]{8,16}$/.test(pin) ? ['pin', 'El nuevo PIN debe tener entre 8 y 16 dígitos.'] :
+        pin !== confirmacion ? ['confirmacion', 'La confirmación debe coincidir con el nuevo PIN.'] : null;
+    if (pendiente) {
+      setErrorPin(pendiente[1]);
+      formulario.elements.namedItem(pendiente[0]).focus();
       return;
     }
+    setErrorPin('');
+    formulario.elements.namedItem('contrasena').value = '';
     ejecutar(async () => {
-      await api.put(base + '/pin-cancelaciones', { contrasena, pin });
+      try {
+        const { data } = await api.put(base + '/pin-cancelaciones', { contrasena, pin });
+        if (data?.pin_configurado !== true) throw new Error('Confirmación de guardado ausente');
+      } catch (e) {
+        const mensaje = e.response?.data?.detail;
+        setErrorPin(typeof mensaje === 'string' ? mensaje : 'No se pudo confirmar el guardado del PIN. Vuelve a intentarlo.');
+        formulario.elements.namedItem('contrasena')?.focus();
+        return;
+      }
       setConfigurandoPin(false);
       setPinConfigurado(true);
       setAvisoPin('PIN de cancelación guardado.');
@@ -1193,7 +1208,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-bold">{facultades.autorizar ? 'Solicitudes de cancelación' : 'Mis solicitudes de cancelación'}</h2>
         {area.puede_configurar_pin && <button type="button" className={boton} disabled={ocupado} onClick={() => {
-          setAvisoPin(''); setError(''); setConfigurandoPin(true);
+          setAvisoPin(''); setErrorPin(''); setConfigurandoPin(true);
         }}>{pinConfigurado ? 'Cambiar PIN de cancelación' : 'Configurar PIN de cancelación'}</button>}
       </div>
       {avisoPin && <p role="status">{avisoPin}</p>}
@@ -1219,20 +1234,20 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
         onClick={() => ejecutar(() => consultarCancelaciones(estadoSolicitud, bandeja.siguiente))}>Ver más solicitudes</button>}
     </section>}
     {configurandoPin && <PanelLateral titulo={pinConfigurado ? 'Cambiar PIN de cancelación' : 'Configurar PIN de cancelación'}
-      cerrar={() => { setConfigurandoPin(false); setError(''); }}>
+      cerrar={() => { setConfigurandoPin(false); setErrorPin(''); }}>
       <form onSubmit={guardarPin} noValidate autoComplete="off" className={panel}>
-        {error && <p role="alert">{error}</p>}
+        {errorPin && <p role="alert" className="rounded-lg border border-red-500/30 p-3">{errorPin}</p>}
         <p>Usa un PIN personal de 8 a 16 dígitos para autorizar cancelaciones en caja.</p>
         <label className="block">Contraseña de SIGA
           <input type="password" name="contrasena" className="input-dark mt-1" autoComplete="off" required />
         </label>
         <label className="block">Nuevo PIN
-          <input type="password" name="pin" inputMode="numeric" maxLength={16} className="input-dark mt-1" autoComplete="new-password" required />
+          <input type="password" name="pin" inputMode="numeric" maxLength={16} className="input-dark mt-1" autoComplete="off" required />
         </label>
         <label className="block">Confirmar PIN
-          <input type="password" name="confirmacion" inputMode="numeric" maxLength={16} className="input-dark mt-1" autoComplete="new-password" required />
+          <input type="password" name="confirmacion" inputMode="numeric" maxLength={16} className="input-dark mt-1" autoComplete="off" required />
         </label>
-        <button className={botonPrincipal} disabled={ocupado}>Guardar PIN</button>
+        <button className={botonPrincipal} disabled={ocupado}>{ocupado ? 'Guardando PIN…' : 'Guardar PIN'}</button>
       </form>
     </PanelLateral>}
     {recibo && ['historial', 'cancelaciones'].includes(vista) && <PanelLateral titulo="Detalle del pago" cerrar={() => { setRecibo(null); setDetalle(null); setEvento(null); }}>
