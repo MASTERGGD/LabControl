@@ -694,7 +694,7 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
     descuento = PagoServicio.beneficio["descuento_centavos"].as_integer()
     (total, cantidad, exenciones, descuentos, efectivo, transferencias, importe_vigente, importe_cancelado,
      numero_cancelado, pendiente, descuento_vigente, efectivo_vigente, transferencia_vigente,
-     exenciones_vigentes) = filas.with_entities(
+     exenciones_vigentes, cantidad_efectivo, cantidad_transferencias) = filas.with_entities(
         func.coalesce(func.sum(PagoServicio.importe_centavos), 0), func.count(PagoServicio.id),
         func.count(case((exento, 1))), func.coalesce(func.sum(descuento), 0),
         _suma_medio("EFECTIVO"), _suma_medio("TRANSFERENCIA"),
@@ -703,6 +703,8 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
         monto_si(vigente & (PagoServicio.medio == "EFECTIVO")),
         monto_si(vigente & (PagoServicio.medio == "TRANSFERENCIA")),
         func.count(case((vigente & exento, 1))),
+        func.count(case((vigente & (PagoServicio.medio == "EFECTIVO"), 1))),
+        func.count(case((vigente & (PagoServicio.medio == "TRANSFERENCIA"), 1))),
     ).one()
     cobrados = cantidad - exenciones
     promedio = (2 * total + cobrados) // (2 * cobrados) if cobrados else 0
@@ -712,6 +714,7 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
     return {
         "recibos": [_recibo(p) for p in pagos[:30]], "siguiente": pagos[29].id if len(pagos) > 30 else None,
         "facultades": _facultades_pago(db, usuario, dep_id),
+        "alcance_departamental": _facultad(db, usuario, dep_id, PERM_COBRANZA_CONSULTAR),
         "conceptos": [{"id": id_, "nombre": nombre} for id_, nombre in conceptos],
         "resumen": {"importe_centavos": total, "cantidad": cantidad, "promedio_centavos": promedio},
         "ingresos": {"efectivo_centavos": efectivo, "transferencias_centavos": transferencias},
@@ -719,7 +722,8 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
         "vigencia": {"ingresos_centavos": importe_vigente, "cancelados_centavos": importe_cancelado,
                      "cancelaciones": numero_cancelado, "devoluciones_pendientes_centavos": pendiente,
                      "descuentos_centavos": descuento_vigente, "efectivo_centavos": efectivo_vigente,
-                     "transferencias_centavos": transferencia_vigente, "exenciones": exenciones_vigentes},
+                     "transferencias_centavos": transferencia_vigente, "exenciones": exenciones_vigentes,
+                     "operaciones_efectivo": cantidad_efectivo, "operaciones_transferencia": cantidad_transferencias},
     }
 
 

@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Resumen diario de Cobranza en el panel de inicio — 2026-11-30
+
+El panel resume ingresos vigentes, operaciones e importes y conteos por método de pago, respetando el alcance real del historial. Muestra hasta tres operaciones recientes y enlaza al listado completo con el día y departamento seleccionados. Las cancelaciones pendientes resaltan únicamente cuando hay solicitudes por atender.
+
+Pasaron 15 pruebas de interfaz, 4 de API y la compilación Vite. Sin migración. Pendiente confirmar despliegue y revisar el panel con cuentas autorizadas.
+
+---
+
 ## [Preparado] — Mostrar y validar el PIN mientras se captura — 2026-11-30
 
 Al configurar el PIN de cancelación, la persona responsable puede mostrar u ocultar el PIN y su confirmación. El formulario indica en tiempo real si faltan dígitos, si se excede el máximo, si hay caracteres inválidos y si los campos coinciden. La contraseña de acceso se verifica al guardar, después de validar el formato del PIN.

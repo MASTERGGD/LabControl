@@ -16,7 +16,7 @@ jest.mock('../hooks/useApi', () => ({ __esModule: true, default: { get: jest.fn(
 test.each([
   ['captura', ['inventario:write'], [], {}, ['Capturar activos'], ['Registrar pago', 'Validaciones pendientes']],
   ['inventario', ['inventario:validar'], [], { inventario_global: true }, ['Consultar inventario institucional'], ['Registrar pago', 'Capturar activos']],
-  ['cobranza', ['cobranza:operar'], ['/admin/cobranza'], {}, ['Registrar pago', 'Mis cobros de hoy', 'Mis recibos de hoy'], ['Tabulador', 'Validaciones pendientes']],
+  ['cobranza', ['cobranza:operar'], ['/admin/cobranza'], {}, ['Registrar pago', 'Mi actividad de cobranza', 'Ingresos vigentes de hoy'], ['Tabulador', 'Validaciones pendientes']],
   ['responsable', ['cobranza:operar', 'inventario:validar'], ['/admin/cobranza', '/admin/comunicados'], { responsable_departamento: true },
     ['Permisos del departamento', 'Tabulador', 'Validaciones pendientes', 'Cobranza del departamento', 'Emitir comunicado'], ['Mis cobros de hoy']],
 ])('presenta las herramientas del perfil de %s', async (_perfil, permisos, rutas, contexto, visibles, ocultos) => {
@@ -25,7 +25,13 @@ test.each([
   mockRutas = ['/admin/inventario', '/comunicados', ...rutas];
   api.get.mockReset().mockImplementation(url => Promise.resolve(url === '/cobranza'
     ? { data: [{ id: 5, gestionar: Boolean(contexto.responsable_departamento) }] }
-    : { data: { resumen: { importe_centavos: 15000, cantidad: 1 }, recibos: [] } }));
+    : { data: { alcance_departamental: Boolean(contexto.responsable_departamento),
+      resumen: { importe_centavos: 15000, cantidad: 30 },
+      vigencia: { ingresos_centavos: 10000, efectivo_centavos: 4000, transferencias_centavos: 6000,
+        operaciones_efectivo: 1, operaciones_transferencia: 2 },
+      recibos: Array.from({ length: 5 }, (_, i) => ({ id: i, concepto: 'Servicio ' + i,
+        folio: 'Folio-prueba-' + i, medio: 'EFECTIVO', importe_centavos: 4000 })),
+    } }));
   const host = document.createElement('div');
   const root = createRoot(host);
   try {
@@ -34,7 +40,15 @@ test.each([
     expect(host.textContent).toContain('Comunicados recibidos');
     visibles.forEach(texto => expect(host.textContent).toContain(texto));
     ocultos.forEach(texto => expect(host.textContent).not.toContain(texto));
-    if (rutas.includes('/admin/cobranza')) expect(api.get).toHaveBeenCalledWith('/cobranza/5/pagos', { params: { rango: 'hoy' } });
+    if (rutas.includes('/admin/cobranza')) {
+      expect(api.get).toHaveBeenCalledWith('/cobranza/5/pagos', { params: { rango: 'hoy' } });
+      expect(host.textContent).toContain('Mostrando 3 de 30');
+      expect(host.textContent).not.toContain('Folio-prueba-3');
+      expect(host.textContent).toContain('$100.00');
+      expect(host.textContent).toContain('2 operaciones');
+      expect([...host.querySelectorAll('a')].find(a => a.textContent === 'Ver las 30 operaciones de hoy').getAttribute('href'))
+        .toBe('/admin/cobranza?vista=historial&rango=hoy&departamento=5');
+    }
     else expect(api.get).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());

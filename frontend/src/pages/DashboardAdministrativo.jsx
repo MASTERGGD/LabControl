@@ -12,6 +12,7 @@ const contorno = 'rounded-2xl border border-[var(--surface-border)] p-4';
 const tarjeta = contorno + ' bg-[var(--surface-panel)]';
 const secundario = 'text-sm text-[color:var(--text-secondary)]';
 const historial = '/admin/cobranza?vista=historial';
+const cancelacionesCobranza = '/admin/cobranza?vista=cancelaciones';
 const inventario = '/admin/inventario';
 const controlCaja = '/admin/cobranza?vista=caja';
 
@@ -49,7 +50,7 @@ function ActividadCobranza({ usuarioId, departamentoId }) {
           api.get(base + '/caja').then(res => res.data).catch(() => null),
           area.puede_autorizar ? api.get(base + '/cancelaciones').then(res => res.data).catch(() => null) : null,
         ]);
-        if (vigente) setResultado({ ...data, turno: caja?.turno, delDepartamento: area.gestionar,
+        if (vigente) setResultado({ ...data, turno: caja?.turno, delDepartamento: data.alcance_departamental,
           puedeConsultar: area.puede_consultar !== false, pendientes: cancelaciones?.totales?.PENDIENTE });
       } catch {
         if (vigente) setResultado({ error: true });
@@ -60,15 +61,16 @@ function ActividadCobranza({ usuarioId, departamentoId }) {
   }, [usuarioId, departamentoId]);
 
   if (resultado?.sinAcceso) return null;
+  const historialHoy = historial + '&rango=hoy&departamento=' + encodeURIComponent(departamentoId);
+  const cancelaciones = cancelacionesCobranza + '&departamento=' + encodeURIComponent(departamentoId);
+  const recientes = (resultado?.recibos ?? []).slice(0, 3);
+  const total = resultado?.resumen?.cantidad ?? 0;
+  const corte = resultado?.vigencia;
   return <section aria-labelledby="actividad-cobranza" className="space-y-3">
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h2 id="actividad-cobranza" className="font-semibold">{resultado?.delDepartamento ? 'Cobranza del departamento' : 'Mi actividad de cobranza'}</h2>
-      {resultado?.puedeConsultar !== false && <Link to={historial} className="text-sm font-semibold text-[color:var(--accent-success-ui)]">Ver historial</Link>}
+      {resultado?.puedeConsultar !== false && <Link to={historialHoy} className="text-sm font-semibold text-[color:var(--accent-success-ui)]">Ver historial de hoy</Link>}
     </header>
-    {resultado?.pendientes != null && <Link to="/admin/cobranza?vista=cancelaciones"
-      className="inline-flex items-center gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-sm font-semibold text-[color:var(--accent-warning-ui)]">
-      Solicitudes de cancelación pendientes · {resultado.pendientes}
-    </Link>}
     {!resultado && <p role="status" className={secundario}>Consultando operaciones de hoy…</p>}
     {resultado?.error && <p role="status" className={secundario}>No se pudo consultar la actividad de hoy.</p>}
     {resultado?.turno && <div className={tarjeta + ' bg-emerald-500/5'}>
@@ -83,24 +85,47 @@ function ActividadCobranza({ usuarioId, departamentoId }) {
         <div><dt className={secundario}>Recibos del turno</dt><dd>{resultado.turno.recibos}</dd></div>
       </dl>
     </div>}
-    {resultado?.resumen && <>
-      <dl className="grid gap-3 sm:grid-cols-2">
+    {resultado?.resumen && <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <div className="rounded-xl bg-emerald-500/10 p-3">
-          <dt className={secundario + ' flex items-center gap-2'}><IconoSiga tipo="pago" />{resultado.delDepartamento ? 'Cobros del departamento hoy' : 'Mis cobros de hoy'}</dt>
-          <dd className="text-2xl font-semibold tabular-nums">{dinero(resultado.resumen.importe_centavos)}</dd>
+          <dt className={secundario + ' flex items-center gap-2'}><IconoSiga tipo="pago" />Ingresos vigentes de hoy</dt>
+          <dd className="text-2xl font-semibold tabular-nums">{dinero(corte?.ingresos_centavos ?? resultado.resumen.importe_centavos)}</dd>
         </div>
         <div className={tarjeta + ' !p-3'}>
-          <dt className={secundario + ' flex items-center gap-2'}><IconoSiga tipo="recibo" />{resultado.delDepartamento ? 'Recibos del departamento hoy' : 'Mis recibos de hoy'}</dt>
-          <dd className="text-2xl font-semibold tabular-nums">{resultado.resumen.cantidad}</dd>
+          <dt className={secundario + ' flex items-center gap-2'}><IconoSiga tipo="recibo" />Operaciones de hoy</dt>
+          <dd className="text-2xl font-semibold tabular-nums">{total}</dd>
         </div>
-      </dl>
-      {resultado.recibos.length > 0 && <ul className={tarjeta + ' divide-y divide-[var(--surface-border)] !py-1'}>
-        {resultado.recibos.slice(0, 3).map(pago => <li key={pago.id} className="flex justify-between gap-3 py-2 text-sm">
-          <div><p className="font-medium">{pago.concepto}</p><p className={secundario}>{pago.folio} · {fecha(pago.fecha)}</p></div>
+        {corte && [['Efectivo vigente', corte.efectivo_centavos, corte.operaciones_efectivo],
+          ['Transferencias vigentes', corte.transferencias_centavos, corte.operaciones_transferencia]].map(([nombre, monto, cantidad]) =>
+          <div key={nombre} className={tarjeta + ' !p-3'}>
+            <dt className={secundario}>{nombre}</dt><dd className="text-xl font-semibold tabular-nums">{dinero(monto)}</dd>
+            {cantidad != null && <dd className={secundario}>{cantidad} {cantidad === 1 ? 'operación' : 'operaciones'}</dd>}
+          </div>)}
+      </dl>}
+    {resultado?.pendientes != null && <Link to={cancelaciones}
+      className={'flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-sm ' + (resultado.pendientes > 0 ?
+        'border-amber-500/30 bg-amber-500/10 text-[color:var(--accent-warning-ui)]' : 'border-[var(--surface-border)] bg-[var(--surface-panel)]')}>
+      <span><strong className="block">Solicitudes de cancelación</strong>
+        {resultado.pendientes ? resultado.pendientes + (resultado.pendientes === 1 ? ' solicitud pendiente' : ' solicitudes pendientes') : 'No hay solicitudes pendientes'}</span>
+      <span aria-hidden="true">›</span>
+    </Link>}
+    {recientes.length > 0 && <section className={tarjeta + ' !py-2'} aria-labelledby="operaciones-recientes">
+      <h3 id="operaciones-recientes" className="py-2 font-semibold">Últimas operaciones de hoy</h3>
+      <ul className="divide-y divide-[var(--surface-border)] border-y border-[var(--surface-border)]">
+        {recientes.map(pago => <li key={pago.id} className="flex justify-between gap-3 py-2 text-sm">
+          <div><p className="font-medium">{pago.concepto}</p><p className={secundario}>{[
+            pago.folio, fecha(pago.fecha), { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia', EXENTO: 'Exento', TARJETA: 'Tarjeta' }[pago.medio],
+            { CANCELADO: 'Cancelado', CANCELACION_PENDIENTE: 'Cancelación pendiente' }[pago.estado],
+          ].filter(Boolean).join(' · ')}</p></div>
           <p className="text-right font-semibold tabular-nums">{dinero(pago.importe_centavos)}</p>
         </li>)}
-      </ul>}
-    </>}
+      </ul>
+      <div className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+        <span className={secundario}>Mostrando {recientes.length} de {total}</span>
+        <Link to={historialHoy} className="font-semibold text-[color:var(--accent-success-ui)]">
+          {total === 1 ? 'Ver la operación de hoy' : 'Ver las ' + total + ' operaciones de hoy'}
+        </Link>
+      </div>
+    </section>}
   </section>;
 }
 
@@ -131,7 +156,7 @@ export default function DashboardAdministrativo() {
         <h2 id="mis-herramientas" className="text-lg font-semibold">Mis herramientas</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           {activos && can('inventario:validar') && <Herramienta icono={<IconoSiga tipo="activo" />} titulo="Validaciones pendientes" detalle="Revisar activos pendientes en tu ámbito autorizado" to={inventario + '?estado_admin=BORRADOR'} principal={responsable} />}
-          {cobranza && <Herramienta icono={<IconoSiga tipo="pago" />} titulo="Registrar pago" detalle="Cobrar servicios universitarios en efectivo" to="/admin/cobranza" principal={!responsable} />}
+          {cobranza && can('cobranza:operar') && <Herramienta icono={<IconoSiga tipo="pago" />} titulo="Registrar pago" detalle="Efectivo o transferencia" to="/admin/cobranza" principal={!responsable} />}
           {cobranza && <Herramienta icono={<IconoSiga tipo="pago" />} titulo="Control de caja" detalle="Abrir, consultar o cerrar tu turno" to={controlCaja} />}
           {cobranza && <Herramienta icono={<IconoSiga tipo="recibo" />} titulo="Historial de pagos" detalle={responsable ? 'Consultar los recibos del departamento' : 'Consultar tus recibos'} to={historial} />}
           {cobranza && responsable && <Herramienta icono={<IconoSiga tipo="servicio" />} titulo="Tabulador" detalle="Administrar conceptos y tarifas" to="/admin/cobranza?vista=tabulador" />}

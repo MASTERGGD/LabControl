@@ -1,4 +1,5 @@
-jest.mock('react-router-dom', () => ({ useSearchParams: () => [new URLSearchParams()] }));
+let mockParametros = '';
+jest.mock('react-router-dom', () => ({ useSearchParams: () => [new URLSearchParams(mockParametros)] }));
 jest.mock('../../context/PeriodoContext', () => ({ usePeriodo: () => ({ periodos: [{ clave: 'SEP-DIC 2026' }] }) }));
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -8,6 +9,23 @@ import Cobranza from './Cobranza';
 jest.mock('../../components/AdminLayout', () => ({ __esModule: true, default: ({ children }) => children }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ usuario: { id: 4 } }) }));
 jest.mock('../../hooks/useApi', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn() } }));
+
+test('abre el historial en el departamento indicado con Hoy seleccionado', async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  mockParametros = 'vista=historial&rango=hoy&departamento=2';
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  api.get.mockImplementation(async url => ({ data: url === '/cobranza' ? [{ id: 1 }, { id: 2 }] :
+    url.endsWith('/pagos') ? { recibos: [], resumen: { cantidad: 0, importe_centavos: 0 } } : [] }));
+  try {
+    await act(async () => root.render(<Cobranza />));
+    expect(api.get).toHaveBeenCalledWith('/cobranza/2/pagos', { params: { rango: 'hoy' } });
+    expect([...host.querySelectorAll('button')].find(el => el.textContent === 'Hoy').getAttribute('aria-pressed')).toBe('true');
+  } finally {
+    act(() => root.unmount());
+    mockParametros = '';
+  }
+});
 
 test('la configuración del PIN distingue campos inválidos, contraseña incorrecta y guardado confirmado', async () => {
   global.IS_REACT_ACT_ENVIRONMENT = true;

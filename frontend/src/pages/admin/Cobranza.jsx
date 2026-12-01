@@ -346,7 +346,7 @@ function Tabulador({ base, conceptos, departamentos, actualizar }) {
   </section>;
 }
 
-function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
+function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInicial }) {
   const base = '/cobranza/' + area.id;
   const claveOperacion = `siga:cobranza:${usuarioId}:${area.id}`;
   const [estadoCaja, setEstadoCaja] = useState(null);
@@ -401,8 +401,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const [mostrarPin, setMostrarPin] = useState(false);
   const [ayudaPin, setAyudaPin] = useState(null);
   const [siguiente, setSiguiente] = useState(null);
-  const [filtros, setFiltros] = useState(filtrosVacios);
-  const [filtrosAplicados, setFiltrosAplicados] = useState(filtrosVacios);
+  const [filtros, setFiltros] = useState(() => ({ ...filtrosVacios, rango: rangoInicial }));
+  const [filtrosAplicados, setFiltrosAplicados] = useState(() => ({ ...filtrosVacios, rango: rangoInicial }));
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const enCurso = useRef(false);
@@ -689,8 +689,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   });
 
   useEffect(() => {
-    if (vistaInicial === 'historial' && !leerOperacion(claveOperacion)) cargarHistorial(null);
-  }, [vistaInicial, claveOperacion]);
+    if (vistaInicial === 'historial' && !leerOperacion(claveOperacion)) cargarHistorial(null, { ...filtrosVacios, rango: rangoInicial });
+  }, [vistaInicial, claveOperacion, rangoInicial]);
 
   const elegirRango = rango => {
     const criterios = { ...filtros, rango, desde: '', hasta: '' };
@@ -1393,20 +1393,25 @@ export default function Cobranza() {
   const { usuario } = useAuth();
   const { periodos } = usePeriodo();
   const [parametros] = useSearchParams();
+  const departamentoInicial = parametros.get('departamento');
   const [areas, setAreas] = useState(null);
   const [areaId, setAreaId] = useState('');
   const [error, setError] = useState(false);
   useEffect(() => {
     let activa = true;
     api.get('/cobranza').then(({ data }) => {
-      if (activa) { setAreas(data); setAreaId(String(data[0]?.id || '')); }
+      if (activa) {
+        setAreas(data);
+        setAreaId(data.some(item => String(item.id) === departamentoInicial) ? departamentoInicial : String(data[0]?.id || ''));
+      }
     }).catch(() => { if (activa) setError(true); });
     return () => { activa = false; };
-  }, []);
+  }, [departamentoInicial]);
   const area = areas?.find(item => String(item.id) === areaId);
   const destino = parametros.get('vista');
   const vistaInicial = destino === 'cancelaciones' || area?.puede_consultar === false ? 'cancelaciones' : area?.puede_operar === false ? 'historial' :
     ['historial', 'caja'].includes(destino) || (destino === 'tabulador' && area?.gestionar) ? destino : 'pago';
+  const rangoInicial = vistaInicial === 'historial' && parametros.get('rango') === 'hoy' ? 'hoy' : '';
   return <AdminLayout>
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">Cobranza</h1>
@@ -1416,7 +1421,8 @@ export default function Cobranza() {
       {areas?.length > 1 && <label>Departamento<select className="input-dark mt-1" value={areaId} onChange={e => setAreaId(e.target.value)}>
         {areas.map(item => <option key={item.id} value={item.id}>{item.nombre}</option>)}
       </select></label>}
-      {area && usuario && <Caja key={usuario.id + ':' + area.id + ':' + vistaInicial} area={area} usuarioId={usuario.id} responsable={usuario.nombre} periodos={periodos} vistaInicial={vistaInicial} />}
+      {area && usuario && <Caja key={usuario.id + ':' + area.id + ':' + vistaInicial + ':' + rangoInicial}
+        area={area} usuarioId={usuario.id} responsable={usuario.nombre} periodos={periodos} vistaInicial={vistaInicial} rangoInicial={rangoInicial} />}
     </div>
   </AdminLayout>;
 }

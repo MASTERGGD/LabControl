@@ -482,6 +482,8 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert (turno["esperado_centavos"], turno["transferencias_centavos"], turno["cobros_centavos"]) == (25500, 35000, 0)
         filtro_transferencias = client.get(ruta + "/pagos", params={"medio": "TRANSFERENCIA"}).json()
         assert filtro_transferencias["recibos"] == [transferencia_registrada]
+        assert filtro_transferencias["vigencia"]["operaciones_transferencia"] == 1
+        assert filtro_transferencias["vigencia"]["operaciones_efectivo"] == 0
         assert filtro_transferencias["ingresos"] == {"efectivo_centavos": 0, "transferencias_centavos": 35000}
         url_banco = ruta + f"/pagos/{transferencia_registrada['id']}"
         assert client.get(url_banco + "/recibo.pdf").content.startswith(b"%PDF-")
@@ -491,6 +493,7 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         vigencia = client.get(ruta + "/pagos", params={"medio": "TRANSFERENCIA", "concepto_id": concepto["id"]}).json()["vigencia"]
         assert (vigencia["ingresos_centavos"], vigencia["cancelados_centavos"], vigencia["cancelaciones"],
                 vigencia["devoluciones_pendientes_centavos"]) == (0, 35000, 1, 0)
+        assert vigencia["operaciones_transferencia"] == 0
         assert client.post(url_banco + "/eventos/devolver_banco", json=nota).status_code == 403
         actor = cajero
         assert client.post(url_banco + "/eventos/devolver", json=nota).status_code == 409
