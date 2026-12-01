@@ -1485,7 +1485,11 @@ export default function Reservaciones() {
 
   const [laboratorios, setLaboratorios]   = useState([]);
   const [labId, setLabId]                 = useState('');
-  const [cuatrimestre, setCuatrimestre]   = useState(getCuatrimestreActual);
+  const filtrosIniciales = useRef(new URLSearchParams(window.location.search));
+  const [cuatrimestre, setCuatrimestre] = useState(() => {
+    const periodo = filtrosIniciales.current.get('cuatrimestre');
+    return esAdmin && /^(ENE-ABR|MAY-AGO|SEP-DIC)-\d{4}$/.test(periodo ?? '') ? periodo : getCuatrimestreActual();
+  });
   const [slots, setSlots]                 = useState([]);
   const [loading, setLoading]             = useState(false);
   const [error, setError]                 = useState('');
@@ -1503,9 +1507,10 @@ export default function Reservaciones() {
         : res.data;
       setLaboratorios(labsVisibles);
       if (labsVisibles.length > 0) {
-        const defaultLab = ['LAB_ADMIN', 'RESPONSABLE_LAB'].includes(usuario?.rol)
+        const solicitado = esAdmin ? labsVisibles.find(l => String(l.id) === filtrosIniciales.current.get('laboratorio_id')) : null;
+        const defaultLab = solicitado ?? (['LAB_ADMIN', 'RESPONSABLE_LAB'].includes(usuario?.rol)
           ? labsVisibles.find(l => String(l.id) === String(usuario.laboratorio_id))
-          : labsVisibles[0];
+          : labsVisibles[0]);
         setLabId(defaultLab?.id || '');
       }
     }).catch(() => {});

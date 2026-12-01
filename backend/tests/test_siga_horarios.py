@@ -248,6 +248,12 @@ class TestReservaciones:
         assert data["periodo_id"] is not None
         assert data["periodo"] == "ENE-ABR 2026"
         assert data["calendario_estado"] == "SIN_CONFIGURAR"
+        headers = auth_headers(tok)
+        for cambio in ({"hora_inicio": "07:00"}, {"activo": False}, {"dia_semana": 1}):
+            bloqueado = client.put(f"/horarios/{h_id}", json=cambio, headers=headers)
+            assert bloqueado.status_code == 409, bloqueado.text
+        assert client.delete(f"/horarios/{h_id}", headers=headers).status_code == 409
+        assert client.put(f"/horarios/{h_id}", json={"hora_inicio": "08:00"}, headers=headers).status_code == 200
 
     def test_grupo_compatible_con_periodo_separado_por_guiones(self, client, db):
         tok, lab, docente, h_id = self._setup(client, db)
@@ -343,8 +349,8 @@ class TestReservaciones:
             "cuatrimestre": "ENE-ABR-2026",
         }, headers=auth_headers(tok))
         res_id = r.json()["id"]
-        r2 = client.delete(f"/horarios/reservaciones/{res_id}",
-                           headers=auth_headers(tok))
+        r2 = client.request("DELETE", f"/horarios/reservaciones/{res_id}",
+                            headers=auth_headers(tok), json={"motivo": "Cancelación de prueba"})
         assert r2.status_code == 200
 
 

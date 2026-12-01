@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Horarios de laboratorio más claros — 2026-12-01
+
+La cuadrícula no distinguía con claridad la disponibilidad y los huecos sin turno. Ahora identifica cuatro estados con texto, iconos y superficies, conserva el receso y fija los encabezados durante el desplazamiento. El resumen muestra la ocupación sobre turnos disponibles y reservados. El diálogo de edición muestra el contexto semanal y confirma antes de eliminar. La API conserva el alcance de escritura por laboratorio y bloquea cambios sobre turnos con reservaciones activas.
+
+Pasaron 17 pruebas de interfaz, 22 de API y la compilación Vite. La cuadrícula y el diálogo se comprobaron en Chrome al 100 % en 1366 × 768, 1920 × 1080 y 390 × 844, en ambos temas. El acceso a Reservaciones conserva laboratorio y periodo. Pendiente evaluar la asignación directa a otro docente desde un turno. Preparado localmente, sin migración ni despliegue.
+
+---
+
 ## [Preparado] — Panel del administrador de laboratorio — 2026-12-01
 
 El panel de cómputo concentraba seis indicadores, repetía accesos y destacaba todas las reservaciones de hoy. Se organizó en cuatro indicadores, estado de sesión con métricas del día, agenda con una sola próxima reservación destacada, disponibilidad de equipos, acciones rápidas y actividad semanal compacta. Se conservan los accesos sin equivalente en el menú lateral y la actualización cada 30 segundos.

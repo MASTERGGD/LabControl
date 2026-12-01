@@ -29,12 +29,15 @@ export default function TimeGrid({
   horaFinMap = {},
   renderCell,
   showBreak = true,
+  compacto = false,
 }) {
   return (
-    <div className="time-grid overflow-x-auto">
+    <div className={'time-grid ' + (compacto ? 'max-h-[65dvh] overflow-auto' : 'overflow-x-auto')}
+      role={compacto ? 'region' : undefined} aria-label={compacto ? 'Cuadrícula semanal' : undefined}
+      tabIndex={compacto ? 0 : undefined}>
       {/* border-separate + spacing:0 es necesario para que sticky funcione en Safari/Chrome */}
       <table
-        className="w-full text-sm"
+        className={'w-full text-sm ' + (compacto ? 'min-w-[58rem]' : '')}
         style={{
           borderCollapse: 'separate',
           borderSpacing: 0,
@@ -43,7 +46,7 @@ export default function TimeGrid({
         }}
       >
         {/* ── Cabecera de días ── */}
-        <thead>
+        <thead className={compacto ? 'sticky top-0 z-30' : undefined} style={compacto ? { background: BG_DARK } : undefined}>
           <tr>
             {/* Esquina */}
             <th
@@ -84,7 +87,7 @@ export default function TimeGrid({
         <tbody>
           {horas.map(hora => {
             const hFin  = horaFinMap[hora];
-            const rowH  = ROW_PX;
+            const rowH  = compacto ? 64 : ROW_PX;
 
             return (
               <React.Fragment key={hora}>
@@ -103,7 +106,7 @@ export default function TimeGrid({
                     >
                       <div className="flex items-center justify-center gap-2 px-3 py-1 text-slate-500 text-[11px] font-medium tracking-widest uppercase">
                         <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.07)' }} />
-                        <span>☕ Receso · 9:45 – 10:15</span>
+                        <span>{!compacto && '☕ '}Receso · 9:45 – 10:15</span>
                         <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.07)' }} />
                       </div>
                     </td>

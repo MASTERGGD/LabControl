@@ -684,18 +684,25 @@ def editar_horario(
     horario_id: int,
     data: HorarioUpdate,
     db: Session = Depends(get_db),
-    _: Usuario = Depends(require_roles(RolUsuario.SUPER_ADMIN, RolUsuario.LAB_ADMIN))
+    current_user: Usuario = Depends(require_roles(RolUsuario.SUPER_ADMIN, RolUsuario.LAB_ADMIN))
 ):
     h = db.query(HorarioDisponible).filter(HorarioDisponible.id == horario_id).first()
     if not h:
         raise HTTPException(status_code=404, detail="Horario no encontrado")
 
+    assert_lab_write(h.laboratorio_id, current_user)
+    db.query(Laboratorio).filter(Laboratorio.id == h.laboratorio_id).with_for_update().first()
+    h = db.query(HorarioDisponible).filter_by(id=horario_id).populate_existing().first()
+    if not h:
+        raise HTTPException(status_code=404, detail="Horario no encontrado")
     nuevos = data.model_dump(exclude_none=True)
+    if any(getattr(h, campo) != valor for campo, valor in nuevos.items()) and _horario_con_reservaciones_activas(db, h.id):
+        raise HTTPException(status_code=409, detail="Gestiona las reservaciones activas antes de modificar este turno")
     _validar_sin_solape(
         db,
         h.laboratorio_id,
         nuevos.get("dia_semana", h.dia_semana),
-        h.cuatrimestre,
+        nuevos.get("cuatrimestre", h.cuatrimestre),
         nuevos.get("hora_inicio", h.hora_inicio),
         nuevos.get("hora_fin", h.hora_fin),
         excluir_id=h.id,
@@ -708,20 +715,28 @@ def editar_horario(
     return _serializar_horario(h, db)
 
 
+def _horario_con_reservaciones_activas(db: Session, horario_id: int) -> bool:
+    return db.query(Reservacion.id).filter(
+        Reservacion.horario_id == horario_id,
+        Reservacion.estado.in_(["PROGRAMADA", "PENDIENTE_AUTORIZACION", "EN_DISPUTA", "EN_CURSO"]),
+    ).first() is not None
+
+
 @router.delete("/{horario_id}", summary="Eliminar horario")
 def eliminar_horario(
     horario_id: int,
     db: Session = Depends(get_db),
-    _: Usuario = Depends(require_roles(RolUsuario.SUPER_ADMIN, RolUsuario.LAB_ADMIN))
+    current_user: Usuario = Depends(require_roles(RolUsuario.SUPER_ADMIN, RolUsuario.LAB_ADMIN))
 ):
     h = db.query(HorarioDisponible).filter(HorarioDisponible.id == horario_id).first()
     if not h:
         raise HTTPException(status_code=404, detail="Horario no encontrado")
-    reservado = db.query(Reservacion).filter(
-        Reservacion.horario_id == horario_id,
-        Reservacion.estado.in_(["PROGRAMADA", "PENDIENTE_AUTORIZACION", "EN_DISPUTA", "EN_CURSO"])
-    ).first()
-    if reservado:
+    assert_lab_write(h.laboratorio_id, current_user)
+    db.query(Laboratorio).filter(Laboratorio.id == h.laboratorio_id).with_for_update().first()
+    h = db.query(HorarioDisponible).filter_by(id=horario_id).populate_existing().first()
+    if not h:
+        raise HTTPException(status_code=404, detail="Horario no encontrado")
+    if _horario_con_reservaciones_activas(db, horario_id):
         raise HTTPException(status_code=409, detail="No se puede eliminar: el horario tiene reservaciones activas")
 
     # Eliminar realmente si no hay historial. Si lo hay, archivar para mantener

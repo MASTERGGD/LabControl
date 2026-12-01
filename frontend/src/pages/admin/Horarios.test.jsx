@@ -1,5 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
 import Horarios from './Horarios';
 import api from '../../hooks/useApi';
 jest.mock('../../hooks/useApi',()=>({get:jest.fn(),post:jest.fn()}));
@@ -12,7 +13,7 @@ jest.mock('../../components/SelectDark',()=>()=>null);
 let root,container;
 beforeEach(()=>{mockUsuario={rol:'ADMIN'};global.IS_REACT_ACT_ENVIRONMENT=true;container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);window.history.replaceState({},'', '/');});
 afterEach(()=>{act(()=>root.unmount());container.remove();});
-const render=()=>act(async()=>root.render(<Horarios/>));
+const render=()=>act(async()=>root.render(<MemoryRouter><Horarios/></MemoryRouter>));
 const button=text=>[...container.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
 test('sin laboratorio no ofrece carga masiva ni creación',async()=>{
  api.get.mockResolvedValue({data:[]});await render();
@@ -45,7 +46,7 @@ test.each(['RESPONSABLE_LAB','DOCENTE'])('gestión de Química respeta modo %s',
 test.each(['SUPER_ADMIN','LAB_ADMIN','RESPONSABLE_LAB'])('turno de Química ofrece bloqueo por fechas para %s',async rol=>{
  mockUsuario={rol,laboratorio_id:rol==='SUPER_ADMIN'?null:4};
  api.get.mockImplementation(url=>Promise.resolve({data:url.startsWith('/laboratorios')?[{id:4,nombre:'Química ficticia',categoria:'QUIMICA'}]:url.includes('/gestion/agenda')?{practicas:[],bloqueos:[]}:[{id:10,dia_semana:0,hora_inicio:'10:15',hora_fin:'11:00',activo:true,reservado:false,bloqueado:false}]}));
- await render();await act(async()=>button('Administrar').click());
+ await render();await act(async()=>container.querySelector('button[aria-label*="10:15–11:00, Disponible"]').click());
  expect(container.querySelector('[aria-label="Administrar turno de laboratorio"]')).not.toBeNull();
  expect(button('Editar horario semanal')).toBeDefined();
  await act(async()=>button('Bloquear disponibilidad').click());
@@ -71,7 +72,7 @@ test.each(['SUPER_ADMIN','RESPONSABLE_LAB'])('reserva ocupada abre el bloqueo po
  mockUsuario={rol,laboratorio_id:4};
  api.get.mockImplementation(url=>Promise.resolve({data:url.startsWith('/laboratorios')?[{id:4,nombre:'Química ficticia',categoria:'QUIMICA'}]:url.includes('/gestion/agenda')?{practicas:[],bloqueos:[]}:[{id:10,dia_semana:0,hora_inicio:'10:15',hora_fin:'11:00',activo:true,reservado:true,bloqueado:false,reservacion:{id:12,estado:'PROGRAMADA',materia:'Materia ficticia',grupo:'A',docente_nombre:'Docente ficticio'}}]}));
  await render();
- const celda=[...container.querySelectorAll('.group')].find(e=>e.textContent.includes('Materia ficticia'));
+ const celda=container.querySelector('button[aria-label*="Reservado, Materia ficticia"]');
  await act(async()=>celda.click());
  const bloquear=[...container.querySelectorAll('button')].find(b=>b.textContent.includes('Bloquear este turno'));
  expect(bloquear).toBeDefined();await act(async()=>bloquear.click());

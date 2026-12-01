@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { useToast } from '../../context/ToastContext';
 import AdminLayout from '../../components/AdminLayout';
 import CuatrimestreSelect, { getCuatrimestreActual } from '../../components/CuatrimestreSelect';
@@ -7,6 +8,7 @@ import SelectDark from '../../components/SelectDark';
 import api from '../../hooks/useApi';
 import GestionDisponibilidadLaboratorio from '../../components/GestionDisponibilidadLaboratorio';
 import AccionesTurnoLaboratorio from '../../components/AccionesTurnoLaboratorio';
+import { IconoSiga } from '../../components/IconoSiga';
 import { getApiErrorMessage } from '../../utils/apiError';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -47,7 +49,37 @@ const PERIODOS_SABATINOS = [
 
 // ─── Modal horario individual ──────────────────────────────────────────────────
 
-function ModalHorario({ labId, cuatrimestre, slot, onClose, onSave, preselect }) {
+const superficieHorario = 'rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-3 text-[color:var(--text-primary)]';
+const textoSecundario = 'text-xs text-[color:var(--text-secondary)]';
+const botonHorario = 'inline-flex items-center gap-2 rounded-lg border border-[var(--surface-border)] px-3 py-2 text-sm font-semibold transition-colors hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--accent-success-ui)] disabled:opacity-50';
+const botonPrimarioHorario = botonHorario + ' bg-emerald-700 !text-white';
+const estadosTurno = {
+  disponible: { etiqueta: 'Disponible', tono: 'bg-emerald-500/10 text-[color:var(--accent-success-ui)]', icono: 'activo' },
+  reservado: { etiqueta: 'Reservado', tono: 'bg-[rgba(59,130,246,0.12)]', icono: 'calendario' },
+  bloqueado: { etiqueta: 'Bloqueado', tono: 'bg-violet-500/10', icono: 'candado' },
+  sinTurno: { etiqueta: 'Sin turno habilitado', tono: 'bg-[var(--surface-panel-soft)] text-[color:var(--text-secondary)]', icono: 'servicio' },
+};
+
+function estadoTurno(slot) {
+  if (slot?.bloqueado) return 'bloqueado';
+  if (slot?.reservado) return 'reservado';
+  return slot?.activo ? 'disponible' : 'sinTurno';
+}
+
+function DialogoTurno({ titulo, children, onClose, ocupado = false }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current.showModal(); }, []);
+  return <dialog ref={ref} aria-label={titulo} onCancel={e => { e.preventDefault(); if (!ocupado) onClose(); }}
+    className={superficieHorario + ' m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg overflow-auto !p-4 shadow-xl backdrop:bg-black/50'}>
+    <header className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--surface-border)] pb-2">
+      <h2 className="text-lg font-bold">{titulo}</h2>
+      <button type="button" className={botonHorario} onClick={onClose} disabled={ocupado} aria-label="Cerrar diálogo">×</button>
+    </header>
+    {children}
+  </dialog>;
+}
+
+function ModalHorario({ labId, laboratorio, cuatrimestre, slot, onClose, onSave, preselect }) {
   const esEdicion = !!slot;
   const [form, setForm] = useState({
     laboratorio_id: labId,
@@ -109,94 +141,57 @@ function ModalHorario({ labId, cuatrimestre, slot, onClose, onSave, preselect })
     }
   };
 
-  return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-      <div className="glass w-full max-w-md shadow-2xl">
-        <div className="px-6 py-4 border-b border-white/5 flex items-center justify-between">
-          <h3 className="font-semibold text-white">{esEdicion ? 'Editar horario' : 'Nuevo horario'}</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-white">
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12"/>
-            </svg>
-          </button>
-        </div>
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div>
-            <label className="block text-sm text-slate-400 mb-1">Día de la semana</label>
-            <SelectDark
-              value={form.dia_semana}
-              onChange={v => handleChange({ target: { name: 'dia_semana', value: Number(v) } })}
-              options={DIAS.map((d, i) => ({ value: i, label: d }))}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm text-slate-400 mb-1">Hora inicio</label>
-              <SelectDark
-                value={form.hora_inicio}
-                onChange={v => handleChange({ target: { name: 'hora_inicio', value: v } })}
-                options={HORAS.map(h => ({ value: h, label: h }))}
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-slate-400 mb-1">Hora fin</label>
-              <SelectDark
-                value={form.hora_fin}
-                onChange={v => handleChange({ target: { name: 'hora_fin', value: v } })}
-                options={HORAS.filter(h => h > form.hora_inicio).map(h => ({ value: h, label: h }))}
-              />
-            </div>
-          </div>
-          {esEdicion && (
-            <label className="flex items-center gap-2 text-sm text-slate-400 cursor-pointer">
-              <input type="checkbox" name="activo" checked={form.activo} onChange={handleChange}
-                className="w-4 h-4 rounded accent-blue-600"/>
-              Horario activo
-            </label>
-          )}
-          {error && <p className="text-sm text-red-400 bg-red-900/30 border border-red-800 rounded-lg px-3 py-2">{error}</p>}
-          <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose}
-              className="flex-1 bg-gray-700 hover:bg-gray-600 text-white rounded-lg py-2.5 text-sm font-medium transition-colors">
-              Cancelar
-            </button>
-            <button type="submit" disabled={loading}
-              className="flex-1 bg-blue-600 hover:bg-blue-500 disabled:bg-blue-800 text-white rounded-lg py-2.5 text-sm font-semibold transition-colors">
-              {loading ? 'Guardando...' : (esEdicion ? 'Actualizar' : 'Crear')}
-            </button>
-          </div>
-          {/* Eliminar slot (solo si está libre y en edición) */}
-          {esEdicion && !slot.reservado && (
-            <div className="border-t border-white/5 pt-3 mt-1">
-              {!confirmarEliminar ? (
-                <button type="button" onClick={() => setConfirmarEliminar(true)}
-                  className="w-full text-red-400 hover:text-red-300 text-sm py-2 rounded-lg hover:bg-red-900/20 transition-colors border border-transparent hover:border-red-800">
-                  🗑 Eliminar este turno
-                </button>
-              ) : (
-                <div className="space-y-2">
-                  <p className="text-xs text-slate-400 text-center">¿Confirmar eliminación del turno?</p>
-                  <div className="flex gap-2">
-                    <button type="button" onClick={() => setConfirmarEliminar(false)}
-                      className="flex-1 bg-gray-700 text-gray-300 rounded-lg py-2 text-sm">
-                      No, cancelar
-                    </button>
-                    <button type="button" onClick={handleEliminar} disabled={eliminando}
-                      className="flex-1 bg-red-700 hover:bg-red-600 text-white rounded-lg py-2 text-sm font-semibold">
-                      {eliminando ? 'Eliminando...' : 'Sí, eliminar'}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </form>
+  return <DialogoTurno titulo={esEdicion ? 'Editar turno semanal' : 'Nuevo turno semanal'} onClose={onClose} ocupado={loading || eliminando}>
+    <form onSubmit={handleSubmit} className="space-y-3">
+      <div className="rounded-xl bg-[var(--surface-panel-soft)] p-3">
+        <p className="font-semibold">{laboratorio}</p><p className={textoSecundario}>Periodo {cuatrimestre}</p>
       </div>
-    </div>
-  );
+      <fieldset disabled={loading || eliminando || confirmarEliminar} className="space-y-3">
+        <label className="block text-sm font-medium">Día de la semana
+          <select className="input-dark mt-1" name="dia_semana" value={form.dia_semana} onChange={handleChange}>
+            {DIAS.map((d, i) => <option key={d} value={i}>{d}</option>)}
+          </select>
+        </label>
+        <div className="grid grid-cols-2 gap-3">
+          {[['hora_inicio', 'Hora de inicio'], ['hora_fin', 'Hora de término']].map(([campo, etiqueta]) =>
+            <label key={campo} className="block text-sm font-medium">{etiqueta}
+              <select className="input-dark mt-1" name={campo} value={form[campo]} onChange={handleChange}>
+                {[...new Set([...HORAS, form[campo]])].sort().filter(h =>
+                  campo !== 'hora_fin' || h > form.hora_inicio || h === form.hora_fin).map(h => <option key={h}>{h}</option>)}
+              </select>
+            </label>)}
+        </div>
+        {esEdicion && <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="activo" checked={form.activo} onChange={handleChange} className="size-4 accent-emerald-700" />
+          {form.activo ? 'Turno habilitado' : 'Turno deshabilitado'}
+        </label>}
+      </fieldset>
+      <p className={textoSecundario + ' rounded-xl border border-[var(--surface-border)] p-2'}>
+        El turno se repite cada semana del periodo seleccionado. Si hay reservaciones activas, gestiónalas antes de modificar la disponibilidad.
+      </p>
+      {error && <p role="alert" className="rounded-lg border border-red-500/30 p-2 text-sm">{error}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className={botonHorario} onClick={onClose} disabled={loading || eliminando}>Cancelar</button>
+        <button type="submit" className={botonPrimarioHorario} disabled={loading || eliminando || confirmarEliminar}>
+          {loading ? 'Guardando…' : esEdicion ? 'Guardar cambios' : 'Crear turno'}
+        </button>
+      </div>
+      {esEdicion && !slot.reservado && <div className="space-y-2 border-t border-[var(--surface-border)] pt-3">
+        {confirmarEliminar ? <>
+          <p role="status" className="text-sm">¿Eliminar el turno semanal del {DIAS[slot.dia_semana]} de {slot.hora_inicio} a {slot.hora_fin}?</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={botonHorario} disabled={eliminando} onClick={() => setConfirmarEliminar(false)}>Conservar turno</button>
+            <button type="button" className={botonHorario + ' bg-red-700 !text-white'} disabled={eliminando} onClick={handleEliminar}>
+              {eliminando ? 'Eliminando…' : 'Confirmar eliminación'}
+            </button>
+          </div>
+        </> : <button type="button" className={botonHorario + ' text-red-600 [body:not(.theme-day)_&]:text-red-300'} disabled={loading}
+          onClick={() => setConfirmarEliminar(true)}>Eliminar turno</button>}
+      </div>}
+    </form>
+  </DialogoTurno>;
 }
 
-// ─── Modal carga masiva de slots ───────────────────────────────────────────────
 
 function ModalBulk({ labId, cuatrimestre, onClose, onSave }) {
   const [dias, setDias]           = useState([0, 1, 2, 3, 4]);
@@ -1047,14 +1042,13 @@ function ModalDetalleBloqueo({ slot, onClose, onDesbloqueado }) {
 
 export default function Horarios() {
   const { usuario }                   = useAuth();
-  const { themeKey }                  = useTheme();
-  const isDay                         = themeKey === 'day';
   const esSuperAdmin                  = usuario?.rol === 'SUPER_ADMIN';
   const [labs, setLabs]               = useState([]);
   const [labSeleccionado, setLabSeleccionado] = useState('');
   const [cuatrimestre, setCuatrimestre] = useState(getCuatrimestreActual);
   const [horarios, setHorarios]       = useState([]);
   const [loading, setLoading]         = useState(false);
+  const [errorHorarios, setErrorHorarios] = useState('');
   const [modalNuevo, setModalNuevo]     = useState(false);
   const [modalBulk, setModalBulk]       = useState(false);
   const [modalUtecan, setModalUtecan]   = useState(false);
@@ -1068,12 +1062,14 @@ export default function Horarios() {
   const [isDragging, setIsDragging]     = useState(false);
   const [dragStartKey, setDragStartKey] = useState(null);
   const [selectedCells, setSelectedCells] = useState(new Set());
+  const omitirClicArrastre = useRef(false);
 
-
-  const laboratorioValido = labs.some(lab => Number(lab.id) === Number(labSeleccionado));
-  const esQuimica = ['QUIMICA','AGROINDUSTRIA'].includes((labs.find(l=>String(l.id)===String(labSeleccionado))?.categoria||'').toUpperCase());
+  const laboratorio = labs.find(lab => Number(lab.id) === Number(labSeleccionado));
+  const laboratorioValido = Boolean(laboratorio);
+  const esQuimica = ['QUIMICA','AGROINDUSTRIA'].includes((laboratorio?.categoria || '').toUpperCase());
   const puedeGestionarQuimica = laboratorioValido && esQuimica && (esSuperAdmin || (['LAB_ADMIN','RESPONSABLE_LAB'].includes(usuario?.rol) && Number(usuario?.laboratorio_id)===Number(labSeleccionado)));
-  useEffect(()=>{setSlotAcciones(null);setSolicitudBloqueo(null);setSlotDetalle(null);setSlotEditar(null);setSlotBloquear(null);setSlotBloqueo(null);},[labSeleccionado]);
+  const puedeEditar = esSuperAdmin || (usuario?.rol === 'LAB_ADMIN' && Number(usuario.laboratorio_id) === Number(labSeleccionado));
+  useEffect(()=>{setSlotAcciones(null);setSolicitudBloqueo(null);setSlotDetalle(null);setSlotEditar(null);setSlotBloquear(null);setSlotBloqueo(null);},[labSeleccionado, cuatrimestre]);
   const abrirBloqueoDisponibilidad = slot => {
     setIsDragging(false);setSelectedCells(new Set());setSlotAcciones(null);
     setSolicitudBloqueo({...slot,laboratorio_id:Number(labSeleccionado)});
@@ -1093,6 +1089,7 @@ export default function Horarios() {
   }, []);
 
   const cargarHorarios = useCallback(async () => {
+    setErrorHorarios('');
     if (!laboratorioValido || !cuatrimestre) { setHorarios([]); return; }
     setLoading(true);
     try {
@@ -1100,6 +1097,8 @@ export default function Horarios() {
         `/horarios?laboratorio_id=${labSeleccionado}&cuatrimestre=${encodeURIComponent(cuatrimestre)}&solo_activos=true`
       );
       setHorarios(data);
+    } catch (err) {
+      setErrorHorarios(getApiErrorMessage(err, 'No se pudieron cargar los horarios.'));
     } finally {
       setLoading(false);
     }
@@ -1111,7 +1110,9 @@ export default function Horarios() {
   useEffect(() => {
     const onMouseUp = () => {
       // Capa 1: Super admin nunca usa arrastre para crear — su click abre modal de bloqueo
-      if (isDragging && selectedCells.size > 0 && !esSuperAdmin && !puedeGestionarQuimica) {
+      if (isDragging && selectedCells.size > 1 && !esSuperAdmin && !puedeGestionarQuimica) {
+        omitirClicArrastre.current = true;
+        window.setTimeout(() => { omitirClicArrastre.current = false; }, 0);
         // Extract hour range from selected cells
         const keys = Array.from(selectedCells);
         const horas = [...new Set(keys.map(k => k.split('|')[0]))].sort();
@@ -1119,11 +1120,15 @@ export default function Horarios() {
         if (horas.length > 0 && dias.length === 1) {
           // Single-day drag: open quick create modal for that day+range
           const horaInicio = horas[0];
-          const horaFin    = horaFinMap[horas[horas.length - 1]] || horas[horas.length - 1];
           const diaNum     = dias[0];
+          const ultimaHora = horas[horas.length - 1];
+          const horaFin = horarios.find(turno => turno.dia_semana === diaNum && turno.hora_inicio === ultimaHora)?.hora_fin ??
+            (diaNum === 5 ? PERIODOS_SABATINOS : PERIODOS_UTECAN).find(periodo => periodo.inicio === ultimaHora)?.fin;
+          if (horaFin) {
           setSlotEditar(null);
           // Pre-fill modal
           setModalNuevo({ preselect: { dia_semana: diaNum, hora_inicio: horaInicio, hora_fin: horaFin } });
+          }
         }
       }
       setIsDragging(false);
@@ -1132,7 +1137,7 @@ export default function Horarios() {
     };
     document.addEventListener('mouseup', onMouseUp);
     return () => document.removeEventListener('mouseup', onMouseUp);
-  }, [isDragging, selectedCells, esSuperAdmin, puedeGestionarQuimica]); // horaFinMap se captura en renderCell, no aquí
+  }, [horarios, isDragging, selectedCells, esSuperAdmin, puedeGestionarQuimica]);
 
 
   // Construir grid: { "08:00": { 0: horario|null, 1: horario|null, ... } }
@@ -1148,318 +1153,113 @@ export default function Horarios() {
       horaFinMap[h.hora_inicio] = h.hora_fin;
     }
   });
-  const horasConSlots = Object.keys(grid).sort();
-
-  const handleDesactivar = async (id) => {
-    try {
-      await api.delete(`/horarios/${id}`);
-      cargarHorarios();
-    } catch (err) {
-      alert(getApiErrorMessage(err, 'Error al desactivar'));
-    }
-  };
+  PERIODOS_SABATINOS.forEach(({ inicio, fin }) => { horaFinMap[inicio] ??= fin; });
+  const horasConSlots = Object.keys(horaFinMap).sort();
+  const disponibles = horarios.filter(h => estadoTurno(h) === 'disponible').length;
+  const reservados = horarios.filter(h => estadoTurno(h) === 'reservado').length;
+  const bloqueados = horarios.filter(h => estadoTurno(h) === 'bloqueado').length;
+  const ocupacion = disponibles + reservados ? Math.round(reservados / (disponibles + reservados) * 100) + '%' : '—';
 
   return (
     <AdminLayout>
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-white">Horarios</h1>
-          <p className="text-slate-400 text-sm mt-0.5">Disponibilidad del cuatrimestre por laboratorio</p>
+          <h1 className="text-2xl font-bold">Horarios de laboratorio</h1>
+          <p className={textoSecundario}>Disponibilidad semanal del cuatrimestre por laboratorio.</p>
         </div>
-        <div className="flex gap-2 flex-wrap">
-          {/* Botón estrella: períodos UTECAN */}
-          <button onClick={() => setModalUtecan(true)} disabled={!laboratorioValido}
-            className="flex items-center gap-2 text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition-all disabled:opacity-40"
-            title="Carga automática de los 8 períodos académicos UTECAN"
-            style={{
-              background: 'rgba(16,185,129,0.20)',
-              border: '1px solid rgba(16,185,129,0.35)',
-              boxShadow: '0 0 14px rgba(16,185,129,0.15)',
-            }}
-            onMouseEnter={e => { if (!e.currentTarget.disabled) { e.currentTarget.style.background='rgba(16,185,129,0.35)'; e.currentTarget.style.boxShadow='0 0 20px rgba(16,185,129,0.30)'; } }}
-            onMouseLeave={e => { e.currentTarget.style.background='rgba(16,185,129,0.20)'; e.currentTarget.style.boxShadow='0 0 14px rgba(16,185,129,0.15)'; }}>
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-            </svg>
-            Períodos UTECAN
-          </button>
-          <button onClick={() => setModalBulk(true)} disabled={!laboratorioValido}
-            className="flex items-center gap-2 text-slate-300 px-4 py-2.5 rounded-xl text-sm font-medium transition-all disabled:opacity-40"
-            style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.10)' }}
-            onMouseEnter={e => e.currentTarget.style.background='rgba(255,255,255,0.10)'}
-            onMouseLeave={e => e.currentTarget.style.background='rgba(255,255,255,0.05)'}>
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
-            </svg>
-            Carga masiva
-          </button>
-          <button onClick={() => setModalNuevo(true)} disabled={!laboratorioValido}
-            className="flex items-center gap-2 btn-blue px-4 py-2.5 text-sm font-semibold disabled:opacity-40">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4"/>
-            </svg>
-            Nuevo turno
-          </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={botonHorario} disabled={!laboratorioValido} onClick={() => setModalUtecan(true)}><IconoSiga tipo="calendario" />Plantilla UTECAN</button>
+          <button type="button" className={botonHorario} disabled={!laboratorioValido} onClick={() => setModalBulk(true)}>Carga masiva</button>
+          <button type="button" className={botonPrimarioHorario} disabled={!laboratorioValido} onClick={() => setModalNuevo(true)}>Nuevo turno</button>
+        </div>
+      </header>
+
+      <div className={superficieHorario + ' mb-3 flex flex-wrap items-end gap-3'}>
+        <div className="min-w-52 flex-1">
+          <p className={textoSecundario}>Laboratorio</p>
+          <SelectDark value={labSeleccionado} onChange={v => setLabSeleccionado(Number(v))}
+            options={labs.map(l => ({ value: l.id, label: l.nombre }))} />
+        </div>
+        <div className="min-w-44">
+          <p className={textoSecundario}>Periodo escolar</p>
+          <CuatrimestreSelect value={cuatrimestre} onChange={setCuatrimestre} />
         </div>
       </div>
 
-      {/* Filtros */}
-      <div className="flex flex-wrap items-center gap-3 mb-6 rounded-xl p-4"
-        style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', backdropFilter: 'blur(12px)', position: 'relative', zIndex: 2 }}>
-        <div>
-          <label className="block text-xs text-slate-400 mb-1">Laboratorio</label>
-          <SelectDark
-            value={labSeleccionado}
-            onChange={v => setLabSeleccionado(Number(v))}
-            className="min-w-[180px]"
-            options={labs.map(l => ({ value: l.id, label: l.nombre }))}
-          />
-        </div>
-        <div className="flex items-end pb-0.5 gap-2">
-          <span className="text-xs text-slate-500">Cuatrimestre</span>
-          <span className="text-xs font-semibold px-2.5 py-1 rounded-full"
-            style={{
-              background: isDay ? '#DBEAFE' : 'rgba(59,130,246,0.15)',
-              color: isDay ? '#1D4ED8' : '#93C5FD',
-              border: '1px solid rgba(59,130,246,0.35)',
-            }}>
-            📅 {cuatrimestre}
-          </span>
-        </div>
-        <div className="flex items-end pb-0.5">
-          <div className="flex items-center gap-4 text-xs text-slate-400 flex-wrap">
-            <span className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded bg-green-700 inline-block"></span> Libre (arrastra para crear)
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded bg-purple-700 inline-block"></span> Bloqueado
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {puedeGestionarQuimica && <GestionDisponibilidadLaboratorio key={labSeleccionado} laboratorioId={labSeleccionado} turnoSeleccionado={solicitudBloqueo} onActualizado={cargarHorarios}/>}
-      {/* Grid semanal */}
-      {cargandoLabs || loading ? (
-        <div className="flex items-center justify-center py-16">
-          <svg className="animate-spin w-6 h-6 text-blue-400" fill="none" viewBox="0 0 24 24">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"/>
-          </svg>
-        </div>
-      ) : errorLabs || !laboratorioValido ? (
-        <div className="text-center py-16 text-slate-400" role="status">
-          <p>{errorLabs || (labs.length ? 'Selecciona un laboratorio disponible para consultar y crear horarios.' : 'No tienes laboratorios activos disponibles. Solicita revisar tu asignación.')}</p>
-        </div>
-      ) : horasConSlots.length === 0 ? (
-        <div className="text-center py-16 text-slate-500">
-          <svg className="w-12 h-12 mx-auto mb-3 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-              d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-          </svg>
-          <p>No hay horarios definidos para este laboratorio y cuatrimestre</p>
-          <button onClick={() => setModalBulk(true)}
-            className="mt-3 text-blue-400 hover:text-blue-300 text-sm underline">
-            Crear con carga masiva
-          </button>
-        </div>
-      ) : (
-        <div className="rounded-2xl overflow-hidden"
-          style={{ background: 'rgb(2 6 23)', border: '1px solid rgba(255,255,255,0.06)' }}>
-          <TimeGrid
-            dias={[0,1,2,3,4,5]}
-            horas={horasConSlots}
-            horaFinMap={horaFinMap}
-            showBreak={true}
+      {puedeGestionarQuimica && <GestionDisponibilidadLaboratorio key={labSeleccionado} laboratorioId={labSeleccionado}
+        turnoSeleccionado={solicitudBloqueo} onActualizado={cargarHorarios} />}
+      {cargandoLabs || loading ? <p role="status" className={superficieHorario}>Consultando horarios…</p> :
+      errorLabs || errorHorarios || !laboratorioValido ? <p role="alert" className={superficieHorario}>
+        {errorLabs || errorHorarios || (labs.length ? 'Selecciona un laboratorio disponible para consultar sus horarios.' :
+          'No tienes laboratorios activos disponibles. Solicita revisar tu asignación.')}
+      </p> : <>
+        {horarios.length === 0 && <div className={superficieHorario + ' mb-3 flex flex-wrap items-center justify-between gap-2'}>
+          <p className={textoSecundario}>No hay turnos habilitados en este periodo.</p>
+          <button type="button" className={botonHorario} onClick={() => setModalBulk(true)}>Crear con carga masiva</button>
+        </div>}
+        <dl className={superficieHorario + ' mb-3 flex flex-wrap gap-x-6 gap-y-2'}>
+          <div><dt className={textoSecundario}>Turnos disponibles</dt><dd className="text-lg font-bold tabular-nums">{disponibles}</dd></div>
+          <div><dt className={textoSecundario}>Turnos reservados</dt><dd className="text-lg font-bold tabular-nums">{reservados}</dd></div>
+          {bloqueados > 0 && <div><dt className={textoSecundario}>Turnos bloqueados</dt><dd className="text-lg font-bold tabular-nums">{bloqueados}</dd></div>}
+          <div><dt className={textoSecundario}>Ocupación de turnos</dt><dd className="text-lg font-bold tabular-nums">{ocupacion}</dd>
+            <dd className={textoSecundario}>Reservados ÷ (disponibles + reservados). Excluye bloqueados.</dd></div>
+        </dl>
+        <section className={superficieHorario + ' !p-0'}>
+          <ul aria-label="Leyenda de estados" className="flex flex-wrap gap-2 px-3 py-2 text-xs">
+            {Object.entries(estadosTurno).map(([id, { etiqueta, tono }]) =>
+              <li key={id} className={'rounded-lg border px-2 py-1 ' + tono}>{etiqueta}</li>)}
+          </ul>
+          <TimeGrid compacto dias={[0, 1, 2, 3, 4, 5]} horas={horasConSlots} horaFinMap={horaFinMap} showBreak
             renderCell={(dia, hora) => {
-              const slot = grid[hora]?.[dia];
-              if (!slot) {
-                return (
-                  <div className="h-full rounded-lg border border-dashed border-white/[0.07] opacity-40"
-                    style={{ background: 'rgba(255,255,255,0.015)', minHeight: '40px' }} />
-                );
-              }
-              const esReservado = slot.reservado;
-              const esInactivo  = !slot.activo;
-              const esBloqueado = slot.bloqueado;
-              const esDisputa   = slot.reservacion?.estado === 'EN_DISPUTA';
-              const res         = slot.reservacion;
-              const bloqueo     = slot.bloqueo;
-              const cellKey     = `${hora}|${dia}`;
-              const isSelecting = selectedCells.has(cellKey);
-              // Estilos adaptativos día/noche para cada estado
-              const cellStyle = (() => {
-                if (isSelecting)  return { background: isDay ? 'rgba(59,130,246,0.15)' : 'rgba(59,130,246,0.2)', border: '1px solid rgba(59,130,246,0.5)' };
-                if (esInactivo)   return { background: isDay ? '#f1f5f9' : 'rgba(255,255,255,0.015)', border: isDay ? '1px dashed #cbd5e1' : '1px dashed rgba(255,255,255,0.1)', opacity: 0.5 };
-                if (esBloqueado)  return { background: isDay ? '#f5f3ff' : 'rgba(109,40,217,0.15)', border: isDay ? '1px solid #ddd6fe' : '1px solid rgba(139,92,246,0.3)' };
-                if (esDisputa)    return { background: isDay ? '#fffbeb' : 'rgba(120,53,15,0.35)',   border: isDay ? '1px solid #fde68a' : '1px solid rgba(251,191,36,0.3)', borderLeft: isDay ? '3px solid #f59e0b' : '3px solid #f59e0b' };
-                if (esReservado)  return { background: isDay ? '#f8fafc' : '#1e2d3d', border: isDay ? '1px solid #e2e8f0' : '1px solid #334155', borderLeft: isDay ? '3px solid #3b82f6' : '3px solid #3b82f6' };
-                // libre
-                return { background: isDay ? '#f8fafc' : 'rgba(16,185,129,0.04)', border: isDay ? '1px solid #e2e8f0' : '1px dashed rgba(74,222,128,0.2)' };
-              })();
-              const cellCursor = esInactivo ? 'default' : esReservado || esBloqueado || esDisputa ? 'pointer' : esSuperAdmin ? 'pointer' : 'crosshair';
-              const abrirBloqueo = (event) => {
-                event?.preventDefault();
-                event?.stopPropagation();
-                setIsDragging(false);
-                setDragStartKey(null);
-                setSelectedCells(new Set());
-                setSlotBloqueo(slot);
-              };
-
-              return (
-                <div
-                  className="rounded-lg px-2 py-1.5 flex flex-col gap-0.5 transition-all group select-none h-full"
-                  style={{ ...cellStyle, cursor: cellCursor }}
-                  onMouseEnter={e => { if (!esInactivo) e.currentTarget.style.filter = 'brightness(0.96)'; }}
-                  onMouseLeave={e => { e.currentTarget.style.filter = 'none'; }}
-                  onMouseDown={e => {
-                    // Super admin usa click para bloquear, no para arrastre de creación
-                    if (esInactivo || esBloqueado || esReservado || esSuperAdmin || puedeGestionarQuimica) return;
-                    e.preventDefault();
-                    setIsDragging(true);
-                    setDragStartKey(cellKey);
-                    setSelectedCells(new Set([cellKey]));
-                  }}
-                  onMouseEnter={() => {
-                    if (!isDragging) return;
-                    const startDia = dragStartKey?.split('|')[1];
-                    if (startDia !== String(dia)) return;
+              const directo = grid[hora]?.[dia];
+              const slot = directo ?? horarios.find(turno => turno.dia_semana === dia && turno.activo &&
+                turno.hora_inicio < hora && turno.hora_fin > hora);
+              const inicio = slot?.hora_inicio ?? hora;
+              const finFila = horaFinMap[hora];
+              const fin = slot?.hora_fin ?? (dia === 5 ? PERIODOS_SABATINOS : PERIODOS_UTECAN).find(p => p.inicio === hora)?.fin ?? finFila;
+              const estado = estadoTurno(slot);
+              const { etiqueta, tono, icono } = estadosTurno[estado];
+              const res = slot?.reservacion;
+              const cellKey = hora + '|' + dia;
+              const arrastrable = directo && estado === 'disponible' && puedeEditar && !esSuperAdmin && !puedeGestionarQuimica;
+              return <button type="button" aria-haspopup="dialog"
+                aria-label={[DIAS[dia], inicio + '–' + fin, etiqueta, res?.materia, slot && !directo && 'Continuación'].filter(Boolean).join(', ')}
+                className={botonHorario + ' !flex min-h-12 w-full !items-start !justify-start !px-2 !py-1.5 text-left ' +
+                  tono + (selectedCells.has(cellKey) ? ' ring-2 ring-inset ring-emerald-500' : '')}
+                onMouseDown={e => {
+                  if (e.button !== 0 || !arrastrable) return;
+                  setIsDragging(true); setDragStartKey(cellKey); setSelectedCells(new Set([cellKey]));
+                }}
+                onMouseEnter={() => {
+                  if (isDragging && dragStartKey?.split('|')[1] === String(dia)) {
                     setSelectedCells(prev => new Set([...prev, cellKey]));
-                  }}
-                  onClick={event => {
-                    if (esInactivo) return;
-                    if (esBloqueado) { abrirBloqueo(event); return; }
-                    if (isDragging) return;
-                    if (esReservado) { setSlotDetalle(slot); return; }
-                    if (puedeGestionarQuimica) {setSlotAcciones(slot);return;}
-                    setSlotEditar(slot);
-                  }}>
-
-                  {/* Bloqueado */}
-                  {esBloqueado && (
-                    <>
-                      <p className="text-xs font-semibold leading-tight" style={{ color: isDay ? '#7c3aed' : '#c4b5fd' }}>🔒 Bloqueado</p>
-                      {bloqueo && (
-                        <p className="text-xs leading-tight truncate" style={{ color: isDay ? '#8b5cf6' : 'rgba(196,181,253,0.7)' }}>{bloqueo.motivo}</p>
-                      )}
-                      <button
-                        type="button"
-                        onClick={abrirBloqueo}
-                        className="mt-auto w-full rounded-md px-2 py-1 text-xs font-semibold transition-colors"
-                        style={{
-                          color: isDay ? '#6d28d9' : '#f5f3ff',
-                          background: isDay ? '#ede9fe' : 'rgba(139,92,246,0.28)',
-                          border: isDay ? '1px solid #c4b5fd' : '1px solid rgba(196,181,253,0.4)',
-                        }}
-                        title="Ver el bloqueo y habilitar este horario"
-                      >
-                        Desbloquear
-                      </button>
-                    </>
-                  )}
-
-                  {/* Libre / inactivo */}
-                  {!esBloqueado && !esReservado && (
-                    <>
-                      <span className="text-xs font-mono leading-tight" style={{ color: isDay ? '#10b981' : '#4ade80' }}>
-                        {slot.hora_inicio}–{slot.hora_fin}
-                      </span>
-                      <div className="flex items-center justify-between mt-auto">
-                        {(esSuperAdmin || puedeGestionarQuimica) ? (
-                          <div className="flex items-center gap-1">
-                            <button type="button" onClick={ev=>{ev.stopPropagation();if(puedeGestionarQuimica)setSlotAcciones(slot);else setSlotEditar(slot);}} className="inline-flex items-center gap-1 text-xs transition-opacity"
-                              style={{ color: isDay ? '#64748b' : '#94a3b8' }}>
-                              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5M18.5 2.5a2.121 2.121 0 113 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                              </svg>
-                              {puedeGestionarQuimica ? 'Administrar' : 'Editar'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(ev) => {
-                                ev.stopPropagation();
-                                setIsDragging(false);
-                                setSelectedCells(new Set());
-                                if(puedeGestionarQuimica) abrirBloqueoDisponibilidad(slot); else setSlotBloquear(slot);
-                              }}
-                              className="inline-flex items-center gap-1 text-xs rounded-md px-1.5 py-0.5 transition-colors"
-                              style={{
-                                color: isDay ? '#7c3aed' : '#c4b5fd',
-                                background: isDay ? '#f5f3ff' : 'rgba(109,40,217,0.16)',
-                                border: `1px solid ${isDay ? '#ddd6fe' : 'rgba(139,92,246,0.28)'}`,
-                              }}
-                              title="Bloquear turno">
-                              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
-                              </svg>
-                              Bloquear
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="hidden group-hover:inline-flex text-xs" style={{ color: isDay ? '#94a3b8' : '#475569' }}>Libre</span>
-                        )}
-                        {!esInactivo && !esSuperAdmin && (
-                          <button
-                            onClick={(ev) => { ev.stopPropagation(); handleDesactivar(slot.id); }}
-                            className="hidden group-hover:block hover:text-red-400 transition-colors"
-                            style={{ color: isDay ? '#94a3b8' : '#475569' }}
-                            title="Desactivar">
-                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12"/>
-                            </svg>
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  )}
-
-                  {/* Reservado */}
-                  {!esBloqueado && esReservado && res && (
-                    <>
-                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '4px' }}>
-                        <p className="text-xs font-semibold leading-tight line-clamp-2"
-                          style={{ flex: 1, minWidth: 0, color: isDay ? '#111827' : '#ffffff' }}>
-                          {res.materia}
-                        </p>
-                        {res.grupo && (
-                          <span className="text-[9px] font-semibold leading-none mt-0.5"
-                            style={{ flexShrink: 0, whiteSpace: 'nowrap', color: isDay ? '#6b7280' : '#64748b' }}>
-                            {res.grupo}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs leading-tight line-clamp-1 mt-0.5"
-                        style={{ color: isDay ? '#4b5563' : '#cbd5e1' }}>
-                        {res.docente_nombre
-                          ? res.docente_nombre.toLowerCase().replace(/(?:^|\s)\S/g, c => c.toUpperCase())
-                          : '—'}
-                      </p>
-                    </>
-                  )}
-                </div>
-              );
+                  }
+                }}
+                onClick={() => {
+                  if (omitirClicArrastre.current) return;
+                  if (estado === 'reservado') { setSlotDetalle(slot); return; }
+                  if (estado === 'bloqueado') { setSlotBloqueo(slot); return; }
+                  setSlotAcciones({ slot, dia, hora: inicio, fin });
+                }}>
+                <IconoSiga tipo={icono} />
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold">{etiqueta}{res?.estado === 'EN_DISPUTA' ? ' · En disputa' : ''}{slot && !directo ? ' · Continuación' : ''}</span>
+                  {res?.materia && <span className="block break-words text-sm font-semibold">{res.materia}</span>}
+                  {res && <span className={'block break-words ' + textoSecundario}>{[res.docente_nombre, res.grupo].filter(Boolean).join(' · ')}</span>}
+                  {slot?.bloqueo?.motivo && <span className={'block break-words ' + textoSecundario}>{slot.bloqueo.motivo}</span>}
+                  {fin !== finFila && <span className={'block tabular-nums ' + textoSecundario}>Hasta {fin}</span>}
+                </span>
+              </button>;
             }}
           />
-        </div>
-      )}
-
-      {/* Stats */}
-      {horarios.length > 0 && (
-        <div className="flex gap-4 mt-4 text-sm text-slate-500 flex-wrap">
-          <span>{horarios.filter(h => h.activo && !h.reservado && !h.bloqueado).length} libres</span>
-          <span className="text-blue-400">{horarios.filter(h => h.reservado && !h.bloqueado).length} reservados</span>
-          {horarios.some(h => h.bloqueado) && (
-            <span className="text-purple-400">{horarios.filter(h => h.bloqueado).length} bloqueados</span>
-          )}
-        </div>
-      )}
+        </section>
+      </>}
 
       {/* Modales */}
       {laboratorioValido && (modalNuevo || slotEditar) && (
         <ModalHorario
           labId={labSeleccionado}
+          laboratorio={laboratorio.nombre}
           cuatrimestre={cuatrimestre}
           slot={slotEditar}
           preselect={typeof modalNuevo === 'object' ? modalNuevo.preselect : null}
@@ -1493,7 +1293,25 @@ export default function Horarios() {
           onBloquear={() => { if(puedeGestionarQuimica) abrirBloqueoDisponibilidad(slotDetalle); else setSlotBloquear(slotDetalle); setSlotDetalle(null); }}
         />
       )}
-      {slotAcciones && puedeGestionarQuimica && <AccionesTurnoLaboratorio turno={slotAcciones} onClose={()=>setSlotAcciones(null)} onEditar={()=>{setSlotEditar(slotAcciones);setSlotAcciones(null);}} onBloquear={()=>abrirBloqueoDisponibilidad(slotAcciones)}/>}
+      {slotAcciones?.slot && puedeGestionarQuimica ? <AccionesTurnoLaboratorio turno={slotAcciones.slot}
+        onClose={() => setSlotAcciones(null)} onEditar={() => { setSlotEditar(slotAcciones.slot); setSlotAcciones(null); }}
+        onBloquear={() => abrirBloqueoDisponibilidad(slotAcciones.slot)} /> :
+      slotAcciones && <DialogoTurno titulo={DIAS[slotAcciones.dia] + ', ' + slotAcciones.hora + '–' + slotAcciones.fin}
+        onClose={() => setSlotAcciones(null)}>
+        <p className={textoSecundario}>{laboratorio?.nombre} · {cuatrimestre}</p>
+        <p className="my-3 text-sm font-semibold">{estadosTurno[estadoTurno(slotAcciones.slot)].etiqueta}</p>
+        {slotAcciones.slot ? <div className="flex flex-wrap gap-2">
+          <Link className={botonPrimarioHorario} to={'/admin/reservaciones?laboratorio_id=' + labSeleccionado +
+            '&cuatrimestre=' + encodeURIComponent(cuatrimestre)}>Ir a Reservaciones</Link>
+          {puedeEditar && <button type="button" className={botonHorario} onClick={() => { setSlotEditar(slotAcciones.slot); setSlotAcciones(null); }}>Editar turno</button>}
+          {puedeEditar && !esQuimica && <button type="button" className={botonHorario} onClick={() => {
+            setSlotBloquear(slotAcciones.slot); setSlotAcciones(null);
+          }}>Bloquear turno</button>}
+        </div> : puedeEditar && <button type="button" className={botonPrimarioHorario} onClick={() => {
+          setModalNuevo({ preselect: { dia_semana: slotAcciones.dia, hora_inicio: slotAcciones.hora, hora_fin: slotAcciones.fin } });
+          setSlotAcciones(null);
+        }}>Habilitar turno</button>}
+      </DialogoTurno>}
       {slotBloquear && !esQuimica && (
         <ModalBloquear
           slot={slotBloquear}
