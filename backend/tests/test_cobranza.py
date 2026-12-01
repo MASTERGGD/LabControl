@@ -449,12 +449,17 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert client.post(url_banco + "/eventos/solicitar", json=datos).status_code == 200
         actor = responsable
         assert client.post(url_banco + "/eventos/autorizar", json=nota).json()["situacion_bancaria"] == "PENDIENTE"
+        vigencia = client.get(ruta + "/pagos", params={"medio": "TRANSFERENCIA", "concepto_id": concepto["id"]}).json()["vigencia"]
+        assert (vigencia["ingresos_centavos"], vigencia["cancelados_centavos"], vigencia["cancelaciones"],
+                vigencia["devoluciones_pendientes_centavos"]) == (0, 35000, 1, 35000)
         assert client.post(url_banco + "/eventos/devolver_banco", json=nota).status_code == 403
         actor = cajero
         assert client.post(url_banco + "/eventos/devolver", json=nota).status_code == 409
         devolucion = {**nota, "referencia_bancaria": "REEMBOLSO 321"}
         assert client.post(url_banco + "/eventos/devolver_banco", json=devolucion).json()["situacion_bancaria"] == "DEVUELTO"
         assert client.post(url_banco + "/eventos/devolver_banco", json=devolucion).status_code == 409
+        assert client.get(ruta + "/pagos", params={"q": transferencia_registrada["folio"]}).json()[
+            "vigencia"]["devoluciones_pendientes_centavos"] == 0
         assert client.get(ruta + "/caja").json()["turno"]["esperado_centavos"] == 25500
         segundo_cierre = ruta + f"/caja/{siguiente['id']}/cerrar"
         conteo = {"esperado_centavos": 25500, "contado_centavos": 25500}
@@ -467,6 +472,35 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert sin_turno.status_code == 200, sin_turno.text
         assert sin_turno.json()["turno_id"] is None
         assert client.post(segundo_cierre, json=conteo).json() == segundo_corte
+
+        actor = responsable
+        otro = client.post(ruta + "/conceptos", json={"nombre": "Credencial", "importe_centavos": 15000}).json()
+        actor = cajero
+        turno_incidencia = client.post(ruta + "/caja/abrir", json={"operacion": str(uuid4()), "fondo_centavos": 0}).json()
+        efectivo = client.post(ruta + "/pagos", json={
+            "operacion": str(uuid4()), "alumno_id": alumno.id, "concepto_id": otro["id"],
+            "importe_centavos": 15000, "recibido_centavos": 15000, "medio": "EFECTIVO",
+        }).json()
+        url_incidencia = ruta + f"/pagos/{efectivo['id']}"
+        incidencia = {**datos, "efectivo_no_recibido": True}
+        assert client.post(url_banco + "/eventos/solicitar", json=incidencia).status_code == 422
+        assert client.post(url_incidencia + "/eventos/solicitar", json=incidencia).json()["situacion_efectivo"] == "NO_RECIBIDO"
+        vigente = client.get(ruta + "/pagos", params={"concepto_id": otro["id"], "medio": "EFECTIVO"}).json()
+        assert vigente["vigencia"]["ingresos_centavos"] == 15000
+        actor = responsable
+        assert client.post(url_incidencia + "/eventos/autorizar", json=nota).json()["estado"] == "CANCELADO"
+        assert client.put(ruta + f"/conceptos/{otro['id']}", json={"nombre": "Credencial", "activo": False}).status_code == 200
+        actor = cajero
+        historico = client.get(ruta + "/pagos", params={"concepto_id": otro["id"], "medio": "EFECTIVO"}).json()
+        assert {"id": otro["id"], "nombre": "Credencial"} in historico["conceptos"]
+        assert [pago["id"] for pago in historico["recibos"]] == [efectivo["id"]]
+        assert historico["vigencia"]["ingresos_centavos"] == 0
+        assert historico["vigencia"]["cancelados_centavos"] == 15000
+        assert historico["vigencia"]["devoluciones_pendientes_centavos"] == 0
+        assert client.post(url_incidencia + "/eventos/devolver", json=nota).status_code == 409
+        assert client.post(ruta + f"/caja/{turno_incidencia['id']}/cerrar", json={
+            "esperado_centavos": 15000, "contado_centavos": 0, "nota": "Incidencia asentada",
+        }).json()["diferencia_centavos"] == -15000
 
         motor = db.get_bind()
         identidad = SimpleNamespace(id=cajero.id, departamento_id=area.id, rol=cajero.rol, nombre=cajero.nombre)

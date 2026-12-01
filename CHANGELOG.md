@@ -4,6 +4,16 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Historial por concepto y solicitud de cancelación — 2026-11-30
+
+El historial combina el filtro de concepto con el método y los demás criterios. Incluye conceptos inactivos con recibos visibles y conserva las operaciones canceladas. Los indicadores distinguen ingresos y descuentos vigentes, cancelaciones, importe cancelado y devoluciones pendientes. El menú de cada fila ofrece una sola opción para abrir el PDF.
+
+La solicitud muestra folio, concepto, importe, motivo y justificación. Otra persona autorizada aprueba la cancelación y cualquier devolución se registra por separado. Una declaración de efectivo no recibido queda auditada como incidencia y no genera una salida de caja. El folio original se conserva y la operación corregida sigue disponible después de autorizar.
+
+Pasaron 10 pruebas de interfaz, 4 de API y la compilación Vite. Sin migraciones. Pendiente confirmar el despliegue y revisar el flujo con cuentas autorizadas.
+
+---
+
 ## [Preparado] — Confirmación del cobro y siguiente pago — 2026-11-30
 
 Después de registrar o recuperar un cobro, el recibo ocupaba una sección debajo del formulario vacío. Cobranza muestra una confirmación independiente con el folio, el importe y las opciones de imprimir, descargar el PDF, registrar otro pago e ir al historial filtrado por ese folio. El siguiente cobro comienza con el formulario limpio y el foco en la búsqueda del estudiante.

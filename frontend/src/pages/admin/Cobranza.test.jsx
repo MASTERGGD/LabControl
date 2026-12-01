@@ -276,7 +276,9 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     if (url === '/cobranza') return Promise.resolve({ data: [{ id: 1 }] });
     if (url.endsWith('/caja')) return Promise.resolve({ data: { requiere_turno: false, turno: null } });
     if (url.endsWith('/conceptos')) return Promise.resolve({ data: [] });
-    return Promise.resolve({ data: { recibos: [recibo], siguiente: 12,
+    if (url.endsWith('/12/detalle')) return Promise.resolve({ data: { ...recibo, eventos: [], situacion_efectivo: 'SIN_DEVOLUCION' } });
+    return Promise.resolve({ data: { recibos: [recibo], siguiente: 12, conceptos: [{ id: 8, nombre: 'Reinscripción' }],
+      facultades: { solicitar: true },
       resumen: { cantidad: 31, importe_centavos: 465000, promedio_centavos: 15000 },
       beneficios: { descuento_centavos: 15000, exenciones: 1 } } });
   });
@@ -289,7 +291,7 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     await act(async () => boton('Hoy').click());
     expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', { params: { rango: 'hoy' } });
     expect(host.textContent).toContain('Mostrando 1 de 31 recibos');
-    expect(host.textContent).toContain('Descuentos aplicados');
+    expect(host.textContent).toContain('Descuentos vigentes');
     expect(host.querySelector('tbody').textContent).toContain('Beca académica · 50 %');
     expect(host.querySelector('tbody').textContent).toContain('$150.00 de descuento');
     await act(async () => {
@@ -302,6 +304,24 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     expect(host.querySelector('dialog')).toBeNull();
     expect(boton('Hoy').getAttribute('aria-pressed')).toBe('true');
     expect(host.textContent).toContain('Mostrando 1 de 31 recibos');
+    await act(async () => {
+      const filtro = [...host.querySelectorAll('label')].find(el => el.textContent.startsWith('Concepto de cobro')).querySelector('select');
+      filtro.value = '8';
+      filtro.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => boton('Buscar recibos').form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', { params: { concepto_id: '8', rango: 'hoy' } });
+    await act(async () => {
+      const menu = host.querySelector('select[aria-label="Acciones del folio CJ-00000012"]');
+      expect([...menu.options].filter(opcion => opcion.textContent === 'Ver recibo PDF')).toHaveLength(1);
+      menu.value = 'solicitar';
+      menu.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const dialogo = host.querySelector('dialog[open]');
+    expect(dialogo.textContent).toContain('CJ-00000012 · Reinscripción');
+    expect(dialogo.textContent).toContain('cualquier devolución se registra por separado');
+    expect(dialogo.textContent).toContain('El efectivo no fue recibido');
+    expect(boton('Solicitar cancelación').disabled).toBe(true);
   } finally {
     act(() => root.unmount());
     HTMLDialogElement.prototype.showModal = abrirAnterior;

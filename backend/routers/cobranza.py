@@ -338,11 +338,19 @@ def _eventos_pago(db, pago):
     return db.query(EventoCobranza).filter_by(pago_id=pago.id).order_by(EventoCobranza.id).all()
 
 
+def _existe_evento(tipo):
+    return EventoCobranza.__table__.select().where(
+        EventoCobranza.pago_id == PagoServicio.id, EventoCobranza.tipo == tipo,
+    ).exists()
+
+
 def _detalle_operacion(db, pago):
     eventos = _eventos_pago(db, pago)
     efectivo = "NO_APLICA" if pago.medio != "EFECTIVO" or not pago.importe_centavos else "SIN_DEVOLUCION"
     if any(e.tipo == "DEVOLUCION" for e in eventos):
         efectivo = "DEVUELTO"
+    elif any(e.tipo == "EFECTIVO_NO_RECIBIDO" for e in eventos):
+        efectivo = "NO_RECIBIDO"
     elif pago.estado == "CANCELADO" and efectivo == "SIN_DEVOLUCION":
         efectivo = "PENDIENTE"
     return {
@@ -361,6 +369,7 @@ class EventoPagoIn(BaseModel):
     nota: str = Field(max_length=500)
     motivo: Literal["ALUMNO_INCORRECTO", "DESCUENTO_INCORRECTO", "DUPLICADO", "OTRO"] | None = None
     referencia_bancaria: str | None = Field(default=None, max_length=120)
+    efectivo_no_recibido: bool = Field(default=False, strict=True)
 
 
 @router.get("/{dep_id}/pagos/{pago_id}/detalle")
@@ -376,6 +385,8 @@ def registrar_evento_pago(dep_id: int, pago_id: int, accion: Literal["anotar", "
     nota = data.nota.strip()
     if not nota:
         raise HTTPException(422, "Escribe una justificación u observación")
+    if data.efectivo_no_recibido and (accion != "solicitar" or pago.medio != "EFECTIVO"):
+        raise HTTPException(422, "La incidencia de efectivo solo aplica a una solicitud sobre un pago en efectivo")
     tipo = {"anotar": "ANOTACION", "solicitar": "SOLICITUD", "autorizar": "AUTORIZACION",
             "devolver": "DEVOLUCION", "devolver_banco": "DEVOLUCION_BANCARIA"}[accion]
     motivo = data.motivo if accion == "solicitar" else None
@@ -390,6 +401,10 @@ def registrar_evento_pago(dep_id: int, pago_id: int, accion: Literal["anotar", "
         if not data.motivo:
             raise HTTPException(422, "Selecciona el motivo de cancelación")
         pago.estado = "CANCELACION_PENDIENTE"
+        if data.efectivo_no_recibido:
+            db.add(EventoCobranza(pago_id=pago.id, tipo="EFECTIVO_NO_RECIBIDO",
+                                 nota="Incidencia declarada en la solicitud de cancelación.",
+                                 usuario_id=usuario.id, usuario=usuario.nombre, fecha=datetime.now(timezone.utc)))
     elif accion == "autorizar":
         if pago.estado != "CANCELACION_PENDIENTE":
             raise HTTPException(409, "El pago no tiene una cancelación pendiente")
@@ -400,6 +415,8 @@ def registrar_evento_pago(dep_id: int, pago_id: int, accion: Literal["anotar", "
     elif accion == "devolver":
         if pago.estado != "CANCELADO" or pago.medio != "EFECTIVO" or not pago.importe_centavos:
             raise HTTPException(409, "Este pago no admite devolución de efectivo")
+        if db.query(EventoCobranza.id).filter_by(pago_id=pago.id, tipo="EFECTIVO_NO_RECIBIDO").first():
+            raise HTTPException(409, "El efectivo no fue recibido. Revisa la incidencia con Finanzas.")
         if db.query(EventoCobranza.id).filter_by(pago_id=pago.id, tipo="DEVOLUCION").first():
             raise HTTPException(409, "La devolución ya fue registrada")
         turno = _turno_abierto(db, dep_id)
@@ -432,8 +449,15 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
               rango: Literal["hoy", "semana", "mes"] | None = None,
               periodo: str | None = Query(default=None, max_length=20),
               medio: Literal["EFECTIVO", "TRANSFERENCIA", "EXENTO", "TARJETA"] | None = None,
+              concepto_id: int | None = Query(default=None, gt=0),
               db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     filas = _pagos_visibles(db, usuario, dep_id)
+    conceptos = db.query(ConceptoCobro.id, ConceptoCobro.nombre).filter(
+        ConceptoCobro.departamento_id == dep_id,
+        or_(ConceptoCobro.activo.is_(True), ConceptoCobro.id.in_(filas.with_entities(PagoServicio.concepto_id).statement)),
+    ).order_by(ConceptoCobro.nombre, ConceptoCobro.id).all()
+    if concepto_id:
+        filas = filas.filter(PagoServicio.concepto_id == concepto_id)
     if medio:
         filas = filas.filter(PagoServicio.medio == medio)
     if periodo:
@@ -457,11 +481,28 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
     if hasta and hasta < date.max:
         limite = datetime.combine(hasta + timedelta(days=1), time.min, MEXICO_TZ).astimezone(timezone.utc)
         filas = filas.filter(PagoServicio.creado_en < limite)
-    total, cantidad, exenciones, descuentos, efectivo, transferencias = filas.with_entities(
+    cancelado = PagoServicio.estado == "CANCELADO"
+    vigente = PagoServicio.estado != "CANCELADO"
+    devolucion_pendiente = cancelado & or_(
+        (PagoServicio.medio == "EFECTIVO") & ~_existe_evento("DEVOLUCION") & ~_existe_evento("EFECTIVO_NO_RECIBIDO"),
+        (PagoServicio.medio == "TRANSFERENCIA") & ~_existe_evento("DEVOLUCION_BANCARIA"),
+    )
+    def monto_si(condicion, columna=PagoServicio.importe_centavos):
+        return func.coalesce(func.sum(case((condicion, columna), else_=0)), 0)
+
+    exento = PagoServicio.medio == "EXENTO"
+    descuento = PagoServicio.beneficio["descuento_centavos"].as_integer()
+    (total, cantidad, exenciones, descuentos, efectivo, transferencias, importe_vigente, importe_cancelado,
+     numero_cancelado, pendiente, descuento_vigente, efectivo_vigente, transferencia_vigente,
+     exenciones_vigentes) = filas.with_entities(
         func.coalesce(func.sum(PagoServicio.importe_centavos), 0), func.count(PagoServicio.id),
-        func.count(case((PagoServicio.medio == "EXENTO", 1))),
-        func.coalesce(func.sum(PagoServicio.beneficio["descuento_centavos"].as_integer()), 0),
+        func.count(case((exento, 1))), func.coalesce(func.sum(descuento), 0),
         _suma_medio("EFECTIVO"), _suma_medio("TRANSFERENCIA"),
+        monto_si(vigente), monto_si(cancelado), func.count(case((cancelado, 1))),
+        monto_si(devolucion_pendiente), monto_si(vigente, descuento),
+        monto_si(vigente & (PagoServicio.medio == "EFECTIVO")),
+        monto_si(vigente & (PagoServicio.medio == "TRANSFERENCIA")),
+        func.count(case((vigente & exento, 1))),
     ).one()
     cobrados = cantidad - exenciones
     promedio = (2 * total + cobrados) // (2 * cobrados) if cobrados else 0
@@ -471,9 +512,14 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
     return {
         "recibos": [_recibo(p) for p in pagos[:30]], "siguiente": pagos[29].id if len(pagos) > 30 else None,
         "facultades": _facultades_pago(db, usuario, dep_id),
+        "conceptos": [{"id": id_, "nombre": nombre} for id_, nombre in conceptos],
         "resumen": {"importe_centavos": total, "cantidad": cantidad, "promedio_centavos": promedio},
         "ingresos": {"efectivo_centavos": efectivo, "transferencias_centavos": transferencias},
         "beneficios": {"exenciones": exenciones, "descuento_centavos": descuentos, "tarifa_centavos": total + descuentos},
+        "vigencia": {"ingresos_centavos": importe_vigente, "cancelados_centavos": importe_cancelado,
+                     "cancelaciones": numero_cancelado, "devoluciones_pendientes_centavos": pendiente,
+                     "descuentos_centavos": descuento_vigente, "efectivo_centavos": efectivo_vigente,
+                     "transferencias_centavos": transferencia_vigente, "exenciones": exenciones_vigentes},
     }
 
 
