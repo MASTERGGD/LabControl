@@ -32,7 +32,7 @@ beforeEach(() => {
   root = createRoot(host);
   api.get.mockImplementation(url => Promise.resolve({ data: url === '/docencia/offline/paquete' ? { operacion: {
     fecha: '2026-09-03', resumen: { grupos_activos: 1 }, grupos: [], alumnos_prioritarios: [],
-    jornada: [{ carga_id: 12, materia: 'Inteligencia artificial', grupo: '7 A', espacio: 'Salón 14', hora_inicio: '10:15', hora_fin: '12:00', estado: 'PROGRAMADA' }],
+    jornada: [{ carga_id: 12, tipo_actividad: 'CLASE', materia: 'Inteligencia artificial', grupo: '7 A', espacio: 'Salón 14', hora_inicio: '10:15', hora_fin: '12:00', estado: 'PROGRAMADA' }],
     proxima_clase: null,
   }, clases: {} } : url === '/docencia/hoy' ? [bloque] : [] }));
 });
@@ -62,6 +62,25 @@ test('al entrar durante la clase aparece el acceso aunque no haya próxima clase
   const botones = [...host.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Iniciar clase');
   await act(async () => botones[1].click());
   expect(abrirClaseDocente).toHaveBeenCalledWith(api, mockNavigate, bloque);
+});
+
+test.each(['SIN_REGISTRO', 'EN_CURSO'])('destaca el bloque de las 14:00 con el bloque anterior %s', async estado => {
+  jest.setSystemTime(new Date('2026-09-03T14:14:00-06:00'));
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/docencia/offline/paquete' ? { operacion: {
+    fecha: '2026-09-03', resumen: { grupos_activos: 1 }, grupos: [], alumnos_prioritarios: [],
+    jornada: [
+      { carga_id: 11, tipo_actividad: 'CLASE', materia: 'Fundamentos de Inteligencia Artificial',
+        hora_inicio: '13:00', hora_fin: '14:00', estado, clase_id: estado === 'EN_CURSO' ? 91 : null },
+      { carga_id: 12, tipo_actividad: 'CLASE', materia: 'Fundamentos de Programación',
+        hora_inicio: '14:00', hora_fin: '16:00', estado: 'PROGRAMADA' },
+    ],
+    proxima_clase: null,
+  }, clases: {} } : [] }));
+  await act(async () => root.render(<DashboardDocente />));
+  const etiqueta = [...host.querySelectorAll('p')].find(p => p.textContent === 'Tu clase actual');
+  expect(etiqueta.nextElementSibling.textContent).toBe('Fundamentos de Programación');
+  expect(host.textContent).toContain('Horario de clase');
+  expect(host.textContent).not.toContain('Clase en curso');
 });
 
 test('el indicador de asistencia abre directamente la clase pendiente', async () => {

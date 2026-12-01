@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Clase actual en el panel docente — 2026-12-01
+
+Inicio docente podía destacar un bloque anterior todavía abierto o dentro del margen de inicio. Inicio docente y Mi horario docente seleccionan la actividad dentro de su bloque en hora de Ciudad de México, dando paso al siguiente bloque a la hora de término. El margen de registro y el acceso a pendientes se conservan. Inicio docente distingue una clase programada de una sesión ya iniciada.
+
+Pasaron 20 pruebas de frontend, incluidas las variantes del bloque anterior abierto y sin registro, y la compilación Vite. Preparado en una rama de revisión separada de Railway. Pendiente validar con el horario institucional publicado.
+
+---
+
 ## [Preparado] — Calidad de datos en Reportes de laboratorio — 2026-12-01
 
 El reporte general mezclaba duraciones reales y estimadas y comparaba periodos parciales con periodos completos. Ahora separa horas reales, estimadas e incompletas y señala duraciones no positivas o mayores de 24 horas. Se usan cortes en hora de Ciudad de México, ventanas comparables, asistencias distintas por sesión y matrícula y alcance explícito de laboratorio. El comparativo reconoce el periodo global. El Excel de siete hojas identifica las sesiones, conserva las anomalías para revisión, documenta el corte y distingue el inventario vigente de la actividad del periodo.

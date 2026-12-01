@@ -1,7 +1,7 @@
 import PendientesCierre, { reunirPendientesCierre } from './PendientesCierre';
 import DecisionReposicion from './DecisionReposicion';
 import AgendaPracticasDocente from '../../components/AgendaPracticasDocente';
-import { accionTutoria } from '../../utils/accionClaseDashboard';
+import { accionTutoria, actividadEnHorario, minutosEnMexico } from '../../utils/accionClaseDashboard';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
@@ -82,10 +82,10 @@ const minutosDeHora = (hora = '00:00') => {
 export const estadoActividad = (item, minutoActual) => {
   if (item.sesion_tutoria_id) return 'FINALIZADA';
   if (item.calendario && !item.calendario.requiere_asistencia) return 'NO_LECTIVA';
-  if (['CERRADA', 'NO_IMPARTIDA'].includes(item.clase_estado)) return 'FINALIZADA';
+  if (['CERRADA', 'NO_IMPARTIDA', 'CANCELADA'].includes(item.clase_estado)) return 'FINALIZADA';
   if (['ABIERTA', 'CORRECCION'].includes(item.clase_estado)) return 'EN_CURSO';
   if (minutoActual < minutosDeHora(item.hora_inicio)) return 'PROXIMA';
-  if (minutoActual <= minutosDeHora(item.hora_fin)) return 'ACTUAL';
+  if (minutoActual < minutosDeHora(item.hora_fin)) return 'ACTUAL';
   return 'PENDIENTE';
 };
 
@@ -851,7 +851,7 @@ export default function MiHorarioDocente() {
       setCreandoExtemporanea(false);
     }
   };
-  const minutoActual = (ahora.getHours() * 60) + ahora.getMinutes();
+  const minutoActual = minutosEnMexico(ahora);
   const pendientesOrdenadas = useMemo(() => [...extemporaneas].sort((a, b) => `${a.fecha} ${a.hora_inicio}`.localeCompare(`${b.fecha} ${b.hora_inicio}`)), [extemporaneas]);
   const gruposPendientes = useMemo(() => [...new Set(pendientesOrdenadas.map((item) => item.grupo).filter(Boolean))].sort(), [pendientesOrdenadas]);
   const pendientesFiltradas = useMemo(() => {
@@ -862,9 +862,11 @@ export default function MiHorarioDocente() {
     ));
   }, [busquedaPendiente, grupoPendiente, pendientesOrdenadas]);
   const agendaHoy = hoy.map((item) => ({ ...item, estadoDia: estadoActividad(item, minutoActual) }));
+  const actividadActual = actividadEnHorario(agendaHoy, minutoActual,
+    item => ['ACTUAL', 'EN_CURSO'].includes(item.estadoDia),
+    item => item.clase_estado === 'ABIERTA' || item.practica_estado === 'EN_CURSO');
   const actividadPrincipal = (
-    agendaHoy.find((item) => item.estadoDia === 'EN_CURSO')
-    || agendaHoy.find((item) => item.estadoDia === 'ACTUAL')
+    actividadActual
     || agendaHoy.find((item) => item.estadoDia === 'PROXIMA')
     || agendaHoy.at(-1)
   );
@@ -872,8 +874,8 @@ export default function MiHorarioDocente() {
   const puedeIniciarPrincipal = actividadPrincipal
     ? puedeIniciarActividad(actividadPrincipal, minutoActual)
     : false;
-  const tituloPrincipal = estadoPrincipal === 'EN_CURSO'
-    ? 'Clase en curso'
+  const tituloPrincipal = estadoPrincipal === 'EN_CURSO' && actividadActual
+    ? actividadActual.clase_estado === 'CORRECCION' ? 'En corrección' : 'Clase en curso'
     : estadoPrincipal === 'NO_LECTIVA'
       ? 'Actividad no exigible hoy'
     : estadoPrincipal === 'ACTUAL'

@@ -7,7 +7,7 @@ import { useTheme } from '../context/ThemeContext';
 import { usePeriodo } from '../context/PeriodoContext';
 import api from '../hooks/useApi';
 import { abrirClaseDocente } from '../utils/abrirClaseDocente';
-import { accionClaseDashboard } from '../utils/accionClaseDashboard';
+import { accionClaseDashboard, actividadEnHorario, minutosEnMexico } from '../utils/accionClaseDashboard';
 import { getApiErrorMessage } from '../utils/apiError';
 import { abreviarCarrera } from '../utils/resumenConsultaHorario';
 import { formatNombre } from '../utils/presentacion';
@@ -150,7 +150,8 @@ function BloqueProximaClase({ reservacion, tiempoRestante, accion, ocupado, onIr
   const prox = reservacion._proxFecha;
   const fechaClase = fmtFechaClase(prox);
   const esHoy = fechaClase === 'Hoy';
-  const enCurso = tiempoRestante <= 0;
+  const enHorario = tiempoRestante <= 0;
+  const claseIniciada = reservacion.tipo_actividad === 'CLASE' && reservacion.clase_id && reservacion.estado === 'EN_CURSO';
   const comienzaPronto = tiempoRestante > 0 && tiempoRestante <= 60 * 60_000;
   const referenciaFecha = esHoy ? 'hoy' : fechaClase === 'Mañana' ? 'mañana' : `el ${fechaClase}`;
   const esTutoria = reservacion.tipo_actividad === 'TUTORIA';
@@ -160,7 +161,7 @@ function BloqueProximaClase({ reservacion, tiempoRestante, accion, ocupado, onIr
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-widest mb-1" style={{ color: '#10b981' }}>
-            {reservacion.practica_id ? (reservacion.practica_estado === 'EN_CURSO' ? 'Actividad de laboratorio en curso' : 'Próxima actividad de laboratorio') : esTutoria ? (esHoy ? 'Próxima tutoría hoy' : 'Próxima tutoría') : accion.texto === 'Continuar clase' ? 'Clase en curso' : enCurso ? 'Tu clase actual' : esHoy ? 'Próxima clase hoy' : 'Próxima clase'}
+            {reservacion.practica_id ? (reservacion.practica_estado === 'EN_CURSO' ? 'Actividad de laboratorio en curso' : enHorario ? 'Tu actividad de laboratorio' : 'Próxima actividad de laboratorio') : esTutoria ? (enHorario ? 'Tu tutoría actual' : esHoy ? 'Próxima tutoría hoy' : 'Próxima tutoría') : enHorario ? 'Tu clase actual' : esHoy ? 'Próxima clase hoy' : 'Próxima clase'}
           </p>
           <p className="text-white font-bold text-base leading-tight">{reservacion.materia}{reservacion.practica_titulo ? ` · ${reservacion.practica_titulo}` : ''}</p>
           <p className="text-slate-400 text-sm mt-0.5">
@@ -168,9 +169,9 @@ function BloqueProximaClase({ reservacion, tiempoRestante, accion, ocupado, onIr
           </p>
         </div>
         <div className="flex-shrink-0 text-left sm:text-right">
-          {enCurso ? (
+          {enHorario ? (
             <>
-              <p className="text-lg font-bold text-emerald-400">{reservacion.practica_id ? (reservacion.practica_estado === 'EN_CURSO' ? 'Actividad en curso' : 'Horario de laboratorio') : 'Clase en curso'}</p>
+              <p className="text-lg font-bold text-emerald-400">{reservacion.practica_id ? (reservacion.practica_estado === 'EN_CURSO' ? 'Actividad en curso' : 'Horario de laboratorio') : esTutoria ? 'Hora de tutoría' : claseIniciada ? 'Clase en curso' : reservacion.estado === 'CORRECCION' ? 'En corrección' : 'Horario de clase'}</p>
               <p className="text-xs text-slate-500">{reservacion.practica_id ? (reservacion.practica_estado === 'SOLICITADA' ? 'Materiales pendientes de preparación' : (reservacion.proposito === 'INDIVIDUAL' ? 'Consulta la sesión y su bitácora de trabajo' : 'Consulta la sesión y la asistencia del grupo')) : accion.texto === 'Continuar clase' ? 'Continúa con el registro de tu clase' : 'Puedes iniciar la clase'}</p>
             </>
           ) : comienzaPronto ? (
@@ -410,13 +411,18 @@ export default function DashboardDocente() {
 
   const jornada = operacion?.jornada || [];
   const jornadaVigente = operacion?.fecha === todayISOInMexico(ahora);
-  const actual = jornadaVigente && (jornada.find(item => ['CLASE', 'TUTORIA', 'PRACTICA'].includes(item.tipo_actividad) && (item.estado === 'EN_CURSO' || item.estado === 'CORRECCION'))
-    || jornada.find(item => item.practica_puede_iniciar || accionClaseDashboard(item, operacion?.fecha, ahora).iniciar));
-  const claseDestacada = actual ? {
-    ...actual, fecha: operacion.fecha,
-    laboratorio_nombre: actual.espacio,
-    _proxFecha: new Date(`${operacion.fecha}T${actual.hora_inicio}-06:00`),
-  } : proximaClase ? {
+  const puedeDestacarse = item => ['CLASE', 'TUTORIA', 'PRACTICA'].includes(item.tipo_actividad)
+    && !['CERRADA', 'NO_IMPARTIDA', 'CANCELADA', 'NO_LECTIVA'].includes(item.estado)
+    && item.calendario?.requiere_asistencia !== false;
+  const actual = jornadaVigente && actividadEnHorario(jornada, minutosEnMexico(ahora), puedeDestacarse,
+    item => item.practica_estado === 'EN_CURSO' || (item.clase_id && item.estado === 'EN_CURSO'));
+  const actividadHoy = actual || (jornadaVigente && jornada.find(item => puedeDestacarse(item)
+    && new Date(`${operacion.fecha}T${item.hora_inicio}-06:00`) > ahora));
+  const claseDestacada = actividadHoy ? {
+    ...actividadHoy, fecha: operacion.fecha,
+    laboratorio_nombre: actividadHoy.espacio,
+    _proxFecha: new Date(`${operacion.fecha}T${actividadHoy.hora_inicio}-06:00`),
+  } : proximaClase?._proxFecha > ahora ? {
     ...proximaClase,
     ...(proximaClase.fecha === operacion?.fecha ? jornada.find(item => item.carga_id === proximaClase.carga_id) : {}),
     estado: proximaClase.fecha === operacion?.fecha
