@@ -24,6 +24,7 @@ function Metricas({ turno }) {
     {[
       ['Fondo inicial', dinero(turno.fondo_centavos)],
       ['Cobros del turno', dinero(turno.cobros_centavos)],
+      ...(turno.devoluciones_centavos ? [['Devoluciones del turno', dinero(turno.devoluciones_centavos)]] : []),
       ['Efectivo esperado', dinero(turno.esperado_centavos)],
       ['Recibos emitidos', turno.recibos],
     ].map(([nombre, valor]) => <div key={nombre} className="rounded-xl border border-[var(--surface-border)] bg-emerald-500/5 p-3">
@@ -272,6 +273,15 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
         <button type="button" className={boton} onClick={() => setMovimientos(null)}>Cerrar movimientos</button>
       </header>
       {movimientos.recibos.length === 0 && <p className={secundario}>Este turno aún no tiene cobros.</p>}
+      {!!movimientos.devoluciones?.length && <div>
+        <h3 className="font-semibold">Devoluciones registradas</h3>
+        <ul className="divide-y divide-[var(--surface-border)]">
+          {movimientos.devoluciones.map(salida => <li key={salida.id} className="flex justify-between gap-3 py-2 text-sm">
+            <span>{salida.folio} · {salida.usuario} · {fecha(salida.fecha)}{salida.motivo === 'REGULARIZACION' && ' · Regularización'}</span>
+            <strong>−{dinero(salida.importe_centavos)}</strong>
+          </li>)}
+        </ul>
+      </div>}
       <ul className="divide-y divide-[var(--surface-border)]">
         {movimientos.recibos.map(pago => <li key={pago.id} className="flex justify-between gap-3 py-2 text-sm">
           <div><p className="font-semibold">{pago.folio} · {pago.concepto}</p><p className={secundario}>{fecha(pago.fecha)}</p></div>

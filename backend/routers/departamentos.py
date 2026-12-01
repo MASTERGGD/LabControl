@@ -23,6 +23,7 @@ from services.user_permissions import (
     PERM_COBRANZA,
     PERM_BECA,
     PERM_ESPECIAL,
+    PERMISOS_OPERACIONES_COBRANZA,
     es_departamento_finanzas,
     PERM_COMUNICADOS_WRITE,
     PERM_INVENTARIO_VALIDATE,
@@ -199,6 +200,7 @@ PERMISOS_DEPARTAMENTO = {
     PERM_COBRANZA,
     PERM_BECA,
     PERM_ESPECIAL,
+    *PERMISOS_OPERACIONES_COBRANZA,
     PERM_COMUNICADOS_WRITE,
     PERM_INVENTARIO_WRITE,
     PERM_INVENTARIO_VALIDATE,
@@ -262,6 +264,7 @@ def _serializar_usuario_departamento(db: Session, u: Usuario, departamento_id: i
         "puede_cobrar": puede_cobrar,
         "puede_aplicar_beca": PERM_BECA in permisos_activos,
         "puede_aplicar_especial": PERM_ESPECIAL in permisos_activos,
+        **{permiso: permiso in permisos_activos for permiso in PERMISOS_OPERACIONES_COBRANZA},
         "puede_enviar_comunicados": puede_comunicados,
         "puede_gestionar_inventario": puede_inventario,
         "puede_validar_inventario": puede_validar_inventario,
@@ -403,10 +406,10 @@ def actualizar_permiso_departamental(
     ).first()
     if not usuario:
         raise HTTPException(status_code=404, detail="Usuario no encontrado en este departamento")
-    if dep.responsable_id == usuario.id and data.permiso not in (PERM_INVENTARIO_VALIDATE, PERM_BECA, PERM_ESPECIAL) and not data.activo:
+    if dep.responsable_id == usuario.id and data.permiso not in (PERM_INVENTARIO_VALIDATE, PERM_BECA, PERM_ESPECIAL, *PERMISOS_OPERACIONES_COBRANZA) and not data.activo:
         raise HTTPException(status_code=400, detail="El responsable del departamento siempre conserva sus permisos")
 
-    if data.permiso in (PERM_COBRANZA, PERM_BECA, PERM_ESPECIAL) and (not es_departamento_finanzas(dep) or usuario.rol != RolUsuario.ADMINISTRATIVO):
+    if data.permiso in (PERM_COBRANZA, PERM_BECA, PERM_ESPECIAL, *PERMISOS_OPERACIONES_COBRANZA) and (not es_departamento_finanzas(dep) or usuario.rol != RolUsuario.ADMINISTRATIVO):
         raise HTTPException(422, "Cobranza solo puede asignarse a personal administrativo de Finanzas")
 
     if data.scope_global:

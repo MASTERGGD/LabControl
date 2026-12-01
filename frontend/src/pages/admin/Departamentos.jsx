@@ -10,6 +10,14 @@ const EMPTY = { nombre: '', clave: '', descripcion: '', activo: true };
 const PERM_SERVICIOS_ESCOLARES_MANAGE = 'servicios_escolares:manage';
 const PERM_DIVISION_CARRERA_MANAGE = 'division_carrera:manage';
 
+const permisosAdicionalesCobranza = [
+  ['Becas', 'cobranza:aplicar_beca', 'puede_aplicar_beca'],
+  ['Descuento especial', 'cobranza:aplicar_especial', 'puede_aplicar_especial'],
+  ['Historial del departamento', 'cobranza:consultar_departamento'],
+  ['Solicitar cancelación', 'cobranza:solicitar_cancelacion'],
+  ['Autorizar cancelación', 'cobranza:autorizar_cancelacion'],
+  ['Registrar devolución', 'cobranza:registrar_devolucion'],
+];
 const normalizarCatalogo = value => String(value || '')
   .normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '')
@@ -266,7 +274,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
   }, [onClose]);
 
   const toggle = async (usuario, permiso, campo, extra = {}) => {
-    if (usuario.es_responsable && !['inventario:validar', 'cobranza:aplicar_beca', 'cobranza:aplicar_especial'].includes(permiso)) return;
+    if (usuario.es_responsable && !['inventario:validar', ...permisosAdicionalesCobranza.map(([, clave]) => clave)].includes(permiso)) return;
     const activo = !usuario[campo];
     if (permiso === 'cobranza:operar' && activo &&
       !window.confirm(`¿Conceder a ${usuario.nombre} permiso para registrar cobros y consultar sus recibos?`)) return;
@@ -334,7 +342,8 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                     {isSuperAdmin && <th className="px-3 py-3 text-center font-semibold" title="Consultar y validar activos con alcance institucional.">Institucional</th>}
                     {mostrarServiciosEscolares && <th className="px-3 py-3 text-center font-semibold" title="Gestionar alumnos y estudios socioeconómicos.">Escolares</th>}
                     {mostrarCobranza && <th className="px-3 py-3 text-center font-semibold" title="Registrar cobros en efectivo y consultar los recibos propios.">Cobranza</th>}
-                    {mostrarCobranza && <><th className="px-3 py-3 text-center">Becas</th><th className="px-3 py-3 text-center">Descuento especial</th></>}
+                    {mostrarCobranza && permisosAdicionalesCobranza.map(([nombre, permiso]) =>
+                      <th key={permiso} className="px-3 py-3 text-center">{nombre}</th>)}
                     {mostrarDivisionCarrera && <th className="px-3 py-3 text-center font-semibold" title="Gestionar el catálogo académico.">Materias</th>}
                     <th className="px-3 py-3 text-center font-semibold" title="Emitir y gestionar avisos oficiales del departamento.">Comunicados</th>
                   </tr>
@@ -415,8 +424,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                             onChange={() => toggle(u, 'cobranza:operar', 'puede_cobrar')} />
                         </td>
                       )}
-                      {mostrarCobranza && [['Becas', 'cobranza:aplicar_beca', 'puede_aplicar_beca'],
-                        ['Descuento especial', 'cobranza:aplicar_especial', 'puede_aplicar_especial']].map(([nombre, permiso, campo]) =>
+                      {mostrarCobranza && permisosAdicionalesCobranza.map(([nombre, permiso, campo = permiso]) =>
                         <td key={permiso} className="px-3 py-3 text-center">
                           <input type="checkbox" className="accent-emerald-600" aria-label={nombre + ' para ' + u.nombre}
                             checked={!!u[campo]} disabled={u.rol !== 'ADMINISTRATIVO' || savingId === u.id}

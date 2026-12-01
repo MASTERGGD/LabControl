@@ -81,8 +81,10 @@ class PagoServicio(Base):
     __tablename__ = "cobranza_pagos"
     __table_args__ = (
         UniqueConstraint("departamento_id", "operacion", name="uq_cobranza_operacion"),
+        Index("uq_cobranza_pago_reemplazo", "reemplaza_id", unique=True),
         Index("uq_cobranza_beneficio_alumno_periodo", "matricula", "periodo", unique=True,
-              postgresql_where=text("beneficio_id IS NOT NULL"), sqlite_where=text("beneficio_id IS NOT NULL")),
+              postgresql_where=text("beneficio_id IS NOT NULL AND estado != 'CANCELADO'"),
+              sqlite_where=text("beneficio_id IS NOT NULL AND estado != 'CANCELADO'")),
     )
 
     id = Column(Integer, primary_key=True)
@@ -91,6 +93,8 @@ class PagoServicio(Base):
     turno_id = Column(Integer, ForeignKey("cobranza_turnos.id", name="fk_cobranza_pago_turno"), nullable=True, index=True)
     beneficio_id = Column(Integer, ForeignKey("cobranza_beneficios.id", name="fk_cobranza_pago_beneficio"), nullable=True)
     beneficio = Column(JSON, nullable=True)
+    estado = Column(String(24), nullable=False, server_default="REGISTRADO")
+    reemplaza_id = Column(Integer, ForeignKey("cobranza_pagos.id", name="fk_cobranza_pago_reemplazado"), nullable=True)
     codigo_verificacion = Column(String(32), nullable=True, unique=True, index=True)
     alumno_id = Column(Integer, ForeignKey("catalogo_alumnos.id", ondelete="SET NULL"), nullable=True)
     concepto_id = Column(Integer, ForeignKey("cobranza_conceptos.id"), nullable=False)
@@ -106,3 +110,22 @@ class PagoServicio(Base):
     medio = Column(String(20), nullable=False)
     referencia = Column(String(120), nullable=True)
     creado_en = Column(DateTime(timezone=True), nullable=False)
+
+
+class EventoCobranza(Base):
+    __tablename__ = "cobranza_eventos"
+    __table_args__ = (
+        Index("uq_cobranza_evento_transicion", "pago_id", "tipo", unique=True,
+              postgresql_where=text("tipo != 'ANOTACION'"), sqlite_where=text("tipo != 'ANOTACION'")),
+    )
+
+    id = Column(Integer, primary_key=True)
+    pago_id = Column(Integer, ForeignKey("cobranza_pagos.id"), nullable=False, index=True)
+    tipo = Column(String(24), nullable=False)
+    motivo = Column(String(80), nullable=True)
+    nota = Column(String(500), nullable=False)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True)
+    usuario = Column(String(200), nullable=False)
+    fecha = Column(DateTime(timezone=True), nullable=False)
+    turno_id = Column(Integer, ForeignKey("cobranza_turnos.id"), nullable=True, index=True)
+    importe_centavos = Column(Integer, nullable=True)

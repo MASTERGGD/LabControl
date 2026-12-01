@@ -51,8 +51,8 @@ test.each([
       return;
     }
     await cambiar(host.querySelectorAll('fieldset select')[1], '5');
-    expect(boton('Continuar con el pago').disabled).toBe(true);
-    await cambiar(host.querySelector('fieldset input[required]'), 'FOLIO-1');
+    expect(boton('Continuar con el pago').disabled).toBe(false);
+    expect(host.textContent).not.toContain('Folio o referencia del documento');
     await cambiar(host.querySelector('fieldset textarea'), 'Documento revisado');
     expect(host.textContent).toContain('$0.00');
     await act(async () => boton('Continuar con el pago').click());
@@ -224,7 +224,11 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     expect(host.textContent).toContain('Descuentos aplicados');
     expect(host.querySelector('tbody').textContent).toContain('Beca académica · 50 %');
     expect(host.querySelector('tbody').textContent).toContain('$150.00 de descuento');
-    await act(async () => boton('Ver recibo').click());
+    await act(async () => {
+      const menu = host.querySelector('select[aria-label="Acciones del folio CJ-00000012"]');
+      menu.value = 'detalle';
+      menu.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     expect(host.querySelector('dialog[open]').getAttribute('aria-label')).toBe('Detalle del pago');
     await act(async () => boton('Cerrar').click());
     expect(host.querySelector('dialog')).toBeNull();

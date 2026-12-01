@@ -313,7 +313,7 @@ const NAV_ITEMS = [
     icon: <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7h18M5 7v10a2 2 0 002 2h10a2 2 0 002-2V7M8 11h3m-3 4h3m3-4h2m-2 4h2"/></svg>,
   },
   {
-    label: 'Cobranza', path: '/admin/cobranza', roles: ['SUPER_ADMIN'], permiso: 'cobranza:operar',
+    label: 'Cobranza', path: '/admin/cobranza', roles: ['SUPER_ADMIN'], permiso: ['cobranza:operar', 'cobranza:consultar_departamento'],
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-5 w-5"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18m-14 5h4" /></svg>,
   },
   {
@@ -1113,7 +1113,7 @@ export default function AdminLayout({ children, seccion }) {
     if (usuario?.rol === 'SUPER_ADMIN' && item.ocultarSuperAdmin) return false;
     // Permiso base por rol
     const porRol = item.roles.includes(usuario?.rol);
-    const porPermiso = item.permiso && usuario?.permisos?.includes(item.permiso);
+    const porPermiso = item.permiso && [].concat(item.permiso).some(permiso => usuario?.permisos?.includes(permiso));
     // Permiso extra: acceso_consultorio permite ver el módulo sin importar el rol
     const porConsultorio = usuario?.acceso_consultorio && (
       item.path === '/medico/consultorio' ||

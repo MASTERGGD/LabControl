@@ -12,6 +12,13 @@ from models.usuario_permiso import UsuarioPermiso
 PERM_COBRANZA = "cobranza:operar"
 PERM_BECA = "cobranza:aplicar_beca"
 PERM_ESPECIAL = "cobranza:aplicar_especial"
+PERM_COBRANZA_CONSULTAR = "cobranza:consultar_departamento"
+PERM_COBRANZA_SOLICITAR = "cobranza:solicitar_cancelacion"
+PERM_COBRANZA_AUTORIZAR = "cobranza:autorizar_cancelacion"
+PERM_COBRANZA_DEVOLVER = "cobranza:registrar_devolucion"
+PERMISOS_OPERACIONES_COBRANZA = (
+    PERM_COBRANZA_CONSULTAR, PERM_COBRANZA_SOLICITAR, PERM_COBRANZA_AUTORIZAR, PERM_COBRANZA_DEVOLVER,
+)
 PERM_COMUNICADOS_WRITE = "comunicados:write"
 PERM_INVENTARIO_WRITE = "inventario:write"
 PERM_INVENTARIO_VALIDATE = "inventario:validar"
@@ -296,4 +303,8 @@ def permisos_efectivos(db: Session, usuario: Usuario) -> list[str]:
         permisos.add(PERM_EXPEDIENTE_ACADEMICO_READ)
     if puede_operar_cobranza(db, usuario):
         permisos.add(PERM_COBRANZA)
+    if usuario.rol == RolUsuario.ADMINISTRATIVO and usuario.departamento_id and tiene_permiso_departamento(
+        db, usuario, PERM_COBRANZA_CONSULTAR, usuario.departamento_id
+    ):
+        permisos.add(PERM_COBRANZA_CONSULTAR)
     return sorted(permisos)

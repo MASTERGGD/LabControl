@@ -4,6 +4,16 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Refinamiento del cobro y cancelaciones auditadas — 2026-11-30
+
+El registro de pago compacta la ficha del estudiante y presenta las becas junto a la tarifa, con resumen fijo durante el desplazamiento en escritorio. El folio deja de ser obligatorio y se conserva en el historial cuando existe. El descuento especial exige autorización y porcentaje. Las observaciones son desplegables y los campos pendientes tienen mensajes en español.
+
+El historial incorpora acciones por operación. Las cancelaciones requieren motivo, justificación y autorización de una segunda persona con permiso. Los datos y el folio originales se conservan. Una corrección genera un pago vinculado. Los permisos de consulta departamental, solicitud, autorización y devolución son explícitos. Una devolución real requiere el turno abierto del usuario y solo ajusta el efectivo esperado de ese turno. Si se registra en otro turno se identifica como regularización. Los cortes cerrados conservan sus cifras.
+
+Pasaron 13 pruebas de interfaz, 4 de API y la compilación Vite. Se revisó el formulario en claro y oscuro a 1366 × 768, 1920 × 1080 y 390 × 844 con datos simulados. La migración a903df715c42 conservó un pago anterior en SQLite y se verificó el SQL de PostgreSQL. Pendiente aplicar y validar en PostgreSQL de pruebas y revisar con cuentas autorizadas. Preparado localmente.
+
+---
+
 ## [Preparado] — Aplicación y consulta de becas en Cobranza — 2026-11-30
 
 El selector podía quedar oculto cuando la cuenta carecía de permiso, no había beneficios vigentes o fallaba la consulta. Reinscripción muestra el estado del catálogo y permite revisar tarifa, descuento y total antes de pagar. El folio sigue siendo obligatorio y las observaciones son opcionales. Las exenciones emiten su comprobante sin captura de efectivo.

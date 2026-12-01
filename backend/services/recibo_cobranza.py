@@ -162,9 +162,11 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
         [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LINEBELOW", (0, 0), (-1, 0), .7, VERDE)],
     )
     fecha = as_mx(recibo["fecha"]).strftime("%d/%m/%Y · %H:%M h")
+    estado_pago = {"CANCELADO": "CANCELADO", "CANCELACION_PENDIENTE": "CANCELACIÓN PENDIENTE"}.get(
+        recibo.get("estado"), "EXENCIÓN APLICADA" if recibo["medio"] == "EXENTO" else "PAGO REGISTRADO")
     identificacion = tabla(
         [[[p("RECIBO INTERNO DE PAGO", titulo), p(f"Fecha del pago: {fecha}", etiqueta)],
-          recuadro(p("EXENCIÓN APLICADA" if recibo["medio"] == "EXENTO" else "PAGO REGISTRADO", estado), ancho * .22 - 12)]],
+          recuadro(p(estado_pago, estado), ancho * .22 - 12)]],
         [.78, .22],
         [("VALIGN", (1, 0), (1, 0), "MIDDLE")],
     )

@@ -11,6 +11,11 @@ import AdminLayout from '../../components/AdminLayout';
 import api from '../../hooks/useApi';
 
 const medios = { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia', TARJETA: 'Tarjeta', EXENTO: 'Exención de pago' };
+const estadosPago = { CANCELADO: 'Cancelado', CANCELACION_PENDIENTE: 'Cancelación pendiente' };
+const motivosCancelacion = { ALUMNO_INCORRECTO: 'Alumno incorrecto', DESCUENTO_INCORRECTO: 'Descuento incorrecto', DUPLICADO: 'Pago duplicado', OTRO: 'Otro motivo' };
+const accionesPago = { anotar: 'Agregar anotación', solicitar: 'Solicitar cancelación', autorizar: 'Autorizar cancelación', devolver: 'Registrar devolución' };
+const eventosPago = { ANOTACION: 'Anotación', SOLICITUD: 'Solicitud de cancelación', AUTORIZACION: 'Cancelación autorizada', DEVOLUCION: 'Devolución de efectivo' };
+const estadoEfectivo = { NO_APLICA: 'No aplica', SIN_DEVOLUCION: 'Sin devolución', PENDIENTE: 'Devolución pendiente', DEVUELTO: 'Devuelto' };
 const boton = 'rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50';
 const botonPrincipal = boton + ' bg-emerald-700 text-[#fff]';
 const panel = 'space-y-4 rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-5';
@@ -81,11 +86,13 @@ function Recibo({ recibo, descargar, imprimir, ocupado }) {
     <section className="space-y-2 border-t border-[var(--surface-border)] pt-3">
       <h3 className="font-semibold">Detalle de la operación</h3>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm [&>dd]:text-right [&>dt]:text-[color:var(--text-secondary)]">
+        {estadosPago[recibo.estado] && <><dt>Estado</dt><dd>{estadosPago[recibo.estado]}</dd></>}
+        {recibo.reemplaza_id && <><dt>Corrige el folio</dt><dd>{'CJ-' + String(recibo.reemplaza_id).padStart(8, '0')}</dd></>}
         {recibo.beneficio && <>
           <dt>Tarifa original</dt><dd>{dinero(recibo.beneficio.tarifa_centavos)}</dd>
           <dt>Beneficio</dt><dd>{recibo.beneficio.nombre} · {recibo.beneficio.puntos_base / 100} %</dd>
           <dt>Importe descontado</dt><dd>{dinero(recibo.beneficio.descuento_centavos)}</dd>
-          <dt>Documento</dt><dd>{recibo.beneficio.referencia}</dd>
+          {recibo.beneficio.referencia && <><dt>Documento</dt><dd>{recibo.beneficio.referencia}</dd></>}
           <dt>Autoridad</dt><dd>{recibo.beneficio.autoridad}</dd>
           {recibo.beneficio.observaciones && <><dt>Observaciones</dt><dd>{recibo.beneficio.observaciones}</dd></>}
         </>}
@@ -327,7 +334,6 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const [errorBeneficios, setErrorBeneficios] = useState(false);
   const [consultaBeneficios, setConsultaBeneficios] = useState(0);
   const [beneficioId, setBeneficioId] = useState('');
-  const [referenciaBeca, setReferenciaBeca] = useState('');
   const [autoridad, setAutoridad] = useState('');
   const [porcentaje, setPorcentaje] = useState('');
   const [observaciones, setObservaciones] = useState('');
@@ -336,7 +342,12 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const [recibido, setRecibido] = useState('');
   const [operacion, setOperacion] = useState(() => leerOperacion(claveOperacion));
   const [recibo, setRecibo] = useState(null);
+  const [detalle, setDetalle] = useState(null);
+  const [evento, setEvento] = useState(null);
+  const [facultades, setFacultades] = useState({});
+  const [reemplazo, setReemplazo] = useState(null);
   const reciboRef = useRef(null);
+  const formularioCobro = useRef(null);
   const [historial, setHistorial] = useState([]);
   const [resumenHistorial, setResumenHistorial] = useState(null);
   const [siguiente, setSiguiente] = useState(null);
@@ -356,10 +367,12 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const descuento = Math.floor((tarifa * (puntos || 0) + 5000) / 10000);
   const importe = tarifa - descuento;
   const exento = Boolean(beneficio && puntos === 10000);
-  const beneficioValido = !beneficioId || Boolean(beneficio && referenciaBeca.trim() && puntos && (!especial || autoridad.trim()));
+  const pendienteBeneficio = especial && !autoridad.trim() ? 'Indica quién autorizó el descuento especial.' :
+    especial && !puntos ? 'Captura un porcentaje autorizado entre 0.01 y 100.' :
+      beneficioId && !beneficio ? 'Selecciona un beneficio disponible.' : '';
+  const beneficioValido = !pendienteBeneficio;
   const resetBeneficio = () => {
     setBeneficioId('');
-    setReferenciaBeca('');
     setAutoridad('');
     setPorcentaje('');
     setObservaciones('');
@@ -372,7 +385,14 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const efectivoAtipico = Boolean(concepto && centavosRecibidos >= importe * 5 && diferencia >= 100000);
   const permitePiloto = Boolean(estadoCaja && !errorCaja && !estadoCaja.ocupada && !estadoCaja.requiere_turno && !estadoCaja.turno);
   const disponibleParaCobrar = estadoCaja && !errorCaja && !estadoCaja.ocupada && (estadoCaja.turno || (permitePiloto && continuarSinTurno));
-  const puedeCobrar = alumno && concepto && !revisarServicio && beneficioValido && (exento || (importe > 0 && diferencia >= 0)) && disponibleParaCobrar;
+  const pendientePago = !alumno ? 'Selecciona al estudiante.' :
+    !concepto ? 'Selecciona el concepto del cobro.' : pendienteBeneficio ||
+      (!disponibleParaCobrar ? 'Verifica que tu caja esté disponible para cobrar.' :
+        !exento && (!centavosRecibidos || centavosRecibidos > 100000000) ? 'Captura un importe de efectivo válido.' :
+          !exento && diferencia < 0 ? 'El efectivo recibido es menor al total.' : '');
+  const puedeCobrar = !revisarServicio && !pendientePago;
+  const selectorPendiente = pendienteBeneficio ? '[aria-invalid="true"]' : !alumno ? 'input[role="combobox"]' :
+    !concepto ? '[name="concepto"]' : disponibleParaCobrar && !exento ? '[name="efectivo"]' : null;
   const termino = busqueda.trim();
   const coincidencias = resultado?.termino === termino ? resultado : null;
 
@@ -433,6 +453,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   }, [recibo, vista]);
 
   useEffect(() => {
+    if (area.puede_operar === false) return;
     let activa = true;
     api.get(base + '/conceptos').then(({ data }) => {
       if (activa) setConceptos(data);
@@ -440,7 +461,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       if (activa) setError('No se pudo cargar el tabulador.');
     });
     return () => { activa = false; };
-  }, [base]);
+  }, [base, area.puede_operar]);
 
   useEffect(() => {
     if (!area.gestionar || vista !== 'tabulador') return;
@@ -494,6 +515,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
 
   const mostrarRecibo = data => {
     setRecibo(data);
+    setReemplazo(null);
     guardarOperacion(null);
     setRecibido('');
     setConceptoId('');
@@ -521,11 +543,12 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
         operacion: crypto.randomUUID(), alumno_id: alumno.id, concepto_id: concepto.id,
         importe_centavos: importe, medio: 'EFECTIVO', recibido_centavos: exento ? 0 : aCentavos(recibido),
         ...(beneficio ? { beneficio: {
-          id: beneficio.id, referencia: referenciaBeca.trim(),
+          id: beneficio.id,
           ...(observaciones.trim() ? { observaciones: observaciones.trim() } : {}),
           ...(especial ? { autoridad: autoridad.trim(), puntos_base: puntos } : {}),
         } } : {}),
         ...(estadoCaja ? { turno_id: estadoCaja.turno?.id ?? null } : {}),
+        ...(reemplazo ? { reemplaza_id: reemplazo.id } : {}),
       };
       guardarOperacion(solicitud);
       setRecibo(null);
@@ -556,6 +579,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     const { data } = await api.get(base + '/pagos', { params });
     setFiltrosAplicados(criterios);
     setHistorial(prev => antes ? [...prev, ...data.recibos] : data.recibos);
+    setFacultades(data.facultades ?? {});
     setResumenHistorial({ ...(data.resumen ?? resumenVacio), beneficios: data.beneficios });
     setSiguiente(data.siguiente);
   });
@@ -601,12 +625,37 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     obtenerRecibo(pago, formato, ventana);
   };
 
-  return <div className="space-y-5">
+  const abrirDetalle = (pago, accion) => {
+    setRecibo(pago);
+    setDetalle(null);
+    setEvento(accionesPago[accion] ? { accion, motivo: '', nota: '' } : null);
+    ejecutar(async () => {
+      const { data } = await api.get(base + '/pagos/' + pago.id + '/detalle');
+      if (Array.isArray(data?.eventos)) setDetalle(data);
+    });
+  };
+
+  const guardarEvento = e => {
+    e.preventDefault();
+    if (ocupado || !evento.nota.trim() || (evento.accion === 'solicitar' && !evento.motivo)) return;
+    ejecutar(async () => {
+      const { data } = await api.post(base + '/pagos/' + recibo.id + '/eventos/' + evento.accion, {
+        nota: evento.nota.trim(), ...(evento.motivo ? { motivo: evento.motivo } : {}),
+      });
+      setRecibo(data);
+      setDetalle(data);
+      setEvento(null);
+      setHistorial(filas => filas.map(fila => fila.id === data.id ? { ...fila, estado: data.estado } : fila));
+    });
+  };
+
+  return <div className="space-y-3 lg:space-y-5">
     <nav aria-label="Opciones de cobranza" className="flex flex-wrap gap-2">
-      {Object.entries({ pago: 'Registrar pago', caja: 'Control de caja', historial: 'Historial', ...(area.gestionar && { tabulador: 'Tabulador' }) })
+      {Object.entries({ ...(area.puede_operar !== false && { pago: 'Registrar pago', caja: 'Control de caja' }),
+        historial: 'Historial', ...(area.gestionar && { tabulador: 'Tabulador' }) })
         .map(([id, nombre]) => <button key={id} type="button" disabled={ocupado || !!operacion} aria-pressed={vista === id}
           className={vista === id ? botonTonal : boton} onClick={() => {
-            setVista(id); setError(''); setRecibo(null);
+            setVista(id); setError(''); setRecibo(null); setDetalle(null); setEvento(null);
             if (id === 'historial') cargarHistorial(null);
           }}>{nombre}</button>)}
     </nav>
@@ -667,22 +716,27 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
           {listo && <span className="sr-only">completado</span>}
         </li>)}
       </ol>
-      <form onSubmit={registrar} className="grid items-start gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
-      <div className="space-y-4">
-      <section className={panel}>
-      <TituloTarjeta tipo="alumno">Identificación del estudiante</TituloTarjeta>
-      {alumno ? <div className="space-y-3 rounded-xl border border-[var(--surface-border)] bg-emerald-500/5 p-4">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <p className="font-bold">{estiloNombre(alumno.nombre)}</p>
-            <p className="text-sm text-[color:var(--text-secondary)]">{alumno.matricula}</p>
+      <form ref={formularioCobro} noValidate onSubmit={registrar} className="grid items-start gap-3 lg:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
+      <div className="space-y-3">
+      {reemplazo && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--surface-border)] p-3">
+        <span>Nueva operación vinculada al folio {reemplazo.folio}</span>
+        <button type="button" className={boton} onClick={() => setReemplazo(null)}>Quitar vínculo</button>
+      </div>}
+      <section className={panel + ' !space-y-2 !p-3 sm:!p-4'} aria-label="Identificación del estudiante">
+      {!alumno && <TituloTarjeta tipo="alumno">Identificación del estudiante</TituloTarjeta>}
+      {alumno ? <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-[color:var(--accent-success-ui)]"><Icono tipo="alumno" /></span>
+            <h2 className="break-words font-bold">{estiloNombre(alumno.nombre)}</h2>
+            <span className="text-sm text-[color:var(--text-secondary)]">{alumno.matricula}</span>
             {alumno.activo != null && <EstadoSiga tono={alumno.activo ? "ok" : "neutro"}>{alumno.activo ? "Activo" : "Inactivo"}</EstadoSiga>}
           </div>
-          <button type="button" className={botonTonal} disabled={ocupado}
+          <button type="button" className={botonTonal + ' !py-1.5'} disabled={ocupado}
             onClick={() => { setAlumno(null); resetBeneficio(); }}>Cambiar alumno</button>
         </div>
-        <dl className="grid gap-2 border-t border-[var(--surface-border)] pt-3 text-sm sm:grid-cols-2">
-          {alumno.programa && <div className="sm:col-span-2">
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-[var(--surface-border)] pt-2 text-sm sm:grid-cols-[minmax(0,2fr)_1fr_1fr]">
+          {alumno.programa && <div className="col-span-2 sm:col-span-1">
             <dt className="text-xs text-[color:var(--text-secondary)]">Programa educativo</dt><dd>{estiloPrograma(alumno.programa)}</dd>
           </div>}
           {alumno.grupo && <div><dt className="text-xs text-[color:var(--text-secondary)]">Grupo</dt>
@@ -708,17 +762,17 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
         </div>} />}
       {!alumno && !termino && <p className="text-sm text-[color:var(--text-secondary)]">Busca un estudiante para iniciar el cobro.</p>}
       </section>
-      <section className={panel}>
+      <section className={panel + ' !space-y-2 !p-3 sm:!p-4'}>
         <TituloTarjeta tipo="servicio">Servicio solicitado</TituloTarjeta>
         <fieldset disabled={ocupado} className="space-y-2">
-          <label>Concepto<select className="input-dark mt-1" value={conceptoId} onChange={e => { setConceptoId(e.target.value); resetBeneficio(); }} required>
+          <label>Concepto<select name="concepto" className="input-dark mt-1" value={conceptoId} onChange={e => { setConceptoId(e.target.value); resetBeneficio(); }} required>
             <option value="">Selecciona un concepto</option>
             {conceptos.filter(c => c.activo && c.importe_centavos != null).map(c => <option key={c.id} value={c.id}>{c.nombre} · {dinero(c.importe_centavos)}</option>)}
           </select></label>
-          {concepto && <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-            {concepto.clave && <><dt>Clave</dt><dd>{concepto.clave}</dd></>}
-            {concepto.origen_departamento && <><dt>Área responsable</dt><dd>{concepto.origen_departamento}</dd></>}
-            <dt>Tarifa vigente</dt><dd className="font-semibold">{dinero(tarifa)}</dd>
+          {concepto && <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+            {concepto.clave && <div><dt>Clave</dt><dd>{concepto.clave}</dd></div>}
+            {concepto.origen_departamento && <div><dt>Área responsable</dt><dd>{concepto.origen_departamento}</dd></div>}
+            <div><dt>Tarifa vigente</dt><dd className="font-semibold">{dinero(tarifa)}</dd></div>
           </dl>}
           {muestraBeneficios && <section className="space-y-2 border-t border-[var(--surface-border)] pt-3" onChange={() => setServicioRevisado(false)}>
             <h3 className="font-semibold">Becas y descuentos</h3>
@@ -737,19 +791,21 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
             </label>}
             {beneficio && <>
               {beneficio.requisitos && <p className="text-sm text-[color:var(--text-secondary)]">{beneficio.requisitos}</p>}
-              <label className="block">Folio o referencia del documento<input className="input-dark" required maxLength={150} value={referenciaBeca} onChange={e => setReferenciaBeca(e.target.value)} /></label>
-              <label className="block">Observaciones (opcional)<textarea className="input-dark" maxLength={500}
-                value={observaciones} onChange={e => setObservaciones(e.target.value)} /></label>
+              <details key={beneficio.id}>
+                <summary className="cursor-pointer font-medium">Agregar observaciones</summary>
+                <textarea aria-label="Observaciones opcionales" className="input-dark mt-1" maxLength={500}
+                  value={observaciones} onChange={e => setObservaciones(e.target.value)} />
+              </details>
               {especial && <>
-                <label className="block">Autoridad que autorizó<input className="input-dark" required maxLength={150} value={autoridad} onChange={e => setAutoridad(e.target.value)} /></label>
-                <label className="block">Porcentaje autorizado<input className="input-dark" required type="number" min="0.01" max="100" step="0.01" value={porcentaje} onChange={e => setPorcentaje(e.target.value)} /></label>
+                <label className="block">Quién autorizó el descuento<input className="input-dark" required aria-invalid={!autoridad.trim()} maxLength={150} value={autoridad} onChange={e => setAutoridad(e.target.value)} /></label>
+                <label className="block">Porcentaje autorizado<input className="input-dark" required aria-invalid={!puntos} type="number" min="0.01" max="100" step="0.01" value={porcentaje} onChange={e => setPorcentaje(e.target.value)} /></label>
               </>}
             </>}
           </section>}
         </fieldset>
       </section>
       </div>
-      <section className={panel + ' !space-y-3 !p-4'} aria-label="Resumen del cobro">
+      <section className={panel + ' !space-y-3 !p-4 lg:sticky lg:top-0'} aria-label="Resumen del cobro">
         <TituloTarjeta tipo="pago">{revisarServicio ? 'Resumen de pago' : exento ? 'Exención de pago' : 'Pago en efectivo'}</TituloTarjeta>
         {beneficio && <dl className="grid grid-cols-2 gap-1 text-sm">
           <dt>Tarifa original</dt><dd className="text-right">{dinero(tarifa)}</dd>
@@ -761,7 +817,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
         </div>
         {!revisarServicio && !exento && <>
         <label className="block">Efectivo recibido
-          <input className="input-dark mt-1" type="number" min="0.01" max="1000000" step="0.01" required disabled={ocupado}
+          <input name="efectivo" className="input-dark mt-1" type="number" min="0.01" max="1000000" step="0.01" required disabled={ocupado}
+            aria-invalid={Boolean(recibido && (diferencia < 0 || centavosRecibidos > 100000000))}
             value={recibido} onChange={e => setRecibido(e.target.value)} />
         </label>
         <button type="button" className={boton} disabled={!concepto || ocupado}
@@ -782,6 +839,12 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
           <p>El importe capturado es considerablemente mayor al total. Comprueba la cantidad antes de confirmar.</p>
         </div>}
         </>}
+        {pendienteBeneficio && <p role="status" className="text-sm text-[color:var(--accent-warning-ui)]">{pendienteBeneficio}</p>}
+        {revisarServicio && !alumno && <p className="text-sm">Selecciona al estudiante para continuar.</p>}
+        {!revisarServicio && !pendienteBeneficio && pendientePago && <p role="status" className="text-sm">{pendientePago}</p>}
+        {selectorPendiente && (pendienteBeneficio || (!revisarServicio && pendientePago) || !alumno) &&
+          <button type="button" className={boton}
+            onClick={() => formularioCobro.current?.querySelector(selectorPendiente)?.focus()}>Ir al campo pendiente</button>}
         {revisarServicio ? <button type="button" className={botonPrincipal + ' w-full'}
           disabled={ocupado || !alumno || !beneficioValido || (!catalogoBeneficios && !errorBeneficios)}
           onClick={() => setServicioRevisado(true)}>{errorBeneficios ? 'Continuar sin descuento' : 'Continuar con el pago'}</button> :
@@ -843,7 +906,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       {!historial.length && !ocupado && !error && <p>No hay recibos con estos filtros.</p>}
       {!!historial.length && <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead><tr className="border-b">{['Folio y fecha', 'Alumno', 'Servicio', 'Beneficio', 'Total', 'Estado', 'Recibo'].map(titulo =>
+          <thead><tr className="border-b">{['Folio y fecha', 'Alumno', 'Servicio', 'Beneficio', 'Total', 'Estado', 'Acciones'].map(titulo =>
             <th key={titulo} scope="col" className={titulo === "Total" ? "p-2 text-right" : "p-2"}>{titulo}</th>)}</tr></thead>
           <tbody>{historial.map(p => <tr key={p.folio} className="border-b">
             <td className="p-2"><strong>{p.folio}</strong><br /><span className="text-[color:var(--text-secondary)]">{fecha(p.fecha)}</span></td>
@@ -856,8 +919,25 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
               </span>
             </> : <span className="text-[color:var(--text-secondary)]">Sin descuento</span>}</td>
             <td className="p-2 text-right font-semibold tabular-nums">{dinero(p.importe_centavos)}</td>
-            <td className="p-2"><EstadoSiga>{p.medio === 'EXENTO' ? 'Exento' : 'Registrado'}</EstadoSiga></td>
-            <td className="p-2"><button type="button" className={boton} onClick={() => setRecibo(p)}>Ver recibo</button></td>
+            <td className="p-2"><EstadoSiga>{estadosPago[p.estado] ?? (p.medio === 'EXENTO' ? 'Exento' : 'Registrado')}</EstadoSiga></td>
+            <td className="p-2">
+              <select className="input-dark" aria-label={'Acciones del folio ' + p.folio} value="" disabled={ocupado}
+                onChange={e => {
+                  const accion = e.target.value;
+                  if (accion === 'descargar') obtenerRecibo(p, 'a4-horizontal');
+                  else if (accion === 'imprimir') imprimirRecibo(p, 'a4-horizontal');
+                  else if (accion) abrirDetalle(p, accion);
+                }}>
+                <option value="">Acciones</option>
+                <option value="detalle">Ver detalle del pago</option>
+                <option value="descargar">Descargar recibo</option>
+                <option value="imprimir">Abrir recibo para imprimir</option>
+                {area.puede_operar !== false && <option value="anotar">{accionesPago.anotar}</option>}
+                {facultades.solicitar && !estadosPago[p.estado] && <option value="solicitar">{accionesPago.solicitar}</option>}
+                {facultades.autorizar && p.estado === 'CANCELACION_PENDIENTE' && <option value="autorizar">{accionesPago.autorizar}</option>}
+                {estadosPago[p.estado] && <option value="cancelacion">Consultar detalle de cancelación</option>}
+              </select>
+            </td>
           </tr>)}</tbody>
         </table>
       </div>}
@@ -880,9 +960,43 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
         <button type="button" className={boton} onClick={() => { setUltimoCorte(null); setVista('caja'); }}>Ir a Control de caja</button>
       </div>
     </PanelLateral>}
-    {recibo && vista === 'historial' && <PanelLateral titulo="Detalle del pago" cerrar={() => setRecibo(null)}>
+    {recibo && vista === 'historial' && <PanelLateral titulo="Detalle del pago" cerrar={() => { setRecibo(null); setDetalle(null); setEvento(null); }}>
       {error && <p role="alert" className="mb-3 text-sm">{error}</p>}
       <Recibo key={recibo.id} recibo={recibo} descargar={obtenerRecibo} imprimir={imprimirRecibo} ocupado={ocupado} />
+      {detalle && <section className={panel + ' mt-4'}>
+        <h3 className="font-semibold">Seguimiento de la operación</h3>
+        <p>Situación del efectivo · {estadoEfectivo[detalle.situacion_efectivo]}</p>
+        {!!detalle.eventos.length && <ul className="space-y-3">{detalle.eventos.map(item => <li key={item.id}>
+          <strong>{eventosPago[item.tipo]}</strong>
+          <p>{item.usuario} · {fecha(item.fecha)}</p>
+          {item.motivo && <p>{item.motivo === 'REGULARIZACION' ? 'Regularización en un turno posterior' : motivosCancelacion[item.motivo]}</p>}
+          <p className="break-words">{item.nota}</p>
+          {item.turno_id && <p>{dinero(item.importe_centavos)} · {'TC-' + String(item.turno_id).padStart(6, '0')}</p>}
+        </li>)}</ul>}
+        {facultades.devolver && detalle.situacion_efectivo === 'PENDIENTE' && !evento &&
+          <button type="button" className={boton} onClick={() => setEvento({ accion: 'devolver', nota: '', motivo: '' })}>{accionesPago.devolver}</button>}
+        {area.puede_operar !== false && detalle.estado === 'CANCELADO' && !detalle.reemplazado_por && !evento &&
+          <button type="button" className={boton} onClick={() => {
+            setReemplazo(recibo); setRecibo(null); setAlumno(null); setConceptoId(''); setRecibido(''); resetBeneficio(); setVista('pago');
+          }}>Registrar operación corregida</button>}
+        {evento && <form noValidate onSubmit={guardarEvento} className="space-y-3">
+          <h4 className="font-semibold">{accionesPago[evento.accion]}</h4>
+          {evento.accion === 'devolver' && <p>Confirma que entregaste {dinero(recibo.importe_centavos)} desde tu turno abierto.</p>}
+          {evento.accion === 'solicitar' && <label>Motivo<select className="input-dark" value={evento.motivo}
+            onChange={e => setEvento({ ...evento, motivo: e.target.value })}>
+            <option value="">Selecciona un motivo</option>
+            {Object.entries(motivosCancelacion).map(([clave, texto]) => <option key={clave} value={clave}>{texto}</option>)}
+          </select></label>}
+          <label>{evento.accion === 'anotar' ? 'Anotación' : 'Justificación'}<textarea autoFocus className="input-dark" maxLength={500}
+            value={evento.nota} onChange={e => setEvento({ ...evento, nota: e.target.value })} /></label>
+          {(!evento.nota.trim() || (evento.accion === 'solicitar' && !evento.motivo)) &&
+            <p className="text-sm">Completa {evento.accion === 'solicitar' && !evento.motivo ? 'el motivo' : 'el campo de texto'} para continuar.</p>}
+          <button className={botonPrincipal} disabled={ocupado || !evento.nota.trim() || (evento.accion === 'solicitar' && !evento.motivo)}>
+            {accionesPago[evento.accion]}
+          </button>
+          <button type="button" className={boton} disabled={ocupado} onClick={() => setEvento(null)}>Volver al detalle</button>
+        </form>}
+      </section>}
     </PanelLateral>}
     {recibo && vista === 'pago' && <div ref={reciboRef} className="space-y-2 scroll-mt-4">
       <p role="status" className={'rounded-lg p-3 text-sm font-semibold ' + tonal}>{recibo.medio === 'EXENTO' ? 'Exención aplicada. El comprobante está disponible para descarga.' : 'Pago registrado. El recibo está disponible para descarga.'}</p>
@@ -907,7 +1021,8 @@ export default function Cobranza() {
   }, []);
   const area = areas?.find(item => String(item.id) === areaId);
   const destino = parametros.get('vista');
-  const vistaInicial = ['historial', 'caja'].includes(destino) || (destino === 'tabulador' && area?.gestionar) ? destino : 'pago';
+  const vistaInicial = area?.puede_operar === false ? 'historial' :
+    ['historial', 'caja'].includes(destino) || (destino === 'tabulador' && area?.gestionar) ? destino : 'pago';
   return <AdminLayout>
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">Cobranza</h1>
