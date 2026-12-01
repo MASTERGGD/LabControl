@@ -27,8 +27,21 @@ test('la configuración del PIN distingue campos inválidos, contraseña incorre
     await act(async () => boton('Configurar PIN de cancelación').click());
     const form = boton('Guardar PIN').form;
     const enviar = () => act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const escribirPin = valor => act(async () => {
+      const input = form.elements.pin;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, valor);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await escribirPin('1234567');
+    expect(form.textContent).toContain('Falta 1 dígito');
+    await escribirPin('1234567A');
+    expect(form.textContent).toContain('sin letras ni espacios');
+    await act(async () => boton('Mostrar PIN').click());
+    expect(form.elements.pin.type).toBe('text');
+    expect(form.elements.confirmacion.type).toBe('text');
+    expect(form.elements.contrasena.type).toBe('password');
     form.elements.contrasena.value = 'Prueba local';
-    form.elements.pin.value = '82170394';
+    await escribirPin('82170394');
     form.elements.confirmacion.value = '00000000';
     await enviar();
     expect(form.textContent).toContain('La confirmación debe coincidir');

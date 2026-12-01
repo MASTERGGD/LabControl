@@ -26,6 +26,15 @@ const eventosPago = { ANOTACION: 'Anotación', SOLICITUD: 'Solicitud de cancelac
   BANCO_NO_RECIBIDO: 'Incidencia de pago no recibido', DINERO_RECIBIDO: 'Recepción de dinero confirmada' };
 const estadoEfectivo = { NO_APLICA: 'No aplica', SIN_DEVOLUCION: 'Sin devolución', PENDIENTE: 'Devolución pendiente', DEVUELTO: 'Devuelto', NO_RECIBIDO: 'Dinero no recibido · revisar con Finanzas' };
 const estadosSolicitud = { PENDIENTE: 'Pendientes', AUTORIZADA: 'Autorizadas', RECHAZADA: 'Rechazadas' };
+
+function errorFormatoPin(pin) {
+  if (!/^[0-9]*$/.test(pin)) return 'El PIN solo admite números del 0 al 9, sin letras ni espacios.';
+  if (pin.length < 8) {
+    const faltan = 8 - pin.length;
+    return faltan === 1 ? 'Falta 1 dígito. El mínimo es 8.' : 'Faltan ' + faltan + ' dígitos. El mínimo es 8.';
+  }
+  return pin.length > 16 ? 'El PIN admite un máximo de 16 dígitos.' : '';
+}
 const boton = 'rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50';
 const botonPrincipal = boton + ' bg-emerald-700 text-[#fff]';
 const panel = 'space-y-4 rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-5';
@@ -389,6 +398,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const [pinConfigurado, setPinConfigurado] = useState(Boolean(area.pin_configurado));
   const [avisoPin, setAvisoPin] = useState('');
   const [errorPin, setErrorPin] = useState('');
+  const [mostrarPin, setMostrarPin] = useState(false);
+  const [ayudaPin, setAyudaPin] = useState(null);
   const [siguiente, setSiguiente] = useState(null);
   const [filtros, setFiltros] = useState(filtrosVacios);
   const [filtrosAplicados, setFiltrosAplicados] = useState(filtrosVacios);
@@ -784,6 +795,17 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     });
   };
 
+  const revisarCamposPin = e => {
+    const campos = e.currentTarget.elements;
+    const pin = campos.namedItem('pin').value;
+    const confirmacion = campos.namedItem('confirmacion').value;
+    setAyudaPin({
+      longitud: pin.length, formato: errorFormatoPin(pin),
+      coincidencia: confirmacion ? pin === confirmacion : null,
+    });
+    setErrorPin('');
+  };
+
   const guardarPin = e => {
     e.preventDefault();
     if (ocupado) return;
@@ -792,8 +814,9 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     const pin = String(campos.get('pin') ?? '');
     const confirmacion = String(campos.get('confirmacion') ?? '');
     const formulario = e.currentTarget;
+    const formato = errorFormatoPin(pin);
     const pendiente = !contrasena ? ['contrasena', 'Ingresa la contraseña con la que inicias sesión en SIGA.'] :
-      !/^[0-9]{8,16}$/.test(pin) ? ['pin', 'El nuevo PIN debe tener entre 8 y 16 dígitos.'] :
+      formato ? ['pin', formato] :
         pin !== confirmacion ? ['confirmacion', 'La confirmación debe coincidir con el nuevo PIN.'] : null;
     if (pendiente) {
       setErrorPin(pendiente[1]);
@@ -801,6 +824,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       return;
     }
     setErrorPin('');
+    setMostrarPin(false);
     formulario.elements.namedItem('contrasena').value = '';
     ejecutar(async () => {
       try {
@@ -1208,7 +1232,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-bold">{facultades.autorizar ? 'Solicitudes de cancelación' : 'Mis solicitudes de cancelación'}</h2>
         {area.puede_configurar_pin && <button type="button" className={boton} disabled={ocupado} onClick={() => {
-          setAvisoPin(''); setErrorPin(''); setConfigurandoPin(true);
+          setAvisoPin(''); setErrorPin(''); setMostrarPin(false); setAyudaPin(null); setConfigurandoPin(true);
         }}>{pinConfigurado ? 'Cambiar PIN de cancelación' : 'Configurar PIN de cancelación'}</button>}
       </div>
       {avisoPin && <p role="status">{avisoPin}</p>}
@@ -1235,19 +1259,34 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     </section>}
     {configurandoPin && <PanelLateral titulo={pinConfigurado ? 'Cambiar PIN de cancelación' : 'Configurar PIN de cancelación'}
       cerrar={() => { setConfigurandoPin(false); setErrorPin(''); }}>
-      <form onSubmit={guardarPin} noValidate autoComplete="off" className={panel}>
+      <form onSubmit={guardarPin} onChange={revisarCamposPin} noValidate autoComplete="off" className={panel}>
         {errorPin && <p role="alert" className="rounded-lg border border-red-500/30 p-3">{errorPin}</p>}
-        <p>Usa un PIN personal de 8 a 16 dígitos para autorizar cancelaciones en caja.</p>
+        <p>El PIN de caja debe tener de 8 a 16 dígitos. La contraseña de acceso se verifica al pulsar Guardar PIN.</p>
         <label className="block">Contraseña de SIGA
           <input type="password" name="contrasena" className="input-dark mt-1" autoComplete="off" required />
         </label>
         <label className="block">Nuevo PIN
-          <input type="password" name="pin" inputMode="numeric" maxLength={16} className="input-dark mt-1" autoComplete="off" required />
+          <input type={mostrarPin ? 'text' : 'password'} name="pin" inputMode="numeric" spellCheck={false}
+            aria-describedby="pin-formato" aria-invalid={Boolean(ayudaPin?.formato && ayudaPin?.longitud)}
+            className="input-dark mt-1" autoComplete="off" required />
         </label>
+        <p id="pin-formato" aria-live="polite" className="text-sm">
+          {ayudaPin ? ayudaPin.formato || (ayudaPin.longitud + ' dígitos. Formato válido.') : 'Solo números del 0 al 9.'}
+        </p>
         <label className="block">Confirmar PIN
-          <input type="password" name="confirmacion" inputMode="numeric" maxLength={16} className="input-dark mt-1" autoComplete="off" required />
+          <input type={mostrarPin ? 'text' : 'password'} name="confirmacion" inputMode="numeric" spellCheck={false}
+            aria-describedby="pin-coincidencia" aria-invalid={ayudaPin?.coincidencia === false}
+            className="input-dark mt-1" autoComplete="off" required />
         </label>
-        <button className={botonPrincipal} disabled={ocupado}>{ocupado ? 'Guardando PIN…' : 'Guardar PIN'}</button>
+        <p id="pin-coincidencia" aria-live="polite" className="text-sm">
+          {ayudaPin?.coincidencia === true ? 'Los PIN coinciden.' : ayudaPin?.coincidencia === false ? 'Los PIN todavía no coinciden.' : 'Escribe el mismo PIN otra vez.'}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={boton} aria-pressed={mostrarPin} onClick={() => setMostrarPin(v => !v)}>
+            {mostrarPin ? 'Ocultar PIN' : 'Mostrar PIN'}
+          </button>
+          <button className={botonPrincipal} disabled={ocupado}>{ocupado ? 'Guardando PIN…' : 'Guardar PIN'}</button>
+        </div>
       </form>
     </PanelLateral>}
     {recibo && ['historial', 'cancelaciones'].includes(vista) && <PanelLateral titulo="Detalle del pago" cerrar={() => { setRecibo(null); setDetalle(null); setEvento(null); }}>

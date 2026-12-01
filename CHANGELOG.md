@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Mostrar y validar el PIN mientras se captura — 2026-11-30
+
+Al configurar el PIN de cancelación, la persona responsable puede mostrar u ocultar el PIN y su confirmación. El formulario indica en tiempo real si faltan dígitos, si se excede el máximo, si hay caracteres inválidos y si los campos coinciden. La contraseña de acceso se verifica al guardar, después de validar el formato del PIN.
+
+Pasaron 10 pruebas de interfaz de Cobranza. Sin migración. Preparado localmente, pendiente publicar.
+
+---
+
 ## [Preparado] — Confirmación al configurar el PIN de cancelación — 2026-11-30
 
 El formulario borraba los campos y mostraba un aviso genérico cuando faltaba un dato o los PIN no coincidían. Ahora identifica el campo que requiere atención. Si el servidor rechaza la contraseña de SIGA, el motivo aparece dentro del panel. El panel se cierra y muestra la confirmación cuando el servidor confirma el guardado.
