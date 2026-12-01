@@ -8,6 +8,7 @@ import { getCuatrimestreActual } from '../../components/CuatrimestreSelect';
 import AutocompleteInput, { formatApiError } from '../../components/AutocompleteInput';
 import SelectDark from '../../components/SelectDark';
 import TimeGrid from '../../components/TimeGrid';
+import { tarjetasDelDia, duracionReservaDesde, tramoParaDetalle } from '../../utils/bloquesReservaDocente';
 import AdminLayout from '../../components/AdminLayout';
 import { useTheme } from '../../context/ThemeContext';
 import { dateToLocalISO, weekdayIndexInMexico } from '../../utils/timezone';
@@ -22,7 +23,6 @@ import { OcupacionHorarioBoton, OcupacionHorarioModal } from '../../components/O
 // ─── Constantes ───────────────────────────────────────────────────────────────
 
 const DIAS_LABEL = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-const DIAS_CORTO = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sa'];
 const formatearFechaReserva = fecha => {
   if (!fecha) return '';
   const [anio, mes, dia] = fecha.split('-').map(Number);
@@ -880,10 +880,10 @@ function ModalReservarAdministrativo({ slot, slots, cuatrimestre, laboratorio_id
 
 // ─── Modal: Mi reservación + Iniciar sesión ───────────────────────────────────
 
-function ModalMiReservacion({ slot, sesionActiva, onClose, onCancelada, onSesionIniciada }) {
+function ModalMiReservacion({ slot, slots, sesionActiva, onClose, onCancelada, onSesionIniciada }) {
   const navigate = useNavigate();
   const r = slot.reservacion;
-  const grupo = slot._grupo; // info de períodos consecutivos si aplica
+  const grupo = duracionReservaDesde(slot, slots);
   const [cancelando, setCancelando]   = useState(false);
   const [confirmar, setConfirmar]     = useState(false);
   const [motivoCancelacion, setMotivoCancelacion] = useState('');
@@ -1093,8 +1093,9 @@ function ModalMiReservacion({ slot, sesionActiva, onClose, onCancelada, onSesion
             ) : (
               <div className="space-y-2">
                 <p className="text-xs text-slate-300 text-center">
-                  ¿Cancelar la sesión completa de {slot.hora_inicio} a {horaFinSesion}?
-                  {grupo && grupo.total > 1 && <span className="mt-1 block text-slate-400">Se liberarán juntos los {grupo.total} períodos consecutivos{r.fecha_actividad ? ' de esta fecha' : ' del horario recurrente'}.</span>}
+                  {r.bloque_reserva_id
+                    ? '¿Cancelar la reservación y sus turnos vinculados?'
+                    : `¿Cancelar la reservación de ${slot.hora_inicio} a ${horaFinSesion}?`}
                 </p>
                 <textarea rows={2} maxLength={300} value={motivoCancelacion} onChange={e => setMotivoCancelacion(e.target.value)}
                   className="input-dark w-full text-sm" placeholder="Motivo (opcional para quien solicitó la reservación)" />
@@ -1103,7 +1104,7 @@ function ModalMiReservacion({ slot, sesionActiva, onClose, onCancelada, onSesion
                     className="flex-1 bg-gray-700 text-gray-300 py-2 rounded-lg text-sm">No</button>
                   <button onClick={handleCancelar} disabled={cancelando}
                     className="flex-1 bg-red-700 hover:bg-red-600 text-white py-2 rounded-lg text-sm font-semibold">
-                    {cancelando ? 'Cancelando…' : grupo && grupo.total > 1 ? 'Cancelar sesión completa' : 'Sí, cancelar'}
+                    {cancelando ? 'Cancelando…' : 'Sí, cancelar'}
                   </button>
                 </div>
               </div>
@@ -1495,484 +1496,115 @@ function ModalSesionLibre({ laboratorio, onClose, onSesionIniciada }) {
 
 // ─── GridSemanal ──────────────────────────────────────────────────────────────
 
-// Detecta grupos de slots consecutivos con la misma materia+grupo por día
-// Retorna un mapa: "dia-hora_inicio" → { pos: 1|2|..., total: N, esInicio: bool, esFin: bool, horaFinGrupo: "HH:MM" }
-function detectarGruposConsecutivos(slots) {
-  const grupos = {};
-  // Agrupar por día
-  const porDia = {};
-  slots.forEach(s => {
-    if (s.estado_vista !== 'MIO') return;
-    if (!porDia[s.dia_semana]) porDia[s.dia_semana] = [];
-    porDia[s.dia_semana].push(s);
-  });
-
-  Object.values(porDia).forEach(diaSlots => {
-    const ordenados = [...diaSlots].sort((a, b) => a.hora_inicio.localeCompare(b.hora_inicio));
-    let i = 0;
-    while (i < ordenados.length) {
-      const grupo = [ordenados[i]];
-      // Encadenar slots consecutivos de la misma materia+grupo
-      while (i + grupo.length < ordenados.length) {
-        const actual  = grupo[grupo.length - 1];
-        const sig     = ordenados[i + grupo.length];
-        const mismaClase = actual.reservacion?.materia === sig.reservacion?.materia &&
-                           actual.reservacion?.grupo   === sig.reservacion?.grupo;
-        const consecutivo = actual.hora_fin === sig.hora_inicio;
-        if (mismaClase && consecutivo) grupo.push(sig);
-        else break;
-      }
-      const horaFinGrupo = grupo[grupo.length - 1].hora_fin;
-      grupo.forEach((s, pos) => {
-        grupos[`${s.dia_semana}-${s.hora_inicio}`] = {
-          pos: pos + 1,
-          total: grupo.length,
-          esInicio: pos === 0,
-          esFin: pos === grupo.length - 1,
-          horaFinGrupo,
-          turnos: grupo.map(turno => ({ hora_inicio: turno.hora_inicio, hora_fin: turno.hora_fin })),
-          duracionMin: grupo.reduce((acc, sl) => {
-            const [ih, im] = sl.hora_inicio.split(':').map(Number);
-            const [fh, fm] = sl.hora_fin.split(':').map(Number);
-            return acc + (fh * 60 + fm) - (ih * 60 + im);
-          }, 0),
-        };
-      });
-      i += grupo.length;
-    }
-  });
-  return grupos;
-}
-
-// ─── Gradientes para celdas del docente ───────────────────────────────────────
-const GRAD_DOC = {
-  EN_USO:      'linear-gradient(135deg, rgba(190,24,93,0.52) 0%, rgba(225,29,72,0.30) 100%)',
-  LIBRE:       'linear-gradient(135deg, rgba(16,185,129,0.16) 0%, rgba(5,150,105,0.09) 100%)',
-  MIO:         'linear-gradient(135deg, rgba(79,70,229,0.55) 0%, rgba(99,102,241,0.35) 100%)',
-  OCUPADO:     'linear-gradient(135deg, rgba(30,64,175,0.35) 0%, rgba(37,99,235,0.18) 100%)',
-  EN_DISPUTA:  'linear-gradient(135deg, rgba(180,83,9,0.45)  0%, rgba(217,119,6,0.25) 100%)',
-  YO_SOLICITE: 'linear-gradient(135deg, rgba(194,65,12,0.40) 0%, rgba(234,88,12,0.20) 100%)',
-  BLOQUEADO:   'linear-gradient(135deg, rgba(88,28,135,0.30) 0%, rgba(109,40,217,0.15) 100%)',
+const tonosReserva = {
+  EN_USO: ['En uso ahora', 'bg-rose-500/10'],
+  LIBRE: ['Disponible', 'bg-emerald-500/10'],
+  MIO: ['Mi reserva', 'bg-indigo-500/10'],
+  OCUPADO: ['Ocupado', 'bg-blue-500/10'],
+  EN_DISPUTA: ['En disputa', 'bg-amber-500/10'],
+  YO_SOLICITE: ['Solicitud pendiente', 'bg-orange-500/10'],
+  BLOQUEADO: ['Bloqueado', 'bg-violet-500/10'],
+  SIN_TURNO: ['Sin turno habilitado', 'bg-[var(--surface-panel-soft)]'],
 };
 
-function GridSemanal({ slots, onSlotClick, onVerFechas }) {
-  const Boton = onVerFechas ? OcupacionHorarioBoton : 'button';
-  const { themeKey } = useTheme();
-  const isDay = themeKey === 'day';
-  const horas = [...new Set(slots.map(s => s.hora_inicio))].sort();
-  const dias  = [...new Set(slots.map(s => s.dia_semana))].sort();
-  const idx   = {};
-  const horaFinMap = {};
-  slots.forEach(s => {
-    idx[`${s.dia_semana}-${s.hora_inicio}`] = s;
-    horaFinMap[s.hora_inicio] = s.hora_fin;
-  });
+const tarjetaReserva = 'flex h-full min-h-12 w-full flex-col justify-center rounded-lg border border-[var(--surface-border)] px-2.5 py-1.5 text-left text-xs text-[color:var(--text-primary)]';
+const focoReserva = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[color:var(--accent-success-ui)]';
 
-  const gruposConsecutivos = detectarGruposConsecutivos(slots);
-
-  const renderCell = (dia, hora) => {
-    const slot = idx[`${dia}-${hora}`];
-    if (!slot) {
-      return (
-        <div style={{
-          height: '100%', minHeight: '40px',
-          background: 'rgba(255,255,255,0.015)',
-          border: '1px dashed rgba(255,255,255,0.06)',
-          borderRadius: '8px',
-        }} />
-      );
-    }
-
-    const clave = `${dia}-${hora}`;
-    const grupo = gruposConsecutivos[clave];
-    const esSegundoEnGrupo = grupo && !grupo.esInicio;
-    const grad = GRAD_DOC[slot.estado_vista] || GRAD_DOC.LIBRE;
-
-    // Borde color por estado
-    const borderColor = {
-      EN_USO:      'rgba(251,113,133,0.75)',
-      LIBRE:       'rgba(16,185,129,0.30)',
-      MIO:         'rgba(99,102,241,0.55)',
-      OCUPADO:     'rgba(37,99,235,0.30)',
-      EN_DISPUTA:  'rgba(217,119,6,0.45)',
-      YO_SOLICITE: 'rgba(234,88,12,0.40)',
-      BLOQUEADO:   'rgba(109,40,217,0.30)',
-    }[slot.estado_vista] || 'rgba(255,255,255,0.08)';
-
-    // Color de texto principal por estado
-    const txtColor = {
-      EN_USO:      '#ffe4e6',
-      LIBRE:       '#6ee7b7',
-      MIO:         '#e0e7ff',
-      OCUPADO:     '#bfdbfe',   // azul claro legible sobre fondo azul oscuro
-      EN_DISPUTA:  '#fcd34d',
-      YO_SOLICITE: '#fdba74',
-      BLOQUEADO:   '#c4b5fd',
-    }[slot.estado_vista] || '#94a3b8';
-    // Texto principal de materia en celdas OCUPADO: blanco para máximo contraste
-    const materiaColor = slot.estado_vista === 'OCUPADO' ? '#ffffff' : txtColor;
-
-    const isClickable = Boolean(onVerFechas) || ['LIBRE','MIO','OCUPADO','EN_DISPUTA'].includes(slot.estado_vista);
-    const turno = { ...slot, _grupo: grupo };
-
-    return (
-      <div style={{ height: '100%', minHeight: '40px' }}>
-        {/* Conector visual entre slots consecutivos del mismo grupo */}
-        {esSegundoEnGrupo && (
-          <div style={{
-            display: 'flex', justifyContent: 'center',
-            height: '6px', marginBottom: '-2px',
-          }}>
-            <div style={{ width: '2px', height: '100%', background: 'rgba(99,102,241,0.45)' }} />
-          </div>
-        )}
-        <Boton
-          {...(onVerFechas ? { slot, vistaPrevia: true } : {})}
-          className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
-          onClick={() => isClickable && (onVerFechas || onSlotClick)(turno)}
-          style={{
-            width: '100%', height: esSegundoEnGrupo ? 'calc(100% - 4px)' : '100%',
-            background: grad,
-            border: `1px solid ${borderColor}`,
-            borderRadius: '8px',
-            padding: '6px 8px',
-            textAlign: 'left',
-            cursor: isClickable ? 'pointer' : 'default',
-            transition: 'filter 0.15s, box-shadow 0.15s',
-            boxShadow: slot.estado_vista === 'MIO' ? '0 2px 10px rgba(79,70,229,0.25)' : 'none',
-          }}
-          onMouseEnter={e => { if (isClickable) e.currentTarget.style.filter = 'brightness(1.15)'; }}
-          onMouseLeave={e => { e.currentTarget.style.filter = 'none'; }}
-        >
-          {slot.estado_vista === 'EN_USO' ? (
-            <>
-              <span style={{ display: 'inline-flex', fontSize: '9px', fontWeight: 800, color: '#ffe4e6', background: 'rgba(159,18,57,0.7)', borderRadius: '4px', padding: '2px 6px', marginBottom: '3px' }}>
-                ● EN USO AHORA
-              </span>
-              <p style={{ fontSize: '11px', fontWeight: 700, color: '#fff', lineHeight: 1.3 }}>
-                {slot.ocupacion_actual?.materia || 'Sesión de laboratorio'}
-              </p>
-              <p style={{ fontSize: '9px', color: '#fecdd3', marginTop: '2px' }}>
-                {slot.ocupacion_actual?.sin_reservacion ? 'Sin reservación' : 'Con reservación'} · desde {slot.ocupacion_actual?.hora_inicio || '—'}
-              </p>
-            </>
-          ) : slot.estado_vista === 'LIBRE' ? (
-            <>
-              {!onVerFechas && <span style={{ fontSize: '11px', fontWeight: 600, color: txtColor }}>{slot.reservaciones_puntuales?.length ? '+ Disponible en otras fechas' : '+ Disponible'}</span>}
-              <ResumenReservaPuntual reservas={slot.reservaciones_puntuales} isDay={isDay} compacto />
-            </>
-          ) : slot.estado_vista === 'BLOQUEADO' ? (
-            <>
-              <p style={{ fontSize: '11px', fontWeight: 700, color: txtColor, lineHeight: 1.3 }}>🚫 No disponible</p>
-              {slot.bloqueo?.motivo && (
-                <p style={{ fontSize: '10px', color: 'rgba(196,181,253,0.7)', lineHeight: 1.3, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', marginTop: '2px' }}>
-                  {slot.bloqueo.motivo}
-                </p>
-              )}
-            </>
-          ) : (
-            <>
-              {/* ★ Mi reserva — badge compacto */}
-              {slot.estado_vista === 'MIO' && (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px',
-                  fontSize: '8px', fontWeight: 700, color: 'rgba(165,180,252,0.9)',
-                  background: 'rgba(99,102,241,0.25)', borderRadius: '3px',
-                  padding: '1px 5px', marginBottom: '3px', letterSpacing: '0.04em' }}>
-                  ★ MI RESERVA
-                </span>
-              )}
-
-              {/* Nombre de la materia + grupo badge */}
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '4px' }}>
-                <p style={{ fontSize: '11px', fontWeight: 700, color: materiaColor, lineHeight: 1.3, overflow: 'hidden', flex: 1,
-                  display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
-                  {slot.reservacion?.materia || '—'}
-                </p>
-                {slot.reservacion?.grupo && (
-                  <span style={{ fontSize: '9px', color: `${materiaColor}bb`, background: 'rgba(255,255,255,0.08)',
-                    border: `1px solid ${materiaColor}33`, borderRadius: '4px', padding: '1px 4px',
-                    whiteSpace: 'nowrap', flexShrink: 0, marginTop: '1px' }}>
-                    {slot.reservacion.grupo}
-                  </span>
-                )}
-              </div>
-
-              {slot.reservacion && <span style={{ display: 'inline-flex', width: 'fit-content', fontSize: '9px', marginTop: '3px', color: '#bfdbfe', background: 'rgba(30,64,175,0.35)', borderRadius: '4px', padding: '2px 5px', fontWeight: 700 }}>
-                Cada {DIAS_LABEL[slot.dia_semana]?.toLocaleLowerCase('es-MX')}
-              </span>}
-
-              {/* Badges de acción */}
-              {!onVerFechas && ['MIO', 'YO_SOLICITE'].includes(slot.estado_vista) && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', marginTop: '5px' }}>
-                {slot.estado_vista === 'MIO' && slot.solicitudes_n > 0 && (
-                  <span style={{ fontSize: '10px', background: 'rgba(180,83,9,0.5)', color: '#fcd34d', borderRadius: '999px', padding: '1px 6px', fontWeight: 600 }}>
-                    ⚠️ {slot.solicitudes_n}
-                  </span>
-                )}
-                {slot.estado_vista === 'MIO' && grupo?.total > 1 && (
-                  <span style={{ fontSize: '10px', background: 'rgba(30,58,138,0.7)', color: '#bfdbfe', borderRadius: '999px', padding: '1px 6px', fontWeight: 700 }}>
-                    P{grupo.pos}/{grupo.total}
-                  </span>
-                )}
-                {slot.estado_vista === 'MIO' && (grupo ? grupo.esInicio : true) && (
-                  <span style={{ fontSize: '10px', background: 'rgba(6,78,59,0.7)', color: '#6ee7b7', borderRadius: '999px', padding: '1px 6px', fontWeight: 700 }}>
-                    ▶ Iniciar
-                  </span>
-                )}
-                {slot.estado_vista === 'MIO' && grupo && !grupo.esInicio && (
-                  <span style={{ fontSize: '10px', color: 'rgba(147,197,253,0.6)', padding: '1px 4px' }}>
-                    ↑ continúa
-                  </span>
-                )}
-                {slot.estado_vista === 'YO_SOLICITE' && (
-                  <span style={{ fontSize: '10px', background: 'rgba(124,45,18,0.6)', color: '#fdba74', borderRadius: '999px', padding: '1px 6px', fontWeight: 600 }}>
-                    Pendiente
-                  </span>
-                )}
-              </div>}
-            </>
-          )}
-          {onVerFechas && <span className="block text-xs font-semibold underline" style={{ color: txtColor }}>Ver disponibilidad</span>}
-        </Boton>
-      </div>
-    );
-  };
+function TarjetaTurno({ tarjeta, onSlotClick, onVerFechas, isDay, escritorio = false }) {
+  const slot = tarjeta?.slot;
+  const estado = slot?.estado_vista || 'SIN_TURNO';
+  const [etiqueta, tono] = tonosReserva[estado] || tonosReserva.SIN_TURNO;
+  const clic = slot && (onVerFechas || ['LIBRE', 'MIO', 'OCUPADO', 'EN_DISPUTA', 'YO_SOLICITE'].includes(estado));
+  const Tarjeta = slot && onVerFechas ? OcupacionHorarioBoton : clic ? 'button' : 'div';
+  const materia = estado === 'EN_USO' ? slot.ocupacion_actual?.materia || 'Sesión de laboratorio' : slot?.reservacion?.materia;
+  const turno = slot && `${slot.hora_inicio}–${tarjeta.tramos.at(-1).hora_fin}`;
+  const accion = onVerFechas ? 'Ver disponibilidad' : estado === 'MIO' ? 'Ver reserva' : null;
 
   return (
-    <div style={{
-      borderRadius: '16px',
-      overflow: 'hidden',
-      border: '1px solid rgba(255,255,255,0.06)',
-      background: 'rgb(2 6 23)',
-      backdropFilter: 'blur(12px)',
-    }}>
-      <TimeGrid
-        dias={dias}
-        horas={horas}
-        horaFinMap={horaFinMap}
-        renderCell={renderCell}
-        showBreak={true}
+    <Tarjeta
+      {...(clic ? { type: 'button', onClick: () => (
+        onVerFechas ? onVerFechas(slot) : onSlotClick(tramoParaDetalle(tarjeta))
+      ) } : {})}
+      {...(slot && onVerFechas ? { slot, vistaPrevia: escritorio } : {})}
+      className={`${tarjetaReserva} ${tono} ${clic ? focoReserva + ' hover:brightness-95' : ''}`}>
+      <span className="flex flex-wrap items-baseline justify-between gap-x-1 text-[color:var(--text-secondary)]">
+        <span className="font-semibold">{etiqueta}</span>
+        {turno && <span className="font-mono text-[11px] tabular-nums">{turno}</span>}
+      </span>
+      {materia && <span className="mt-0.5 block break-words text-sm font-semibold leading-tight">{materia}</span>}
+      {slot?.reservacion?.grupo && <span className="text-[color:var(--text-secondary)]">Grupo {slot.reservacion.grupo}</span>}
+      {estado === 'BLOQUEADO' && slot?.bloqueo?.motivo && <span className="break-words">{slot.bloqueo.motivo}</span>}
+      {estado === 'EN_USO' && slot?.ocupacion_actual?.hora_inicio && <span>Desde {slot.ocupacion_actual.hora_inicio}</span>}
+      {estado === 'MIO' && slot.solicitudes_n > 0 && <span>{slot.solicitudes_n} {slot.solicitudes_n === 1 ? 'solicitud pendiente' : 'solicitudes pendientes'}</span>}
+      <ResumenReservaPuntual reservas={slot?.reservaciones_puntuales} isDay={isDay} compacto={escritorio} />
+      {slot && accion && <span className="font-semibold text-[color:var(--accent-success-ui)]">{accion}</span>}
+    </Tarjeta>
+  );
+}
+
+function GridSemanal({ slots, onSlotClick, onVerFechas, isDay }) {
+  const dias = [0, 1, 2, 3, 4, 5];
+  const horas = [...new Set(slots.map(slot => slot.hora_inicio))].sort();
+  const extensiones = {};
+  const tarjetas = {};
+  for (const dia of dias) {
+    extensiones[dia] = {};
+    tarjetas[dia] = {};
+    const ordenados = slots.filter(slot => slot.dia_semana === dia).sort((a, b) => a.hora_inicio.localeCompare(b.hora_inicio));
+    for (const tarjeta of tarjetasDelDia(ordenados)) {
+      const inicio = tarjeta.slot.hora_inicio;
+      const fin = tarjeta.tramos.at(-1).hora_fin;
+      const filas = horas.filter(hora => hora >= inicio && hora < fin
+        && (inicio >= '10:15' || hora < '10:15'));
+      tarjetas[dia][inicio] = tarjeta;
+      extensiones[dia][inicio] = filas.length;
+      for (const hora of filas.slice(1)) extensiones[dia][hora] = 0;
+    }
+  }
+  return (
+    <div className="rounded-xl border border-[var(--surface-border)]">
+      <TimeGrid compacto dias={dias} horas={horas} extensiones={extensiones}
+        renderCell={(dia, hora) => (
+          <TarjetaTurno tarjeta={tarjetas[dia][hora]} onSlotClick={onSlotClick}
+            onVerFechas={onVerFechas} isDay={isDay} escritorio />
+        )}
       />
     </div>
   );
 }
 
-// ─── Vista móvil: un día a la vez con tabs ────────────────────────────────────
-
-function GridMobile({ slots, onSlotClick, onVerFechas, isDay = false, initialDia }) {
-  const Boton = onVerFechas ? OcupacionHorarioBoton : 'button';
-  const dias = [...new Set(slots.map(s => s.dia_semana))].sort();
-  const gruposConsecutivos = detectarGruposConsecutivos(slots);
-
-  // Día activo: hoy si tiene slots, si no el primero disponible
-  const hoy = new Date().getDay(); // 0=Dom,1=Lun...
-  const hoyIdx = hoy === 0 ? -1 : hoy - 1; // convertir a 0=Lun; domingo no tiene pestaña
-  const [diaActivo, setDiaActivo] = useState(
-    dias.includes(initialDia) ? initialDia : dias.includes(hoyIdx) ? hoyIdx : dias[0] ?? 0
-  );
+function GridMobile({ slots, onSlotClick, onVerFechas, isDay, initialDia }) {
+  const dias = [0, 1, 2, 3, 4, 5];
+  const hoy = weekdayIndexInMexico();
+  const [diaActivo, setDiaActivo] = useState(() => {
+    if (dias.includes(initialDia)) return initialDia;
+    return slots.some(slot => slot.dia_semana === hoy) ? hoy : slots[0]?.dia_semana ?? 0;
+  });
   useEffect(() => {
-    if (dias.includes(initialDia)) setDiaActivo(initialDia);
-  }, [initialDia, slots.length]);
+    if (Number.isInteger(initialDia) && initialDia >= 0 && initialDia <= 5) setDiaActivo(initialDia);
+  }, [initialDia]);
 
-  const slotsDia = slots
-    .filter(s => s.dia_semana === diaActivo)
-    .sort((a, b) => a.hora_inicio.localeCompare(b.hora_inicio));
-
-  const COLOR = isDay ? {
-    EN_USO:      { bg: '#ffe4e6', border: '#fb7185', txt: '#881337', hour: '#be123c', meta: '#9f1239' },
-    LIBRE:       { bg: '#dcfce7', border: '#86efac', txt: '#047857', hour: '#166534', meta: '#065f46' },
-    MIO:         { bg: '#e0e7ff', border: '#818cf8', txt: '#1e1b4b', hour: '#1d4ed8', meta: '#4338ca' },
-    OCUPADO:     { bg: '#dbeafe', border: '#93c5fd', txt: '#1e3a8a', hour: '#1d4ed8', meta: '#1e40af' },
-    EN_DISPUTA:  { bg: '#fef3c7', border: '#fbbf24', txt: '#78350f', hour: '#92400e', meta: '#b45309' },
-    YO_SOLICITE: { bg: '#ffedd5', border: '#fb923c', txt: '#7c2d12', hour: '#c2410c', meta: '#c2410c' },
-    BLOQUEADO:   { bg: '#f3e8ff', border: '#c084fc', txt: '#581c87', hour: '#7e22ce', meta: '#6b21a8' },
-  } : {
-    EN_USO:      { bg: 'rgba(190,24,93,0.38)', border: 'rgba(251,113,133,0.70)', txt: '#ffe4e6', hour: '#fda4af', meta: '#fecdd3' },
-    LIBRE:       { bg: 'rgba(16,185,129,0.12)',  border: 'rgba(16,185,129,0.30)',  txt: '#6ee7b7', hour: '#60a5fa', meta: 'rgba(147,197,253,0.65)' },
-    MIO:         { bg: 'rgba(79,70,229,0.40)',    border: 'rgba(99,102,241,0.60)',  txt: '#e0e7ff', hour: '#60a5fa', meta: 'rgba(147,197,253,0.65)' },
-    OCUPADO:     { bg: 'rgba(30,64,175,0.30)',    border: 'rgba(37,99,235,0.35)',   txt: '#93c5fd', hour: '#60a5fa', meta: 'rgba(147,197,253,0.65)' },
-    EN_DISPUTA:  { bg: 'rgba(180,83,9,0.35)',     border: 'rgba(217,119,6,0.50)',   txt: '#fcd34d', hour: '#60a5fa', meta: 'rgba(147,197,253,0.65)' },
-    YO_SOLICITE: { bg: 'rgba(194,65,12,0.30)',    border: 'rgba(234,88,12,0.45)',   txt: '#fdba74', hour: '#60a5fa', meta: 'rgba(147,197,253,0.65)' },
-    BLOQUEADO:   { bg: 'rgba(88,28,135,0.25)',    border: 'rgba(109,40,217,0.35)',  txt: '#c4b5fd', hour: '#60a5fa', meta: 'rgba(147,197,253,0.65)' },
-  };
-  const badge = isDay
-    ? {
-        primary: { background: '#dbeafe', color: '#1e40af' },
-        action: { background: '#047857', color: '#ffffff' },
-        reserve: { background: '#bbf7d0', color: '#166534' },
-      }
-    : {
-        primary: { background: 'rgba(30,58,138,0.8)', color: '#bfdbfe' },
-        action: { background: 'rgba(6,78,59,0.8)', color: '#6ee7b7' },
-        reserve: { background: 'rgba(6,78,59,0.6)', color: '#6ee7b7' },
-      };
-
+  const slotsDia = slots.filter(slot => slot.dia_semana === diaActivo).sort((a, b) => a.hora_inicio.localeCompare(b.hora_inicio));
+  const tarjetas = tarjetasDelDia(slotsDia);
   return (
-    <div>
-      {/* ── Tabs de días ── */}
-      <div style={{
-        display: 'flex', gap: '6px', marginBottom: '12px',
-        overflowX: 'auto', paddingBottom: '6px',
-        scrollbarWidth: 'none',
-      }}>
-        {dias.map(d => {
-          const tieneMio = slots.some(s => s.dia_semana === d && s.estado_vista === 'MIO');
-          const activo   = d === diaActivo;
-          const esHoy    = d === hoyIdx;
-          return (
-            <button key={d} onClick={() => setDiaActivo(d)} aria-current={esHoy ? 'date' : undefined} style={{
-              flexShrink: 0,
-              minWidth: '66px',
-              padding: '7px 10px',
-              borderRadius: '10px',
-              border: activo ? `1px solid ${isDay ? '#818cf8' : 'rgba(99,102,241,0.7)'}` : `1px solid ${isDay ? '#cbd5e1' : 'rgba(255,255,255,0.08)'}`,
-              background: activo ? (isDay ? '#e0e7ff' : 'rgba(79,70,229,0.40)') : (isDay ? '#ffffff' : 'rgba(255,255,255,0.04)'),
-              color: activo ? (isDay ? '#3730a3' : '#e0e7ff') : (isDay ? '#475569' : '#94a3b8'),
-              fontWeight: activo ? 700 : 500,
-              cursor: 'pointer',
-              position: 'relative',
-              fontFamily: 'inherit',
-              lineHeight: 1.05,
-            }}>
-              <span style={{ display: 'block', fontSize: '11px', opacity: 0.75, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                {DIAS_CORTO[d]}
-              </span>
-              <span style={{ display: 'block', fontSize: '12px', marginTop: '2px', whiteSpace: 'nowrap' }}>
-                {esHoy ? 'Hoy' : DIAS_LABEL[d]}
-              </span>
-              {tieneMio && (
-                <span style={{
-                  position: 'absolute', top: '4px', right: '4px',
-                  width: '6px', height: '6px', borderRadius: '50%',
-                  background: isDay ? '#4f46e5' : '#6366f1',
-                }} />
-              )}
-            </button>
-          );
-        })}
+    <div className="space-y-2">
+      <div role="group" aria-label="Día de la semana" className="flex gap-1 overflow-x-auto pb-1">
+        {dias.map(dia => (
+          <button key={dia} type="button" aria-pressed={dia === diaActivo} aria-current={dia === hoy ? 'date' : undefined}
+            onClick={() => setDiaActivo(dia)}
+            className={`min-h-11 shrink-0 rounded-lg border border-[var(--surface-border)] px-2.5 text-xs font-semibold ${focoReserva} ${dia === diaActivo ? 'bg-emerald-500/10 text-[color:var(--accent-success-ui)]' : 'bg-[var(--surface-panel)] text-[color:var(--text-secondary)]'}`}>
+            {DIAS_LABEL[dia]}
+          </button>
+        ))}
       </div>
-
-      {/* ── Cards del día ── */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        {slotsDia.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '40px 0', color: '#475569' }}>
-            <p>Sin horarios este día</p>
-          </div>
-        ) : slotsDia.map(slot => {
-          const c     = COLOR[slot.estado_vista] || COLOR.LIBRE;
-          const clave = `${slot.dia_semana}-${slot.hora_inicio}`;
-          const grupo = gruposConsecutivos[clave];
-          const isClickable = Boolean(onVerFechas) || ['LIBRE','MIO','OCUPADO','EN_DISPUTA'].includes(slot.estado_vista);
-          const turno = { ...slot, _grupo: grupo };
-          const esLibre = slot.estado_vista === 'LIBRE';
-
-          return (
-            <Boton key={clave} {...(onVerFechas ? { slot } : {})}
-              className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
-              onClick={() => isClickable && (onVerFechas || onSlotClick)(turno)}
-              style={{
-                width: '100%', textAlign: 'left',
-                background: c.bg, border: `1px solid ${c.border}`,
-                borderRadius: '14px', padding: esLibre ? '11px 14px' : '14px 16px',
-                minHeight: esLibre ? '52px' : undefined,
-                cursor: isClickable ? 'pointer' : 'default',
-                boxShadow: slot.estado_vista === 'MIO' ? (isDay ? '0 4px 16px rgba(79,70,229,0.18)' : '0 4px 16px rgba(79,70,229,0.25)') : 'none',
-                fontFamily: 'inherit',
-              }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: esLibre ? 0 : '6px' }}>
-                {/* Hora */}
-                <span style={{ fontFamily: 'monospace', fontSize: '13px', fontWeight: 800, color: c.hour }}>
-                  {slot.hora_inicio} – {slot.hora_fin}
-                </span>
-                {/* Badges */}
-                <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
-                  {slot.estado_vista === 'MIO' && grupo?.total > 1 && (
-                    <span style={{ fontSize: '11px', ...badge.primary, borderRadius: '999px', padding: '2px 8px', fontWeight: 700 }}>
-                      P{grupo.pos}/{grupo.total}
-                    </span>
-                  )}
-                  {slot.estado_vista === 'MIO' && slot.solicitudes_n > 0 && (
-                    <span style={{ fontSize: '11px', background: 'rgba(180,83,9,0.6)', color: '#fcd34d', borderRadius: '999px', padding: '2px 8px' }}>
-                      ⚠️ {slot.solicitudes_n}
-                    </span>
-                  )}
-                  {!onVerFechas && slot.estado_vista === 'MIO' && (grupo ? grupo.esInicio : true) && (
-                    <span style={{ fontSize: '11px', ...badge.action, borderRadius: '999px', padding: '2px 10px', fontWeight: 700 }}>
-                      ▶ Iniciar
-                    </span>
-                  )}
-                  {slot.estado_vista === 'MIO' && grupo && !grupo.esInicio && (
-                    <span style={{ fontSize: '11px', color: c.meta, fontWeight: isDay ? 700 : 400 }}>↑ continúa</span>
-                  )}
-                  {!onVerFechas && slot.estado_vista === 'LIBRE' && (
-                    <span style={{ fontSize: '11px', ...badge.reserve, borderRadius: '999px', padding: '2px 10px', fontWeight: 700 }}>
-                      {slot.reservaciones_puntuales?.length ? '+ Otra fecha' : '+ Reservar'}
-                    </span>
-                  )}
-                  {slot.estado_vista === 'YO_SOLICITE' && (
-                    <span style={{ fontSize: '11px', background: 'rgba(124,45,18,0.7)', color: '#fdba74', borderRadius: '999px', padding: '2px 8px' }}>Pendiente</span>
-                  )}
-                  {slot.estado_vista === 'BLOQUEADO' && (
-                    <span style={{ fontSize: '11px', color: c.meta, opacity: 1, fontWeight: isDay ? 700 : 400 }}>🚫 Bloqueado</span>
-                  )}
-                  {slot.estado_vista === 'EN_USO' && (
-                    <span style={{ fontSize: '11px', background: '#be123c', color: '#fff1f2', borderRadius: '999px', padding: '2px 9px', fontWeight: 800 }}>● En uso ahora</span>
-                  )}
-                </div>
-              </div>
-
-              {/* Materia */}
-              {slot.estado_vista === 'MIO' && (
-                <p style={{ margin: 0, fontSize: '10px', color: c.meta, fontWeight: 800, letterSpacing: '0.04em', marginBottom: '2px' }}>
-                  ★ MI RESERVA
-                </p>
-              )}
-              {slot.estado_vista === 'EN_USO' ? (
-                <div>
-                  <p style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: c.txt }}>{slot.ocupacion_actual?.materia || 'Sesión de laboratorio'}</p>
-                  <p style={{ margin: '4px 0 0', fontSize: '11px', color: c.meta }}>
-                    {slot.ocupacion_actual?.sin_reservacion ? 'Sesión sin reservación' : 'Sesión con reservación'} · desde {slot.ocupacion_actual?.hora_inicio || '—'}
-                  </p>
-                </div>
-              ) : slot.reservacion?.materia ? (
-                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '6px' }}>
-                  <p style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: c.txt, lineHeight: 1.3, flex: 1 }}>
-                    {slot.reservacion.materia}
-                  </p>
-                  {slot.reservacion?.grupo && (
-                    <span style={{ fontSize: '11px', color: `${c.txt}bb`, background: 'rgba(255,255,255,0.08)',
-                      border: `1px solid ${c.txt}33`, borderRadius: '6px', padding: '2px 7px',
-                      whiteSpace: 'nowrap', flexShrink: 0, marginTop: '2px' }}>
-                      {slot.reservacion.grupo}
-                    </span>
-                  )}
-                </div>
-              ) : slot.estado_vista === 'BLOQUEADO' ? (
-                <p style={{ margin: 0, fontSize: '14px', color: c.txt, opacity: 1, fontWeight: isDay ? 600 : 400 }}>
-                  {slot.bloqueo?.motivo || 'No disponible'}
-                </p>
-              ) : null}
-
-              {slot.reservacion && <p style={{ margin: '4px 0 0', fontSize: '11px', color: c.meta, fontWeight: 700 }}>
-                Cada {DIAS_LABEL[slot.dia_semana]?.toLocaleLowerCase('es-MX')}
-              </p>}
-              <ResumenReservaPuntual reservas={slot.reservaciones_puntuales} isDay={isDay} />
-
-              {/* Grupo ya se muestra como badge junto al nombre de materia */}
-
-              {/* Duración total si hay grupo consecutivo */}
-              {grupo && grupo.total > 1 && grupo.esInicio && (
-                <p style={{ margin: '5px 0 0', fontSize: '11px', color: c.meta, fontWeight: isDay ? 600 : 400 }}>
-                  🕐 Clase de {grupo.total} períodos · hasta {grupo.horaFinGrupo} ({grupo.duracionMin} min)
-                </p>
-              )}
-              {onVerFechas && <span className="block text-xs font-semibold underline" style={{ color: c.txt }}>Ver disponibilidad</span>}
-            </Boton>
-          );
-        })}
-      </div>
+      {tarjetas.length ? tarjetas.map(tarjeta => (
+        <TarjetaTurno key={tarjeta.slot.horario_id} tarjeta={tarjeta} onSlotClick={onSlotClick}
+          onVerFechas={onVerFechas} isDay={isDay} />
+      )) : <p className="p-3 text-sm text-[color:var(--text-secondary)]">Sin turnos habilitados para este día.</p>}
     </div>
   );
 }
+
 
 // ─── Hook para detectar móvil ─────────────────────────────────────────────────
 
@@ -1989,24 +1621,12 @@ function useEsMobil() {
 // ─── Leyenda ──────────────────────────────────────────────────────────────────
 
 function Leyenda() {
-  const items = [
-    { color: '#e11d48', label: 'En uso ahora' },
-    { color: '#10b981', label: 'Disponible' },
-    { color: '#6366f1', label: 'Mi reserva' },
-    { color: '#3b82f6', label: 'Ocupado' },
-    { color: '#f59e0b', label: 'En disputa' },
-    { color: '#f97316', label: 'Solicité' },
-  ];
   return (
-    <div className="flex flex-wrap gap-3 items-center justify-end">
-      {items.map(item => (
-        <div key={item.label} className="flex items-center gap-1.5">
-          <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: item.color, display: 'inline-block', flexShrink: 0 }} />
-          <span className="text-xs" style={{ color: '#94a3b8' }}>{item.label}</span>
-        </div>
+    <div aria-label="Estados de la cuadrícula" className="flex flex-wrap items-center gap-2">
+      {Object.values(tonosReserva).map(([etiqueta, tono]) => (
+        <span key={etiqueta} className={`rounded-md border border-[var(--surface-border)] px-2 py-1 text-xs text-[color:var(--text-primary)] ${tono}`}>{etiqueta}</span>
       ))}
-      <span className="rounded-full bg-blue-950 px-2 py-1 text-[11px] font-semibold text-blue-200">↻ Recurrente = semanal</span>
-      <span className="rounded-full bg-teal-900 px-2 py-1 text-[11px] font-semibold text-teal-100">🗓 Sesión única = fecha indicada</span>
+      <span className="text-xs text-[color:var(--text-secondary)]">Horario semanal · las sesiones únicas indican su fecha</span>
     </div>
   );
 }
@@ -2540,7 +2160,7 @@ export default function SesionClase() {
         )}
       </div>
 
-      <div className="mb-4"><AgendaPracticasDocente /></div>
+      <div className="mb-4"><AgendaPracticasDocente conCuadricula /></div>
 
       {/* Filtros */}
       <div
@@ -2631,7 +2251,7 @@ export default function SesionClase() {
           {!esMobil && <div className="mb-3"><Leyenda /></div>}
           {esMobil
             ? <GridMobile slots={slots} onSlotClick={handleSlotClick} onVerFechas={verFechas} isDay={isDay} initialDia={diaSolicitado} />
-            : <GridSemanal slots={slots} onSlotClick={handleSlotClick} onVerFechas={verFechas} />
+            : <GridSemanal slots={slots} onSlotClick={handleSlotClick} onVerFechas={verFechas} isDay={isDay} />
           }
         </>
       )}
@@ -2648,7 +2268,7 @@ export default function SesionClase() {
           onClose={cerrar} onGuardado={recargar} />
       )}
       {modalSlot?.tipo === 'mi_reserva' && (
-        <ModalMiReservacion slot={modalSlot.slot} sesionActiva={sesionActiva}
+        <ModalMiReservacion slot={modalSlot.slot} slots={slots} sesionActiva={sesionActiva}
           onClose={cerrar} onCancelada={recargar} onSesionIniciada={recargar} />
       )}
       {modalSlot?.tipo === 'puntuales' && (
@@ -2665,6 +2285,7 @@ export default function SesionClase() {
       {modalSlot?.tipo === 'en_disputa' && (
         <ModalMiReservacion
           slot={modalSlot.slot}
+          slots={slots}
           sesionActiva={sesionActiva}
           onClose={cerrar}
           onCancelada={recargar}

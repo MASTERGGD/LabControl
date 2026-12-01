@@ -4,6 +4,16 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Cuadrícula de reservaciones docentes — 2026-12-01
+
+Solicitar laboratorio usaba tarjetas altas con degradados y repetía las reservaciones consecutivas. Ahora emplea TimeGrid compacto con encabezados fijos, estados tonales, navegación móvil por día y acceso Ver reserva. La agenda aclara su alcance de prácticas con seguimiento. Se conservan las fechas de los apartados puntuales.
+
+Disponibilidad expone el identificador existente de los bloques semanales. La cuadrícula une solo tramos contiguos con identidad, contexto y estados compatibles. La duración sugerida se obtiene desde el tramo de inicio mediante una comprobación separada. Los turnos históricos sin identidad común se mantienen separados. El cambio no requiere migración.
+
+Pasaron 41 pruebas de frontend, 23 de API y la compilación Vite. Chrome comprobó ambos temas a 1366 × 768 y 390 × 844, apertura por teclado y carga de las cuadrículas administrativas con datos ficticios. Preparado para revisión en una rama independiente de Railway. Pendiente verificar casos históricos y reglas de inicio con datos institucionales en un entorno de pruebas.
+
+---
+
 ## [Preparado] — Calidad de datos en Reportes de laboratorio — 2026-12-01
 
 El reporte general mezclaba duraciones reales y estimadas y comparaba periodos parciales con periodos completos. Ahora separa horas reales, estimadas e incompletas y señala duraciones no positivas o mayores de 24 horas. Se usan cortes en hora de Ciudad de México, ventanas comparables, asistencias distintas por sesión y matrícula y alcance explícito de laboratorio. El comparativo reconoce el periodo global. El Excel de siete hojas identifica las sesiones, conserva las anomalías para revisión, documenta el corte y distingue el inventario vigente de la actividad del periodo.

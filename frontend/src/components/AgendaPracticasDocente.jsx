@@ -10,7 +10,7 @@ const titulo = p => `${p.proposito === 'INDIVIDUAL' ? 'Investigación / uso indi
 const fecha = value => new Date(`${value}T12:00:00`).toLocaleDateString('es-MX', { day:'numeric', month:'short' });
 const estado = p => p.estado === 'PREPARADA' && p.incluye_practica === false ? 'Reservada' : p.estado === 'SOLICITADA' ? 'Preparación pendiente' : p.estado === 'EN_CURSO' ? 'En curso' : 'Materiales preparados';
 
-export default function AgendaPracticasDocente({ historial = false, periodoId, soloExtra = false, enHorarioDocente = false }) {
+export default function AgendaPracticasDocente({ historial = false, periodoId, soloExtra = false, enHorarioDocente = false, conCuadricula = false }) {
   const navigate = useNavigate();
   const [items, setItems] = useState([]);
   const [error, setError] = useState('');
@@ -77,7 +77,7 @@ export default function AgendaPracticasDocente({ historial = false, periodoId, s
 
   return <section className="rounded-xl border border-white/10 px-4 py-3" aria-label="Agenda de prácticas">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-sm font-bold text-white">Mi agenda de laboratorio</h2>
+      <h2 className="text-sm font-bold text-white">{conCuadricula ? 'Próximas prácticas con seguimiento' : 'Mi agenda de laboratorio'}</h2>
       {!enHorarioDocente && (
         <div className="flex flex-wrap gap-2">
           <button className="btn-ghost px-3 py-1.5 text-xs" onClick={irHistorial}>Ver historial</button>
@@ -88,7 +88,7 @@ export default function AgendaPracticasDocente({ historial = false, periodoId, s
     {mensaje && <p role="status" className="mt-2 text-sm text-emerald-500">{mensaje}</p>}
     {error && <div role="alert" className="mt-2 text-sm text-amber-500"><p>{error}</p><button className="mt-1 underline" onClick={() => setRevision(r => r + 1)}>Reintentar agenda</button></div>}
     {cargando && <p role="status" className="mt-2 text-sm text-slate-400">Consultando próximas actividades…</p>}
-    {!enHorarioDocente && !error && !cargando && !futuras.length && <p className="mt-1 text-sm text-slate-400">{soloExtra && activas.length ? 'Las actividades de hoy están en tu jornada docente.' : 'No tienes sesiones de laboratorio próximas.'}</p>}
+    {!enHorarioDocente && !error && !cargando && !futuras.length && <p className="mt-1 text-sm text-slate-400">{soloExtra && activas.length ? 'Las actividades de hoy están en tu jornada docente.' : conCuadricula ? 'No hay prácticas próximas con seguimiento. Las reservaciones semanales se consultan en la cuadrícula.' : 'No tienes sesiones de laboratorio próximas.'}</p>}
     {!!deHoy.length && <div className="mt-2"><h3 className="text-xs font-semibold text-emerald-500">Hoy y en curso</h3><ul>{deHoy.map(fila)}</ul></div>}
     {!!proximas.length && <div className="mt-2"><h3 className="text-xs font-semibold text-slate-400">Próximas</h3><ul>{proximas.map(fila)}</ul></div>}
     {!error && !cargando && !!activas.length && <button className="mt-2 text-xs font-semibold text-blue-500 underline" onClick={irCompleta}>Ver agenda completa · {activas.length} {activas.length === 1 ? 'activa' : 'activas'}</button>}

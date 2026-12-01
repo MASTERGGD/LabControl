@@ -944,6 +944,7 @@ def disponibilidad(
             lab_res = db.query(Laboratorio).filter(Laboratorio.id == reservacion.laboratorio_id).first()
             slot["reservacion"] = {
                 "id":                 reservacion.id,
+                "bloque_reserva_id":  reservacion.bloque_reserva_id,
                 "materia":            reservacion.materia,
                 "grupo":              reservacion.grupo,
                 "cuatrimestre":       reservacion.cuatrimestre,

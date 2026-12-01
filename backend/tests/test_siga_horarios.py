@@ -360,6 +360,37 @@ class TestReservaciones:
 
 class TestDisponibilidad:
 
+    def test_disponibilidad_expone_bloque_semanal_y_conserva_puntuales(self, client, db, monkeypatch):
+        docente = _usuario(db, "Docente", "bloques@test.mx", RolUsuario.DOCENTE)
+        laboratorio = _lab(db)
+        ahora = datetime.datetime(2026, 12, 1, 8, 0, tzinfo=ZoneInfo("America/Mexico_City"))
+        monkeypatch.setattr("routers.horarios.now_mx", lambda: ahora)
+        periodo = "SEP-DIC-2026"
+        horarios = [HorarioDisponible(laboratorio_id=laboratorio.id, dia_semana=5,
+                                      hora_inicio=inicio, hora_fin=fin, cuatrimestre=periodo)
+                    for inicio, fin in (("08:00", "09:00"), ("09:00", "09:45"), ("10:15", "11:00"))]
+        db.add_all(horarios)
+        db.flush()
+        bloque = "a5d5bf77-82eb-42e0-8ad0-27415a6e7101"
+        for indice, horario in enumerate(horarios):
+            db.add(Reservacion(
+                horario_id=horario.id, laboratorio_id=laboratorio.id, docente_id=docente.id,
+                creado_por=docente.id, materia="Fundamentos", grupo="A", cuatrimestre=periodo,
+                bloque_reserva_id=bloque if indice != 1 else None,
+                fecha_actividad=datetime.date(2026, 12, 5) if indice == 2 else None,
+            ))
+        db.commit()
+        respuesta = client.get("/horarios/disponibilidad",
+                                params={"laboratorio_id": laboratorio.id, "cuatrimestre": periodo},
+                                headers=auth_headers(get_token(client, docente.email, "Test1234!")))
+        assert respuesta.status_code == 200, respuesta.text
+        primero, independiente, puntual = respuesta.json()["slots"]
+        assert primero["reservacion"]["bloque_reserva_id"] == bloque
+        assert independiente["reservacion"]["bloque_reserva_id"] is None
+        assert puntual["reservacion"] is None
+        assert puntual["reservaciones_puntuales"][0]["bloque_reserva_id"] == bloque
+        assert puntual["reservaciones_puntuales"][0]["fecha_actividad"] == "2026-12-05"
+
     def test_disponibilidad_requiere_lab_id(self, client, db):
         _usuario(db, "Admin", "admin@test.mx", RolUsuario.SUPER_ADMIN)
         tok = get_token(client, "admin@test.mx", "Test1234!")
