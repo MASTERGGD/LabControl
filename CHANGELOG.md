@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Jerarquía visual del historial de Cobranza — 2026-12-01
+
+Las tarjetas y los filtros desplazaban los primeros recibos. El historial agrupa las cifras en cuatro tarjetas responsivas, destaca los ingresos, amplía el buscador y mantiene fijo el encabezado dentro de la tabla desplazable. El acceso Solo cancelados usa el filtro de estado existente. El cambio se limita a la presentación.
+
+Pasaron 12 pruebas de interfaz y la compilación Vite. Se comprobó en Chrome con recibos ficticios el diseño claro y oscuro a 390, 768, 1366 y 1920 px, el encabezado fijo y la apertura del menú en escritorio. Preparado localmente. Pendiente de publicación.
+
+---
+
 ## [Preparado] — Historial de Cobranza compacto — 2026-11-30
 
 El historial agrupaba todos los filtros y el selector de acciones ocupaba demasiado espacio. Ahora muestra los filtros principales, permite abrir los avanzados, cuenta las operaciones encontradas y ofrece un menú compacto por recibo. La consulta ordena por fecha descendente, pagina en bloques de 10, 25 o 50 y calcula los indicadores sobre todos los resultados del filtro. Los movimientos físicos se consultan en Control de caja.

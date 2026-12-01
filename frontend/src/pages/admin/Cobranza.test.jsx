@@ -376,6 +376,15 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     expect(avanzados.hidden).toBe(false);
     await act(async () => boton('Más filtros').click());
     expect(host.textContent).toContain('Descuentos vigentes');
+    expect([...host.querySelectorAll('h3')].map(el => el.textContent)).toEqual([
+      'Ingresos vigentes', 'Operaciones vigentes', 'Becas y descuentos', 'Cancelaciones',
+    ]);
+    await act(async () => boton('Solo cancelados').click());
+    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', {
+      params: { rango: 'hoy', estado: 'CANCELADO', pagina: 1, por_pagina: 10 },
+    });
+    expect(boton('Solo cancelados').getAttribute('aria-pressed')).toBe('true');
+    await act(async () => boton('Solo cancelados').click());
     expect(host.querySelector('tbody').textContent).toContain('Beca académica · 50 %');
     expect(host.querySelector('tbody').textContent).toContain('$150.00 de descuento');
     const acciones = () => host.querySelector('button[aria-label="Acciones del folio CJ-00000012"]');

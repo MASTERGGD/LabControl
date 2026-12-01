@@ -88,9 +88,24 @@ function TituloTarjeta({ tipo, children }) {
   </h2>;
 }
 
-function Indicadores({ filas }) {
-  return <div className={'grid gap-3 ' + (filas.length === 4 ? 'sm:grid-cols-2 xl:grid-cols-4' : 'sm:grid-cols-3')}>
-    {filas.map(([icono, nombre, valor]) => <div key={nombre}
+function Indicadores({ filas, compacto = false }) {
+  return <div className={'grid gap-2 ' + (compacto ? '[@container_(min-width:26rem)]:grid-cols-2 [@container_(min-width:52rem)]:grid-cols-4' :
+    filas.length === 4 ? 'sm:grid-cols-2 xl:grid-cols-4' : 'sm:grid-cols-3')}>
+    {filas.map(([icono, nombre, valor, detalles, accion]) => compacto ? <div key={nombre}
+      className={'min-w-0 rounded-xl border border-[var(--surface-border)] px-3 py-2 ' +
+        (icono === 'pago' ? tonal : 'bg-[var(--surface-panel-soft)]')}>
+      <div className="flex flex-wrap items-center gap-x-2">
+        <span aria-hidden="true"><Icono tipo={icono} /></span>
+        <h3 className="text-sm font-semibold">{nombre}</h3>
+      </div>
+      <p className="text-xl font-bold leading-tight tabular-nums">{valor}</p>
+      <dl className="mt-1 space-y-0.5 text-xs text-[color:var(--text-secondary)]">
+        {detalles.map(([etiqueta, dato]) => <div key={etiqueta} className="flex flex-wrap justify-between gap-x-2">
+          <dt>{etiqueta}</dt><dd className="font-semibold tabular-nums">{dato}</dd>
+        </div>)}
+      </dl>
+      {accion}
+    </div> : <div key={nombre}
       className="space-y-2 rounded-xl border border-[var(--surface-border)] p-3">
       <span className={'grid size-8 place-items-center rounded-lg ' + tonal}><Icono tipo={icono} /></span>
       <p className="text-sm text-[color:var(--text-secondary)]">{nombre}</p>
@@ -1171,21 +1186,31 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       </nav>
       {tabBeneficios ? <BeneficiosCobranza base={base} conceptos={conceptos} /> : <Tabulador base={base} conceptos={conceptos} departamentos={departamentos} actualizar={setConceptos} />}
     </div>}
-    {vista === 'historial' && <section className={panel}>
+    {vista === 'historial' && <section className={panel + ' [container-type:inline-size] !space-y-3 !p-3 sm:!p-4'}>
       <h2 className="text-xl font-bold">Historial de pagos</h2>
-      {resumenHistorial && <Indicadores filas={[
-        ['pago', 'Ingresos vigentes', dinero(resumenHistorial.vigencia?.ingresos_centavos ?? resumenHistorial.importe_centavos)],
-        ['pago', 'Ingresos en efectivo', dinero(resumenHistorial.vigencia?.efectivo_centavos ?? resumenHistorial.ingresos?.efectivo_centavos ?? 0)],
-        ['servicio', 'Ingresos por transferencia', dinero(resumenHistorial.vigencia?.transferencias_centavos ?? resumenHistorial.ingresos?.transferencias_centavos ?? 0)],
-        ['total', 'Descuentos vigentes', dinero(resumenHistorial.vigencia?.descuentos_centavos ?? resumenHistorial.beneficios?.descuento_centavos ?? 0)],
-        ['servicio', 'Cancelaciones', resumenHistorial.vigencia?.cancelaciones ?? 0],
-        ['total', 'Importe cancelado', dinero(resumenHistorial.vigencia?.cancelados_centavos ?? 0)],
-        ...(resumenHistorial.vigencia?.devoluciones_pendientes_centavos > 0 ?
-          [['pago', 'Devoluciones pendientes', dinero(resumenHistorial.vigencia.devoluciones_pendientes_centavos)]] : []),
-        ['servicio', 'Operaciones vigentes', resumenHistorial.vigencia?.operaciones ?? resumenHistorial.cantidad],
-        ['servicio', 'Exenciones vigentes', resumenHistorial.vigencia?.exenciones ?? resumenHistorial.beneficios?.exenciones ?? 0],
+      {resumenHistorial && <Indicadores compacto filas={[
+        ['pago', 'Ingresos vigentes', dinero(resumenHistorial.vigencia?.ingresos_centavos ?? resumenHistorial.importe_centavos), [
+          ['Efectivo', dinero(resumenHistorial.vigencia?.efectivo_centavos ?? resumenHistorial.ingresos?.efectivo_centavos ?? 0)],
+          ['Transferencia', dinero(resumenHistorial.vigencia?.transferencias_centavos ?? resumenHistorial.ingresos?.transferencias_centavos ?? 0)],
+        ]],
+        ['servicio', 'Operaciones vigentes', resumenHistorial.vigencia?.operaciones ?? resumenHistorial.cantidad, [
+          ['Exenciones vigentes', resumenHistorial.vigencia?.exenciones ?? resumenHistorial.beneficios?.exenciones ?? 0],
+        ]],
+        ['total', 'Becas y descuentos', dinero(resumenHistorial.vigencia?.descuentos_centavos ?? resumenHistorial.beneficios?.descuento_centavos ?? 0), [
+          ['Descuentos vigentes', ''],
+        ]],
+        ['servicio', 'Cancelaciones', resumenHistorial.vigencia?.cancelaciones ?? 0, [
+          ['Importe cancelado', dinero(resumenHistorial.vigencia?.cancelados_centavos ?? 0)],
+          ...(resumenHistorial.vigencia?.devoluciones_pendientes_centavos > 0 ?
+            [['Devoluciones pendientes', dinero(resumenHistorial.vigencia.devoluciones_pendientes_centavos)]] : []),
+        ], <button type="button" className="mt-0.5 rounded px-1 text-xs font-semibold text-[color:var(--accent-success-ui)] hover:underline focus-visible:outline-2 disabled:opacity-50"
+          aria-pressed={filtrosAplicados.estado === 'CANCELADO'} disabled={ocupado} onClick={() => {
+            const estado = filtrosAplicados.estado === 'CANCELADO' ? '' : 'CANCELADO';
+            setFiltros({ ...filtros, estado });
+            cargarHistorial(null, { ...filtrosAplicados, estado });
+          }}>Solo cancelados</button>],
       ]} />}
-      <p className="text-sm text-[color:var(--text-secondary)]">Los indicadores resumen recibos vigentes por método de pago. Consulta los movimientos físicos en Control de caja.</p>
+      <p className="text-xs text-[color:var(--text-secondary)]">Los movimientos físicos se consultan en Control de caja.</p>
       <div className="flex flex-wrap gap-2" aria-label="Filtros rápidos de fecha">
         {[['hoy', 'Hoy'], ['semana', 'Esta semana'], ['mes', 'Este mes'], ['', 'Todas las fechas']].map(([rango, etiqueta]) =>
           <button key={rango} type="button" disabled={ocupado} aria-pressed={filtrosAplicados.rango === rango &&
@@ -1194,7 +1219,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
               ? botonTonal : boton} onClick={() => elegirRango(rango)}>{etiqueta}</button>
         )}
       </div>
-      <form className="flex flex-wrap items-end gap-3" onSubmit={e => {
+      <form className="flex flex-wrap items-end gap-2 text-sm" onSubmit={e => {
         e.preventDefault();
         const desde = fechaDeFiltro(filtros.desde);
         const hasta = fechaDeFiltro(filtros.hasta);
@@ -1204,29 +1229,38 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
         }
         cargarHistorial(null, { ...filtros, desde, hasta });
       }}>
-        <div className="min-w-52 flex-1"><CampoBusquedaSiga etiqueta="Folio, matrícula o alumno" maxLength={120}
+        <div className="min-w-0 basis-full [@container_(min-width:58rem)]:flex-[2_1_14rem]"><CampoBusquedaSiga etiqueta="Folio, matrícula o alumno" maxLength={120}
           valor={filtros.q} cambiar={q => setFiltros({ ...filtros, q })} /></div>
-        <label>Método de pago<select className="input-dark mt-1" value={filtros.medio}
+        <label className="min-w-0 flex-[1_1_8rem]">Método de pago<select className="input-dark mt-1 !w-full" value={filtros.medio}
           onChange={e => setFiltros({ ...filtros, medio: e.target.value })}>
-          <option value="">Todos los métodos</option>
+          <option value="">Todos</option>
           {Object.entries(medios).map(([clave, nombre]) => <option value={clave} key={clave}>{nombre}</option>)}
         </select></label>
-        <label>Concepto de cobro<select className="input-dark mt-1" value={filtros.concepto_id}
+        <label className="min-w-0 flex-[1_1_8rem]">Concepto de cobro<select className="input-dark mt-1 !w-full" value={filtros.concepto_id}
           onChange={e => setFiltros({ ...filtros, concepto_id: e.target.value })}>
-          <option value="">Todos los conceptos</option>
+          <option value="">Todos</option>
           {conceptosHistorial.map(concepto => <option value={concepto.id} key={concepto.id}>{concepto.nombre}</option>)}
         </select></label>
-        <label>Estado del recibo<select className="input-dark mt-1" value={filtros.estado}
+        <label className="min-w-0 flex-[1_1_8rem]">Estado del recibo<select className="input-dark mt-1 !w-full" value={filtros.estado}
           onChange={e => setFiltros({ ...filtros, estado: e.target.value })}>
           <option value="">Todos los estados</option>
           <option value="REGISTRADO">Registrado o exento</option>
           {Object.entries(estadosPago).map(([clave, nombre]) => <option key={clave} value={clave}>{nombre}</option>)}
         </select></label>
-        <button type="button" className={masFiltros ? botonTonal : boton} aria-expanded={masFiltros}
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+        <button type="button" className={(masFiltros ? botonTonal : boton) + ' !px-2.5'} aria-expanded={masFiltros}
           aria-controls="filtros-avanzados-cobranza" onClick={() => setMasFiltros(!masFiltros)}>Más filtros
           {['periodo', 'desde', 'hasta', 'cajero', 'beneficio', 'turno'].some(campo => filtrosAplicados[campo]) && ' · Activos'}
         </button>
-        <div id="filtros-avanzados-cobranza" hidden={!masFiltros} className={masFiltros ? 'flex w-full flex-wrap items-end gap-3' : 'hidden'}>
+        <button className={botonPrincipal + ' !px-2.5'} disabled={ocupado}>Buscar recibos</button>
+        {(Object.values(filtros).some(Boolean) || Object.values(filtrosAplicados).some(Boolean)) &&
+          <button type="button" className={boton + ' !px-2.5'} disabled={ocupado} onClick={() => {
+            setFiltros(filtrosVacios);
+            cargarHistorial(null, filtrosVacios);
+          }}>Limpiar filtros</button>}
+        </div>
+        <div id="filtros-avanzados-cobranza" hidden={!masFiltros} className={masFiltros ?
+          'flex w-full flex-wrap items-end gap-2 rounded-xl bg-[var(--surface-panel-soft)] p-2' : 'hidden'}>
         {[
           ['periodo', 'Periodo escolar', [...new Set(periodos.map(p => p.clave).filter(Boolean))].map(clave => [clave, clave])],
           ['cajero', 'Registró el cobro', (opcionesHistorial.cajeros ?? []).map(({ id, nombre }) =>
@@ -1244,31 +1278,27 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
             onChange={e => setFiltros({ ...filtros, [campo]: e.target.value, rango: '' })} />
         </label>)}
         </div>
-        <button className={boton} disabled={ocupado}>Buscar recibos</button>
-        {(Object.values(filtros).some(Boolean) || Object.values(filtrosAplicados).some(Boolean)) &&
-          <button type="button" className={boton} disabled={ocupado} onClick={() => {
-            setFiltros(filtrosVacios);
-            cargarHistorial(null, filtrosVacios);
-          }}>Limpiar filtros</button>}
       </form>
       {!historial.length && !ocupado && !error && <p>No hay recibos con estos filtros.</p>}
-      {!!historial.length && <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead><tr className="border-b">{['Folio y fecha', 'Alumno', 'Servicio', 'Beneficio', 'Método', 'Total', 'Estado', 'Acciones'].map(titulo =>
-            <th key={titulo} scope="col" className={titulo === "Total" ? "p-2 text-right" : "p-2"}><span className={titulo === 'Acciones' ? 'sr-only' : undefined}>{titulo}</span></th>)}</tr></thead>
-          <tbody>{historial.map(p => <tr key={p.folio} className="border-b">
+      {!!historial.length && <div className="max-h-[min(65dvh,42rem)] overflow-auto rounded-xl border border-[var(--surface-border)]"
+        role="region" aria-label="Resultados del historial" tabIndex={0}>
+        <table className="w-full min-w-[46rem] border-separate border-spacing-0 text-left text-sm leading-snug">
+          <thead className="sticky top-0 z-10 bg-[var(--surface-panel)]"><tr>{['Folio y fecha', 'Alumno', 'Servicio', 'Beneficio', 'Método', 'Total', 'Estado', 'Acciones'].map(titulo =>
+            <th key={titulo} scope="col" className={'border-b border-[var(--surface-border)] px-2 py-2 text-xs font-semibold ' +
+              (titulo === 'Total' ? 'text-right' : titulo === 'Estado' ? 'text-center' : '')}><span className={titulo === 'Acciones' ? 'sr-only' : undefined}>{titulo}</span></th>)}</tr></thead>
+          <tbody>{historial.map(p => <tr key={p.folio} className="hover:bg-[var(--surface-panel-soft)] [&:not(:last-child)>td]:border-b [&>td]:border-[var(--surface-border)]">
             <td className="p-2"><strong>{p.folio}</strong><br /><span className="text-[color:var(--text-secondary)]">{fecha(p.fecha)}</span></td>
             <td className="p-2"><strong className="block font-semibold">{estiloNombre(p.alumno)}</strong><span className="text-[color:var(--text-secondary)]">{p.matricula}</span></td>
             <td className="p-2">{p.concepto}<br />{p.origen_departamento}</td>
             <td className="p-2">{p.beneficio ? <>
-              <strong>{p.medio === 'EXENTO' ? 'Exento' : p.beneficio.nombre} · {p.beneficio.puntos_base / 100} %</strong>
+              <strong className="rounded bg-violet-500/10 px-1 text-[color:var(--text-primary)]">{p.medio === 'EXENTO' ? 'Exento' : p.beneficio.nombre} · {p.beneficio.puntos_base / 100} %</strong>
               <span className="block text-[color:var(--text-secondary)]">
                 {p.medio === 'EXENTO' && <>{p.beneficio.nombre} · </>}{dinero(p.beneficio.descuento_centavos)} de descuento
               </span>
             </> : <span className="text-[color:var(--text-secondary)]">Sin descuento</span>}</td>
-            <td className="p-2">{p.medio === 'EXENTO' ? 'Servicio cubierto' : medios[p.medio]}</td>
-            <td className="p-2 text-right font-semibold tabular-nums">{dinero(p.importe_centavos)}</td>
-            <td className="p-2"><EstadoSiga tono={p.estado === 'CANCELADO' ? 'neutro' : p.estado === 'CANCELACION_PENDIENTE' ? 'pendiente' : 'ok'}>
+            <td className="p-2"><span className={p.medio === 'TRANSFERENCIA' ? 'rounded bg-sky-500/10 px-1' : undefined}>{p.medio === 'EXENTO' ? 'Servicio cubierto' : medios[p.medio]}</span></td>
+            <td className="whitespace-nowrap p-2 text-right font-semibold tabular-nums">{dinero(p.importe_centavos)}</td>
+            <td className="p-2 text-center"><EstadoSiga tono={p.estado === 'CANCELADO' ? 'neutro' : p.estado === 'CANCELACION_PENDIENTE' ? 'pendiente' : 'ok'}>
               {estadosPago[p.estado] ?? (p.medio === 'EXENTO' ? 'Exento' : 'Registrado')}
             </EstadoSiga></td>
             <td className="w-10 p-1">
