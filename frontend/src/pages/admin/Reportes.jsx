@@ -45,7 +45,9 @@ function StatCard({ emoji, label, value, sub, color = "blue" }) {
 }
 
 function Delta({ actual, anterior, labelAnt, invertido = false }) {
-  if (anterior == null || anterior === 0) return null;
+  if (anterior == null || anterior === 0) return <span className="text-xs text-[color:var(--text-secondary)]">
+    Variación no calculable · periodo anterior sin registros
+  </span>;
   const diff = actual - anterior;
   const p    = Math.abs(pct(actual, anterior));
   const sube = diff >= 0;
@@ -230,7 +232,7 @@ function HeatmapHorasPico({ datos, cuatrimestre }) {
   return (
     <div className="glass p-5">
       <div className="mb-4">
-        <h3 className="font-semibold text-white text-sm">Horas pico de uso</h3>
+        <h3 className="font-semibold text-sm">Inicios de sesiones por franja</h3>
         <p className="text-xs text-slate-400 mt-0.5">{cuatrimestre} · mayor intensidad = más sesiones iniciadas en ese bloque</p>
       </div>
       <div className="overflow-x-auto">
@@ -255,6 +257,7 @@ function HeatmapHorasPico({ datos, cuatrimestre }) {
                       background: intensidad(v),
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
                     }}>
+                    <span className="sr-only">{dia} {String(h).padStart(2, '0')}:00 · {v} inicios</span>
                     {v > 0 && (
                       <span style={{ fontSize: 9, color: textColor(v), fontWeight: 600 }}>{v}</span>
                     )}
@@ -317,7 +320,7 @@ function RankingDocentes({ docentes, cuatrimestre }) {
     <div className="glass p-5">
       <div className="mb-4 flex items-start justify-between">
         <div>
-          <h3 style={{ margin: 0, fontSize: 13, fontWeight: 600, color: c.title }}>Top docentes</h3>
+          <h3 style={{ margin: 0, fontSize: 13, fontWeight: 600, color: c.title }}>Utilización del laboratorio por docente</h3>
           <p style={{ margin: '3px 0 0', fontSize: 11, color: '#64748b' }}>{cuatrimestre} · por sesiones impartidas</p>
         </div>
         <span style={{ fontSize: 18 }}>👩‍🏫</span>
@@ -465,7 +468,7 @@ function ComputadorasCriticas({ pcs }) {
               <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#e2e8f0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {(pc.codigo || `PC-${pc.numero}`).replace(/--+/g, '-')}
               </p>
-              {pc.pendientes > 0 && (
+              {pc.abiertos > 0 && (
                 <span style={{
                   fontSize: 10, fontWeight: 600, color: '#fca5a5', flexShrink: 0,
                   background: 'rgba(185,28,28,0.25)', border: '1px solid rgba(239,68,68,0.25)',
@@ -473,9 +476,12 @@ function ComputadorasCriticas({ pcs }) {
                   display: 'flex', alignItems: 'center', gap: 4,
                 }}>
                   <span style={{ width: 5, height: 5, borderRadius: '50%', background: '#ef4444', display: 'inline-block' }}/>
-                  {pc.pendientes} pend.
+                  {pc.abiertos} abiertos
                 </span>
               )}
+              {pc.prioridad_alta > 0 && <span className="text-xs text-[color:var(--accent-warning-ui)]">
+                {pc.prioridad_alta} de prioridad alta
+              </span>}
             </div>
             <div style={{ marginTop: 5, height: 3, background: 'rgba(255,255,255,0.06)', borderRadius: 2, overflow: 'hidden' }}>
               <div style={{
@@ -503,40 +509,13 @@ function ComputadorasCriticas({ pcs }) {
 }
 
 // ─── Tarjeta de resumen visual (hero KPI) ────────────────────────────────────
-function SummaryCard({ label, value, color = '#3b82f6', sub }) {
-  const { themeKey } = useTheme();
-  const isDay = themeKey === 'day';
-  return (
-    <div className="card-lift" style={{
-      background: isDay ? '#FFFFFF' : 'rgba(8,14,30,0.72)',
-      border: `1px solid ${color}28`,
-      borderRadius: '1rem',
-      padding: '1.1rem 1.25rem',
-      position: 'relative',
-      overflow: 'hidden',
-      backdropFilter: 'blur(12px)',
-      boxShadow: isDay ? '0 1px 3px rgba(15,23,42,0.06)' : undefined,
-    }}>
-      {/* barra de acento superior */}
-      <div style={{
-        position: 'absolute', top: 0, left: 0, right: 0, height: 2,
-        background: `linear-gradient(90deg, ${color}, ${color}44)`,
-      }}/>
-      {/* blob de brillo de fondo */}
-      <div style={{
-        position: 'absolute', top: '-20%', right: '-10%', width: '60%', height: '140%',
-        background: `radial-gradient(ellipse, ${color}0d 0%, transparent 70%)`,
-        filter: 'blur(20px)', pointerEvents: 'none',
-      }}/>
-      <p style={{ fontSize: 10, fontWeight: 700, color: isDay ? '#64748B' : '#475569', textTransform: 'uppercase', letterSpacing: '0.14em', margin: '0 0 10px', position: 'relative' }}>
-        {label}
-      </p>
-      <p style={{ fontSize: 28, fontWeight: 800, color, margin: 0, lineHeight: 1, fontVariantNumeric: 'tabular-nums', position: 'relative' }}>
-        {value}
-      </p>
-      {sub && <p style={{ fontSize: 11, color: isDay ? '#4B5563' : '#94a3b8', marginTop: 8, position: 'relative' }}>{sub}</p>}
-    </div>
-  );
+function SummaryCard({ label, value, destacado, sub }) {
+  return <div className={'min-w-0 rounded-xl border border-[var(--surface-border)] p-3 ' +
+    (destacado ? 'bg-emerald-500/10 text-[color:var(--accent-success-ui)]' : 'bg-[var(--surface-panel)]')}>
+    <p className="text-sm font-semibold">{label}</p>
+    <p className="text-2xl font-bold tabular-nums">{value}</p>
+    {sub && <p className="text-xs text-[color:var(--text-secondary)]">{sub}</p>}
+  </div>;
 }
 
 function MiniMetric({ label, value, sub, tone = 'blue' }) {
@@ -705,26 +684,34 @@ function TabMensual() {
           </div>
 
           {/* ── Resumen visual ── */}
+          {datos.periodo.corte && <p className="text-sm text-[color:var(--text-secondary)]">
+            {datos.periodo.futuro ? 'Periodo futuro. Aún no hay actividad al corte.' :
+              datos.periodo.parcial ? 'Periodo parcial. Comparación contra el mismo tiempo transcurrido del mes anterior.' :
+                'Periodo completo.'} · Corte {new Date(datos.periodo.corte).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' })}
+          </p>}
+          {(datos.sesiones.abiertas > 0 || datos.sesiones.duraciones_por_revisar > 0 || datos.sesiones.incompletas > 0) &&
+            <p role="status" className="rounded-xl border border-[var(--surface-border)] bg-amber-500/10 p-3 text-sm">
+              Calidad de datos · {datos.sesiones.abiertas} abiertas, {datos.sesiones.duraciones_por_revisar} duraciones por revisar y {datos.sesiones.incompletas} incompletas.
+              {' '}{datos.sesiones.horas_estimadas} h estimadas. Consulta el detalle por ID de sesión en Excel.
+            </p>}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <SummaryCard
               label="Total de sesiones"
               value={datos.sesiones.total}
-              color="#3b82f6"
-              sub={`${datos.sesiones.horas_total}h de uso registradas`}
+              destacado
+              sub={`${datos.sesiones.horas_total} h reales de sesiones cerradas`}
             />
             <SummaryCard
               label="Promedio por sesión"
-              value={datos.sesiones.total > 0
-                ? `${Math.round(datos.sesiones.horas_total * 60 / datos.sesiones.total)} min`
+              value={datos.sesiones.promedio_minutos != null
+                ? `${datos.sesiones.promedio_minutos} min`
                 : '—'}
-              color="#10b981"
               sub={`Docentes activos: ${datos.docentes.total}`}
             />
             <SummaryCard
-              label="Alumnos atendidos"
+              label="Alumnos únicos con asignación"
               value={datos.alumnos.total_unicos}
-              color="#8b5cf6"
-              sub={`${MESES[datos.periodo.mes]} ${datos.periodo.anio}`}
+              sub={`${datos.alumnos.asistencias ?? 0} asistencias por sesión y matrícula`}
             />
           </div>
 
@@ -733,7 +720,7 @@ function TabMensual() {
               <div className="flex items-center justify-between gap-3 mb-3">
                 <div>
                   <p className={`text-sm font-semibold ${isDay ? 'text-slate-900' : 'text-white'}`}>Métricas operativas</p>
-                  <p className="text-xs text-slate-500">Lectura compacta del mes seleccionado.</p>
+                  <p className="text-xs text-[color:var(--text-secondary)]">Actividad del periodo. PCs y activos reflejan el inventario vigente.</p>
                 </div>
               </div>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -843,7 +830,7 @@ function TabMensual() {
             <div>
               <p className={`text-sm font-semibold ${isDay ? 'text-emerald-900' : 'text-blue-200'}`}>El reporte Excel incluye 7 hojas detalladas:</p>
               <p className={`text-xs mt-1 ${isDay ? 'text-emerald-800' : 'text-blue-300'}`}>
-                Resumen ejecutivo · Sesiones por docente · Alumnos atendidos · Horas pico (mapa de calor) · Estado del inventario · Préstamos del periodo · Incidentes y mantenimiento
+                Resumen · Sesiones por docente · Alumnos atendidos · Inicios por franja · Inventario vigente · Préstamos · Incidentes y mantenimiento
               </p>
             </div>
           </div>
@@ -939,6 +926,11 @@ function TabComparativo() {
         <div className="space-y-5">
 
           {/* KPIs comparativos */}
+          {datos.corte && <p className="text-sm text-[color:var(--text-secondary)]">
+            {datos.corte.futuro ? 'El cuatrimestre seleccionado aún no inicia.' : datos.corte.parcial ?
+              'Comparación al mismo tiempo transcurrido del cuatrimestre anterior.' : 'Comparación de cuatrimestres completos.'}
+            {' '}Duraciones por revisar en el periodo seleccionado: {datos.corte.duraciones_por_revisar}.
+          </p>}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <KpiComparativo emoji="🗓️" label="Sesiones en el cuatrimestre"
               actual={datos.resumen.sesiones_actual}
@@ -948,7 +940,7 @@ function TabComparativo() {
               actual={datos.resumen.alumnos_actual}
               anterior={datos.resumen.alumnos_anterior}
               labelAnt={datos.cuatrimestre_anterior.nombre}/>
-            <KpiComparativo emoji="⏱️" label="Horas totales de uso" unidad="h"
+            <KpiComparativo emoji="⏱️" label="Horas reales de sesiones cerradas" unidad="h"
               actual={datos.resumen.horas_actual}
               anterior={datos.resumen.horas_anterior}
               labelAnt={datos.cuatrimestre_anterior.nombre}/>
@@ -978,9 +970,9 @@ function TabComparativo() {
             <p className="text-xs font-semibold text-slate-400 mb-2">📌 Cómo leer este reporte</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs text-slate-500">
               <p>• <span className="text-slate-400">Gráfica:</span> barras grises = cuatrimestre anterior, azules = actual.</p>
-              <p>• <span className="text-slate-400">Heatmap:</span> cuadros más oscuros indican horarios de mayor demanda.</p>
-              <p>• <span className="text-slate-400">Top docentes:</span> ordenados por sesiones en el cuatrimestre actual.</p>
-              <p>• <span className="text-slate-400">PCs críticas:</span> candidatas prioritarias a mantenimiento preventivo.</p>
+              <p>• <span className="text-slate-400">Mapa:</span> muestra inicios entre las 07:00 y las 21:59, en hora de Ciudad de México.</p>
+              <p>• <span className="text-slate-400">Docentes:</span> ordenados por sesiones registradas en el periodo seleccionado.</p>
+              <p>• <span className="text-slate-400">Incidencias por PC:</span> últimos 365 días, con independencia del periodo seleccionado.</p>
             </div>
           </div>
         </div>

@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Calidad de datos en Reportes de laboratorio — 2026-12-01
+
+El reporte general mezclaba duraciones reales y estimadas y comparaba periodos parciales con periodos completos. Ahora separa horas reales, estimadas e incompletas y señala duraciones no positivas o mayores de 24 horas. Se usan cortes en hora de Ciudad de México, ventanas comparables, asistencias distintas por sesión y matrícula y alcance explícito de laboratorio. El comparativo reconoce el periodo global. El Excel de siete hojas identifica las sesiones, conserva las anomalías para revisión, documenta el corte y distingue el inventario vigente de la actividad del periodo.
+
+Pasaron 22 pruebas de API, una de interfaz y la compilación Vite. El mensual se comprobó en Chrome con datos ficticios en ambos temas a 1366 y 390 px. Preparado para publicar, sin migración. Pendiente identificar el registro institucional de 57.4 horas y evaluar ocupación real e inventario histórico.
+
+---
+
 ## [Preparado] — Bloques semanales y periodo global en Horarios — 2026-12-01
 
 La cuadrícula repetía los turnos que cruzaban el inicio de un tramo de otra plantilla. Ahora cada turno ocupa un solo bloque entre sus horas reales, con recesos por día y selección individual. Los indicadores mantienen el conteo y añaden una barra de ocupación. Horarios consulta el periodo global, ofrece solo consulta para periodos históricos o cerrados y permite preparar turnos según los permisos existentes.

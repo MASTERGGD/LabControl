@@ -2,7 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from typing import Optional
-import datetime, io, calendar, collections
+import datetime, io, calendar, collections, re
+from zoneinfo import ZoneInfo
 
 
 def _utcnow() -> datetime.datetime:
@@ -145,13 +146,45 @@ def _data_row(ws, row, values, bg=None, fmts=None, aligns=None):
 
 # ─── Agregación de datos ──────────────────────────────────────────────────────
 
+ZONA_REPORTE = ZoneInfo("America/Mexico_City")
+
+
+def _hora_local(sello):
+    return (sello if sello.tzinfo else sello.replace(tzinfo=datetime.timezone.utc)).astimezone(ZONA_REPORTE)
+
+
 def _periodo(mes: int, anio: int):
-    ini = datetime.datetime(anio, mes, 1)
-    fin = datetime.datetime(anio, mes, calendar.monthrange(anio, mes)[1], 23, 59, 59)
-    return ini, fin
+    inicio = datetime.datetime(anio, mes, 1, tzinfo=ZONA_REPORTE)
+    fin = inicio + datetime.timedelta(days=calendar.monthrange(anio, mes)[1])
+    return tuple(s.astimezone(datetime.timezone.utc).replace(tzinfo=None) for s in (inicio, fin))
+
+
+def _ventanas_comparables(inicio, fin, inicio_ant, fin_ant, ahora):
+    corte = min(fin, max(inicio, ahora))
+    if corte < fin:
+        fin_ant = min(fin_ant, inicio_ant + (corte - inicio))
+    return corte, fin_ant
+
+
+def _duracion_sesion(s):
+    fin = s.fin_real or s.fin_estimado
+    if not fin or not s.inicio:
+        return "INCOMPLETA", None
+    horas = (fin - s.inicio).total_seconds() / 3600
+    if horas <= 0 or horas > 24:
+        return "REVISAR", horas
+    if s.estado == "CERRADA" and s.fin_real:
+        return "REAL", horas
+    if s.estado == "ABIERTA" and not s.fin_real:
+        return "ESTIMADA", horas
+    return "INCOMPLETA", horas
 
 def _datos_mes(db: Session, lab_id: int, mes: int, anio: int) -> dict:
     ini, fin = _periodo(mes, anio)
+    ahora = _utcnow()
+    mes_ant, anio_ant = (mes - 1, anio) if mes > 1 else (12, anio - 1)
+    ini_a, fin_a = _periodo(mes_ant, anio_ant)
+    corte, corte_ant = _ventanas_comparables(ini, fin, ini_a, fin_a, ahora)
 
     lab = db.query(Laboratorio).filter(Laboratorio.id == lab_id).first()
     if not lab:
@@ -161,7 +194,7 @@ def _datos_mes(db: Session, lab_id: int, mes: int, anio: int) -> dict:
     sesiones = db.query(SesionClase).filter(
         SesionClase.laboratorio_id == lab_id,
         SesionClase.inicio >= ini,
-        SesionClase.inicio <= fin,
+        SesionClase.inicio < corte,
     ).all()
 
     # Docentes activos
@@ -177,23 +210,31 @@ def _datos_mes(db: Session, lab_id: int, mes: int, anio: int) -> dict:
     asig_ids  = [s.id for s in sesiones]
     asignaciones = db.query(AsignacionPC).filter(AsignacionPC.sesion_id.in_(asig_ids)).all() if asig_ids else []
     alumnos_unicos = {}
+    asistencias = set()
     for a in asignaciones:
+        asistencia = (a.sesion_id, a.alumno_matricula)
+        if asistencia in asistencias:
+            continue
+        asistencias.add(asistencia)
         if a.alumno_matricula not in alumnos_unicos:
             alumnos_unicos[a.alumno_matricula] = {"nombre": a.alumno_nombre, "matricula": a.alumno_matricula, "sesiones": 0}
         alumnos_unicos[a.alumno_matricula]["sesiones"] += 1
 
     # Horas de uso
-    horas_totales = 0.0
+    horas = collections.defaultdict(float)
+    calidad = collections.Counter()
     for s in sesiones:
-        fin_s = s.fin_real or s.fin_estimado
-        if fin_s and s.inicio:
-            horas_totales += (fin_s - s.inicio).total_seconds() / 3600
+        tipo, duracion = _duracion_sesion(s)
+        calidad[tipo] += 1
+        if tipo in {"REAL", "ESTIMADA"}:
+            horas[tipo] += duracion
 
     # Horas pico (día semana × hora)
     horas_pico = collections.defaultdict(int)    # (dia_semana 0-6, hora) → count
     for s in sesiones:
         if s.inicio:
-            horas_pico[(s.inicio.weekday(), s.inicio.hour)] += 1
+            inicio_local = _hora_local(s.inicio)
+            horas_pico[(inicio_local.weekday(), inicio_local.hour)] += 1
 
     # ── Computadoras ─────────────────────────────────────────────────────────
     pcs = db.query(Computadora).filter(
@@ -218,7 +259,7 @@ def _datos_mes(db: Session, lab_id: int, mes: int, anio: int) -> dict:
     prestamos = db.query(Prestamo).filter(
         Prestamo.activo_id.in_(activo_ids),
         Prestamo.fecha_salida >= ini,
-        Prestamo.fecha_salida <= fin,
+        Prestamo.fecha_salida < corte,
     ).all() if activo_ids else []
     activos_map = {a.id: a for a in activos}
 
@@ -230,7 +271,7 @@ def _datos_mes(db: Session, lab_id: int, mes: int, anio: int) -> dict:
     incidentes = db.query(Incidente).filter(
         Incidente.laboratorio_id == lab_id,
         Incidente.fecha_reporte >= ini,
-        Incidente.fecha_reporte <= fin,
+        Incidente.fecha_reporte < corte,
     ).all()
     inc_pendientes = sum(1 for i in incidentes if i.estado == "PENDIENTE")
     inc_reparados  = sum(1 for i in incidentes if i.estado == "REPARADO")
@@ -240,7 +281,7 @@ def _datos_mes(db: Session, lab_id: int, mes: int, anio: int) -> dict:
     inc_ids = [i.id for i in incidentes]
     adeudos_inc = db.query(Adeudo).filter(
         Adeudo.incidente_id.in_(inc_ids)
-    ).all() if inc_ids else []
+    ).order_by(Adeudo.id.desc()).all() if inc_ids else []
     # dict: incidente_id → adeudo (el más reciente si hubiera varios)
     adeudo_por_incidente: dict = {}
     for a in adeudos_inc:
@@ -248,18 +289,15 @@ def _datos_mes(db: Session, lab_id: int, mes: int, anio: int) -> dict:
             adeudo_por_incidente[a.incidente_id] = a
 
     # ── Mes anterior para comparativa ─────────────────────────────────────────
-    mes_ant  = mes - 1 if mes > 1 else 12
-    anio_ant = anio if mes > 1 else anio - 1
-    ini_a, fin_a = _periodo(mes_ant, anio_ant)
     ses_ant = db.query(SesionClase).filter(
         SesionClase.laboratorio_id == lab_id,
         SesionClase.inicio >= ini_a,
-        SesionClase.inicio <= fin_a,
+        SesionClase.inicio < corte_ant,
     ).count()
     asig_ant_ids = [s.id for s in db.query(SesionClase).filter(
         SesionClase.laboratorio_id == lab_id,
         SesionClase.inicio >= ini_a,
-        SesionClase.inicio <= fin_a,
+        SesionClase.inicio < corte_ant,
     ).all()]
     alumnos_ant = len({a.alumno_matricula for a in db.query(AsignacionPC).filter(
         AsignacionPC.sesion_id.in_(asig_ant_ids)
@@ -267,10 +305,18 @@ def _datos_mes(db: Session, lab_id: int, mes: int, anio: int) -> dict:
 
     return {
         "laboratorio": {"id": lab.id, "nombre": lab.nombre, "capacidad": lab.capacidad},
-        "periodo": {"mes": mes, "anio": anio, "mes_nombre": MESES_ES[mes]},
+        "periodo": {"mes": mes, "anio": anio, "mes_nombre": MESES_ES[mes],
+                    "corte": _hora_local(corte).isoformat(), "parcial": ini <= ahora < fin,
+                    "futuro": ahora < ini, "zona_horaria": ZONA_REPORTE.key},
         "sesiones": {
             "total": len(sesiones),
-            "horas_total": round(horas_totales, 1),
+            "horas_total": round(horas["REAL"], 1),
+            "horas_estimadas": round(horas["ESTIMADA"], 1),
+            "con_duracion_real": calidad["REAL"],
+            "abiertas": sum(s.estado == "ABIERTA" for s in sesiones),
+            "duraciones_por_revisar": calidad["REVISAR"],
+            "incompletas": calidad["INCOMPLETA"],
+            "promedio_minutos": round(horas["REAL"] * 60 / calidad["REAL"]) if calidad["REAL"] else None,
             "detalle": sesiones,
             "por_docente": ses_por_docente,
             "horas_pico": horas_pico,
@@ -282,12 +328,14 @@ def _datos_mes(db: Session, lab_id: int, mes: int, anio: int) -> dict:
         },
         "alumnos": {
             "total_unicos": len(alumnos_unicos),
+            "asistencias": len(asistencias),
             "detalle": list(alumnos_unicos.values()),
         },
         "pcs": {
             "total": len(pcs), "operativas": pcs_operativas,
             "mantenimiento": pcs_mant, "danadas": pcs_danadas,
         },
+        "pcs_detalle": pcs,
         "activos": {
             "total": len(activos), "operativos": activos_operativos,
             "mantenimiento": activos_mant, "danados": activos_danados,
@@ -309,6 +357,7 @@ def _datos_mes(db: Session, lab_id: int, mes: int, anio: int) -> dict:
             "sesiones_mes_ant": ses_ant,
             "alumnos_mes_ant": alumnos_ant,
             "mes_ant_nombre": MESES_ES[mes_ant],
+            "corte_anterior": _hora_local(corte_ant).isoformat(),
         },
     }
 
@@ -326,7 +375,7 @@ def reporte_mensual_json(
     # RLS: LAB_ADMIN solo puede ver reportes de su propio laboratorio
     assert_report_access(laboratorio_id, current_user)
 
-    hoy = datetime.date.today()
+    hoy = _hora_local(_utcnow()).date()
     mes  = mes  or hoy.month
     anio = anio or hoy.year
     if not (1 <= mes <= 12):
@@ -339,9 +388,9 @@ def reporte_mensual_json(
     return {
         "laboratorio":   d["laboratorio"],
         "periodo":       d["periodo"],
-        "sesiones":      {k: v for k, v in d["sesiones"].items() if k not in ("detalle","por_docente","horas_pico")},
+        "sesiones":      {k: v for k, v in d["sesiones"].items() if k not in ("detalle", "por_docente", "horas_pico", "asignaciones")},
         "docentes":      {"total": d["docentes"]["total"]},
-        "alumnos":       {"total_unicos": d["alumnos"]["total_unicos"]},
+        "alumnos":       {k: v for k, v in d["alumnos"].items() if k != "detalle"},
         "pcs":           d["pcs"],
         "activos":       {k: v for k, v in d["activos"].items() if k != "detalle"},
         "prestamos":     {k: v for k, v in d["prestamos"].items() if k != "detalle"},
@@ -357,7 +406,7 @@ def _build_excel(d: dict) -> io.BytesIO:
     lab    = d["laboratorio"]
     per    = d["periodo"]
     titulo = f"Reporte Mensual — {lab['nombre']} — {per['mes_nombre']} {per['anio']}"
-    fecha_gen = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
+    fecha_gen = _hora_local(_utcnow()).strftime("%d/%m/%Y %H:%M")
 
     # ── HOJA 1: RESUMEN ───────────────────────────────────────────────────────
     ws = wb.active
@@ -387,10 +436,10 @@ def _build_excel(d: dict) -> io.BytesIO:
         ("🗓️ Sesiones",         d["sesiones"]["total"],                                      VERDE_KPI, VERDE_TXT),
         ("👩‍🏫 Docentes",         d["docentes"]["total"],                                      VERDE_KPI, VERDE_TXT),
         ("🎓 Alumnos",           d["alumnos"]["total_unicos"],                                VERDE_KPI, VERDE_TXT),
-        ("⏱️ Horas de uso",      d["sesiones"]["horas_total"],                               VERDE_KPI, VERDE_TXT),
+        ("Horas reales",         d["sesiones"]["horas_total"],                               VERDE_KPI, VERDE_TXT),
         ("💻 PCs operativas",    f"{d['pcs']['operativas']}/{d['pcs']['total']}",             VERDE_KPI, VERDE_TXT),
-        ("🔧 En mantenimiento",  d["pcs"]["mantenimiento"] + d["activos"]["mantenimiento"],  VERDE_KPI, VERDE_TXT),
-        ("📤 Préstamos activos", d["prestamos"]["total"],                                     VERDE_KPI, VERDE_TXT),
+        ("PCs en mantenimiento", d["pcs"]["mantenimiento"],                                 VERDE_KPI, VERDE_TXT),
+        ("Préstamos del periodo", d["prestamos"]["total"],                                   VERDE_KPI, VERDE_TXT),
         ("⚠️ Incidentes",        d["incidentes"]["total"],                                    ROJO_KPI,  ROJO_TXT),
     ]
     ws.row_dimensions[5].height = 16
@@ -439,7 +488,7 @@ def _build_excel(d: dict) -> io.BytesIO:
         return f"{'▲' if pct >= 0 else '▼'} {abs(pct):.0f}%"
 
     for r, (lbl, act, ant, mn) in enumerate([
-        ("Sesiones realizadas",   ses_act,  ses_ant,  comp["mes_ant_nombre"]),
+        ("Sesiones registradas",  ses_act,  ses_ant,  comp["mes_ant_nombre"]),
         ("Alumnos atendidos",     alum_act, alum_ant, comp["mes_ant_nombre"]),
     ], 11):
         ws.cell(row=r, column=2, value=lbl).font = Font(bold=True, size=10)
@@ -452,13 +501,24 @@ def _build_excel(d: dict) -> io.BytesIO:
             color="1B6B3A" if isinstance(_delta(act, ant), str) and "▲" in str(_delta(act, ant))
             else "78281F")
 
+    for fila, nota in enumerate((
+        f"Corte exclusivo: {per['corte']} · {per['zona_horaria']} · " +
+        ("Periodo futuro" if per["futuro"] else "Periodo parcial" if per["parcial"] else "Periodo completo"),
+        f"Corte anterior: {comp['corte_anterior']}. Inventario y estados de equipos vigentes al generar.",
+        f"Horas estimadas de sesiones abiertas: {d['sesiones']['horas_estimadas']} · "
+        f"Duraciones por revisar: {d['sesiones']['duraciones_por_revisar']} · Incompletas: {d['sesiones']['incompletas']}",
+        f"Asistencias por matrícula y sesión: {d['alumnos']['asistencias']}. Horas reales atribuidas al inicio.",
+    ), 15):
+        ws.merge_cells(start_row=fila, start_column=2, end_row=fila, end_column=9)
+        ws.cell(row=fila, column=2, value=nota)
+
     # ── HOJA 2: SESIONES POR DOCENTE ─────────────────────────────────────────
     ws2 = wb.create_sheet("Sesiones por Docente")
     ws2.sheet_view.showGridLines = False
 
     HDRS2 = [("Docente",30),("Materia",28),("Grupo",10),
              ("Fecha",14),("Hora Inicio",13),("Hora Fin",13),
-             ("Duración (h)",14),("Alumnos",10),("Estado",14)]
+             ("Duración (h)",14),("Alumnos",10),("Estado",14),("ID sesión",12),("Tipo de duración",18)]
     ws2.merge_cells(f"A1:{get_column_letter(len(HDRS2))}1")
     t2 = ws2.cell(row=1, column=1, value=f"SESIONES — {per['mes_nombre']} {per['anio']}  |  {lab['nombre']}")
     t2.font = Font(bold=True, size=13, color="FFFFFF"); t2.fill = _fill(AZUL_OSC)
@@ -470,23 +530,27 @@ def _build_excel(d: dict) -> io.BytesIO:
     # Índice de asignaciones por sesión para conteo rápido
     _asig_por_sesion: dict = {}
     for _a in d["sesiones"].get("asignaciones", []):
-        _asig_por_sesion.setdefault(_a.sesion_id, []).append(_a)
+        _asig_por_sesion.setdefault(_a.sesion_id, set()).add(_a.alumno_matricula)
 
     sesiones_ord = sorted(d["sesiones"]["detalle"], key=lambda s: s.inicio or datetime.datetime.min)
     for r, s in enumerate(sesiones_ord, 3):
         doc  = d["docentes"]["obj"].get(s.docente_id)
         nombre_doc = doc.nombre if doc else f"ID {s.docente_id}"
         fin_s = s.fin_real or s.fin_estimado
-        dur   = round((fin_s - s.inicio).total_seconds() / 3600, 2) if fin_s and s.inicio else ""
+        tipo, duracion = _duracion_sesion(s)
+        dur = round(duracion, 2) if duracion is not None else ""
         n_alumnos = len(_asig_por_sesion.get(s.id, []))
         fill_bg = GRIS_ROW if r % 2 == 0 else None
         _data_row(ws2, r, [
             nombre_doc, s.materia, s.grupo,
-            s.inicio.strftime("%d/%m/%Y") if s.inicio else "",
-            s.inicio.strftime("%H:%M") if s.inicio else "",
-            fin_s.strftime("%H:%M") if fin_s else "—",
-            dur, n_alumnos or "", s.estado
+            _hora_local(s.inicio).strftime("%d/%m/%Y") if s.inicio else "",
+            _hora_local(s.inicio).strftime("%H:%M") if s.inicio else "",
+            _hora_local(fin_s).strftime("%d/%m/%Y %H:%M") if fin_s else "—",
+            dur, n_alumnos, s.estado, s.id, tipo,
         ], bg=fill_bg)
+    if not sesiones_ord:
+        ws2.cell(row=3, column=1, value="Sin sesiones en el rango consultado.")
+    ws2.column_dimensions["F"].width = 21
 
     # ── HOJA 3: ALUMNOS ATENDIDOS ─────────────────────────────────────────────
     ws3 = wb.create_sheet("Alumnos Atendidos")
@@ -496,7 +560,7 @@ def _build_excel(d: dict) -> io.BytesIO:
     t3.font = Font(bold=True, size=13, color="FFFFFF"); t3.fill = _fill(VERDE_OSC)
     t3.alignment = _left(); ws3.row_dimensions[1].height = 28
 
-    for col, (h, w) in enumerate([("Matrícula",14),("Nombre",34),("Sesiones",12),("Lab",24)], 1):
+    for col, (h, w) in enumerate([("Matrícula",14),("Nombre",34),("Asistencias",14),("Lab",24)], 1):
         _set_hdr(ws3, 2, col, h, bg=VERDE_OSC, width=w)
 
     alumnos_ord = sorted(d["alumnos"]["detalle"], key=lambda a: a["nombre"])
@@ -511,7 +575,7 @@ def _build_excel(d: dict) -> io.BytesIO:
     ws4 = wb.create_sheet("Horas Pico")
     ws4.sheet_view.showGridLines = False
     ws4.merge_cells("A1:H1")
-    t4 = ws4.cell(row=1, column=1, value=f"DISTRIBUCIÓN DE USO — {per['mes_nombre']} {per['anio']}  |  {lab['nombre']}")
+    t4 = ws4.cell(row=1, column=1, value=f"INICIOS DE SESIONES — {per['mes_nombre']} {per['anio']}  |  {lab['nombre']}")
     t4.font = Font(bold=True, size=13, color="FFFFFF"); t4.fill = _fill("4A235A")
     t4.alignment = _left(); ws4.row_dimensions[1].height = 28
 
@@ -533,7 +597,7 @@ def _build_excel(d: dict) -> io.BytesIO:
         ws4.row_dimensions[ri].height = 18
         for di in range(7):
             cnt = d["sesiones"]["horas_pico"].get((di, hora), 0)
-            cell = ws4.cell(row=ri, column=di+2, value=cnt if cnt else "")
+            cell = ws4.cell(row=ri, column=di+2, value=cnt)
             cell.alignment = _center()
             if cnt >= 3:
                 cell.fill = _fill("1B5E20"); cell.font = Font(bold=True, color="FFFFFF")
@@ -559,9 +623,7 @@ def _build_excel(d: dict) -> io.BytesIO:
         _set_hdr(ws5, 3, col, h, bg="1B6B3A", width=w)
     _set_hdr(ws5, 3, 1, "#", bg="1B6B3A", width=5)
 
-    pcs = d.get("pcs_detalle", [])  # se llenará si disponible
-    # Resumen activos de inventario
-    act_inicio = 5 + 3  # se ajusta según número de PCs
+    pcs = d["pcs_detalle"]
 
     ws5.cell(row=3+1, column=1, value="Resumen PCs:").font = Font(bold=True)
     for col, (lbl, val) in enumerate([
@@ -598,6 +660,15 @@ def _build_excel(d: dict) -> io.BytesIO:
         estado_colors = {"OPERATIVO": "E8F5E9", "MANTENIMIENTO": "FFF9C4",
                          "DAÑADO": "FFCDD2", "BAJA": "EEEEEE"}
         ws5.cell(row=r, column=6).fill = _fill(estado_colors.get(a.estado, "FFFFFF"))
+
+    fila_pc = len(activos_ord) + 12
+    ws5.cell(row=fila_pc, column=1, value="DETALLE DE COMPUTADORAS VIGENTES")
+    for col, texto in enumerate(("Código PC", "Estado", "Vínculo patrimonial"), 1):
+        _set_hdr(ws5, fila_pc + 1, col, texto, bg="1B6B3A")
+    for fila, pc in enumerate(sorted(pcs, key=lambda pc: (pc.codigo or "", pc.id)), fila_pc + 2):
+        activo = d["activos_map"].get(pc.activo_id)
+        _data_row(ws5, fila, [pc.codigo, pc.estado,
+            activo.codigo_inventario if activo else f"Activo ID {pc.activo_id}" if pc.activo_id else "Sin vínculo"])
 
     # ── HOJA 6: PRÉSTAMOS ─────────────────────────────────────────────────────
     ws6 = wb.create_sheet("Préstamos")
@@ -729,7 +800,7 @@ def reporte_mensual_excel(
     # RLS: LAB_ADMIN solo puede exportar reportes de su propio laboratorio
     assert_report_access(laboratorio_id, current_user)
 
-    hoy = datetime.date.today()
+    hoy = _hora_local(_utcnow()).date()
     mes  = mes  or hoy.month
     anio = anio or hoy.year
     if not (1 <= mes <= 12):
@@ -1001,12 +1072,7 @@ def _cuatrimestre_anterior(num: int, anio: int):
     else:          return 2, anio
 
 def _rango_cuatrimestre(num: int, anio: int):
-    rangos = {
-        1: (datetime.datetime(anio, 1, 1), datetime.datetime(anio, 4, 30, 23, 59, 59)),
-        2: (datetime.datetime(anio, 5, 1), datetime.datetime(anio, 8, 31, 23, 59, 59)),
-        3: (datetime.datetime(anio, 9, 1), datetime.datetime(anio, 12, 31, 23, 59, 59)),
-    }
-    return rangos[num]
+    return _periodo(num * 4 - 3, anio)[0], _periodo(num * 4, anio)[1]
 
 def _meses_cuatrimestre(num: int):
     return {1: [1,2,3,4], 2: [5,6,7,8], 3: [9,10,11,12]}[num]
@@ -1021,42 +1087,48 @@ def _nombre_cuatrimestre(num: int, anio: int):
 @router.get("/comparativo", summary="Análisis comparativo cuatrimestral")
 def reporte_comparativo(
     laboratorio_id: Optional[int] = None,
+    periodo: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(get_current_user),
 ):
     ahora = _utcnow()
 
-    # RLS
+    if current_user.rol not in {RolUsuario.SUPER_ADMIN, RolUsuario.LAB_ADMIN, RolUsuario.RESPONSABLE_LAB}:
+        raise HTTPException(403, "No tienes acceso al comparativo de laboratorio")
     lab_filter = laboratorio_id
-    if current_user.rol == RolUsuario.LAB_ADMIN and current_user.laboratorio_id:
-        lab_filter = current_user.laboratorio_id
+    if current_user.rol != RolUsuario.SUPER_ADMIN:
+        lab_filter = laboratorio_id if laboratorio_id is not None else current_user.laboratorio_id
+        if not lab_filter:
+            raise HTTPException(403, "No tienes un laboratorio asignado")
+        assert_report_access(lab_filter, current_user)
 
     # Cuatrimestres
-    num_act, anio_act = _cuatrimestre_actual(ahora)
+    num_act, anio_act = _cuatrimestre_actual(_hora_local(ahora))
+    periodo_normalizado = (periodo or "").strip().upper().replace("–", "-").replace("—", "-")
+    seleccionado = re.fullmatch(r"(ENE-ABR|MAY-AGO|SEP-DIC)[\s-]+(\d{4})", periodo_normalizado)
+    if seleccionado and 2001 <= int(seleccionado[2]) <= 9998:
+        num_act = {"ENE-ABR": 1, "MAY-AGO": 2, "SEP-DIC": 3}[seleccionado[1]]
+        anio_act = int(seleccionado[2])
     num_ant, anio_ant = _cuatrimestre_anterior(num_act, anio_act)
     ini_act, fin_act  = _rango_cuatrimestre(num_act, anio_act)
     ini_ant, fin_ant  = _rango_cuatrimestre(num_ant, anio_ant)
+    corte_act, corte_ant = _ventanas_comparables(ini_act, fin_act, ini_ant, fin_ant, ahora)
 
     def _q_ses(ini, fin):
         q = db.query(SesionClase).filter(
             SesionClase.inicio >= ini,
-            SesionClase.inicio <= fin,
+            SesionClase.inicio < fin,
         )
         if lab_filter:
             q = q.filter(SesionClase.laboratorio_id == lab_filter)
         return q
 
     # ── 1. Tendencia: sesiones mes a mes ─────────────────────────────────────
-    def _ses_por_mes(meses_list: list, anio: int):
+    def _ses_por_mes(meses_list: list, anio: int, corte):
         resultado = []
         for m in meses_list:
             ini_m, fin_m = _periodo(m, anio)
-            q = db.query(SesionClase).filter(
-                SesionClase.inicio >= ini_m,
-                SesionClase.inicio <= fin_m,
-            )
-            if lab_filter:
-                q = q.filter(SesionClase.laboratorio_id == lab_filter)
+            q = _q_ses(ini_m, min(fin_m, corte))
             resultado.append({
                 "mes":    m,
                 "nombre": MESES_ES[m],
@@ -1064,8 +1136,8 @@ def reporte_comparativo(
             })
         return resultado
 
-    tendencia_actual   = _ses_por_mes(_meses_cuatrimestre(num_act), anio_act)
-    tendencia_anterior = _ses_por_mes(_meses_cuatrimestre(num_ant), anio_ant)
+    tendencia_actual   = _ses_por_mes(_meses_cuatrimestre(num_act), anio_act, corte_act)
+    tendencia_anterior = _ses_por_mes(_meses_cuatrimestre(num_ant), anio_ant, corte_ant)
 
     # Totales cuatrimestrales
     total_act = sum(d["count"] for d in tendencia_actual)
@@ -1075,11 +1147,12 @@ def reporte_comparativo(
     DIAS_ES_SHORT = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
     HORAS_LAB = list(range(7, 22))   # 07:00 – 21:00
 
-    ses_act = _q_ses(ini_act, fin_act).all()
+    ses_act = _q_ses(ini_act, corte_act).all()
     horas_pico_raw = collections.defaultdict(int)
     for s in ses_act:
         if s.inicio:
-            horas_pico_raw[(s.inicio.weekday(), s.inicio.hour)] += 1
+            inicio_local = _hora_local(s.inicio)
+            horas_pico_raw[(inicio_local.weekday(), inicio_local.hour)] += 1
 
     horas_pico = []
     for dia in range(7):
@@ -1096,9 +1169,9 @@ def reporte_comparativo(
     for s in ses_act:
         if s.docente_id:
             doc_count[s.docente_id]["sesiones"] += 1
-            fin_s = s.fin_real or s.fin_estimado
-            if fin_s and s.inicio:
-                doc_count[s.docente_id]["horas"] += (fin_s - s.inicio).total_seconds() / 3600
+            tipo, horas = _duracion_sesion(s)
+            if tipo == "REAL":
+                doc_count[s.docente_id]["horas"] += horas
 
     doc_ids = list(doc_count.keys())
     doc_objs = {u.id: u for u in db.query(Usuario).filter(Usuario.id.in_(doc_ids)).all()}
@@ -1115,17 +1188,21 @@ def reporte_comparativo(
     # ── 4. Computadoras con más incidentes recurrentes ─────────────────────────
     # Último año calendario
     hace_un_anio = ahora - datetime.timedelta(days=365)
-    q_inc = db.query(Incidente).filter(Incidente.fecha_reporte >= hace_un_anio)
+    q_inc = db.query(Incidente).filter(Incidente.fecha_reporte >= hace_un_anio, Incidente.fecha_reporte < ahora)
     if lab_filter:
         q_inc = q_inc.filter(Incidente.laboratorio_id == lab_filter)
     incidentes_ano = q_inc.all()
 
-    pc_inc_count = collections.defaultdict(lambda: {"total": 0, "pendientes": 0, "nombre": "", "numero": ""})
+    pc_inc_count = collections.defaultdict(lambda: {"total": 0, "pendientes": 0, "abiertos": 0, "prioridad_alta": 0})
     for inc in incidentes_ano:
         if inc.computadora_id:
             pc_inc_count[inc.computadora_id]["total"] += 1
             if inc.estado == "PENDIENTE":
                 pc_inc_count[inc.computadora_id]["pendientes"] += 1
+            if inc.estado in {"PENDIENTE", "EN_REVISION"}:
+                pc_inc_count[inc.computadora_id]["abiertos"] += 1
+            if inc.prioridad == "ALTA":
+                pc_inc_count[inc.computadora_id]["prioridad_alta"] += 1
 
     pc_ids = list(pc_inc_count.keys())
     pc_objs = {p.id: p for p in db.query(Computadora).filter(Computadora.id.in_(pc_ids)).all()}
@@ -1151,26 +1228,32 @@ def reporte_comparativo(
             AsignacionPC.sesion_id.in_(ids)
         ).all()})
 
-    alumnos_act = _alumnos_unicos(ini_act, fin_act)
-    alumnos_ant = _alumnos_unicos(ini_ant, fin_ant)
+    alumnos_act = _alumnos_unicos(ini_act, corte_act)
+    alumnos_ant = _alumnos_unicos(ini_ant, corte_ant)
 
     # ── 6. Horas totales por cuatrimestre ─────────────────────────────────────
     def _horas(sesiones_list):
         h = 0.0
         for s in sesiones_list:
-            fin_s = s.fin_real or s.fin_estimado
-            if fin_s and s.inicio:
-                h += (fin_s - s.inicio).total_seconds() / 3600
+            tipo, horas = _duracion_sesion(s)
+            if tipo == "REAL":
+                h += horas
         return round(h, 1)
 
-    ses_ant_all = _q_ses(ini_ant, fin_ant).all()
+    ses_ant_all = _q_ses(ini_ant, corte_ant).all()
     horas_act = _horas(ses_act)
     horas_ant = _horas(ses_ant_all)
 
     # ── Labs disponibles ──────────────────────────────────────────────────────
-    labs = db.query(Laboratorio).filter(Laboratorio.activo == True).all()
+    labs_q = db.query(Laboratorio).filter(Laboratorio.activo == True)
+    if current_user.rol != RolUsuario.SUPER_ADMIN:
+        labs_q = labs_q.filter(Laboratorio.id == lab_filter)
+    labs = labs_q.all()
 
     return {
+        "corte": {"seleccionado": _hora_local(corte_act).isoformat(), "anterior": _hora_local(corte_ant).isoformat(),
+                  "parcial": ini_act <= ahora < fin_act, "futuro": ahora < ini_act,
+                  "duraciones_por_revisar": sum(_duracion_sesion(s)[0] == "REVISAR" for s in ses_act)},
         "cuatrimestre_actual":   {"num": num_act, "anio": anio_act, "nombre": _nombre_cuatrimestre(num_act, anio_act)},
         "cuatrimestre_anterior": {"num": num_ant, "anio": anio_ant, "nombre": _nombre_cuatrimestre(num_ant, anio_ant)},
         "tendencia": {
