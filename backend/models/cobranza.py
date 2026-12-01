@@ -96,6 +96,7 @@ class PagoServicio(Base):
     beneficio = Column(JSON, nullable=True)
     estado = Column(String(24), nullable=False, server_default="REGISTRADO")
     reemplaza_id = Column(Integer, ForeignKey("cobranza_pagos.id", name="fk_cobranza_pago_reemplazado"), nullable=True)
+    reaplicado = Column(Boolean, nullable=False, server_default=text("false"))
     codigo_verificacion = Column(String(32), nullable=True, unique=True, index=True)
     alumno_id = Column(Integer, ForeignKey("catalogo_alumnos.id", ondelete="SET NULL"), nullable=True)
     concepto_id = Column(Integer, ForeignKey("cobranza_conceptos.id"), nullable=False)

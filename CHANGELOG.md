@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Resolución financiera de recibos cancelados — 2026-11-30
+
+El seguimiento mostraba una devolución pendiente antes de determinar el tratamiento del dinero. El detalle ahora muestra por separado el estado del recibo, el saldo por resolver y los eventos de auditoría. Con justificación y autorización de otra persona, Finanzas puede rectificar la recepción, autorizar una devolución total o parcial o reaplicar saldo a un recibo corregido vinculado. Los movimientos se reflejan al ejecutarse y los cortes cerrados conservan sus importes.
+
+Pasaron 4 pruebas de API, 12 de interfaz y la compilación Vite. La migración se verificó con una fila histórica en SQLite y se comprobó el SQL generado para PostgreSQL. Pendiente validar con cuentas departamentales en un entorno de prueba. Cambio preparado localmente y pendiente de publicación y migración en producción.
+
+---
+
 ## [Preparado] — Resumen diario de Cobranza en el panel de inicio — 2026-11-30
 
 El panel resume ingresos vigentes, operaciones e importes y conteos por método de pago, respetando el alcance real del historial. Muestra hasta tres operaciones recientes y enlaza al listado completo con el día y departamento seleccionados. Las cancelaciones pendientes resaltan únicamente cuando hay solicitudes por atender.

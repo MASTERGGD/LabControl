@@ -26,6 +26,7 @@ const eventosPago = { ANOTACION: 'Anotación', SOLICITUD: 'Solicitud de cancelac
   BANCO_NO_RECIBIDO: 'Incidencia de pago no recibido', DINERO_RECIBIDO: 'Recepción de dinero confirmada' };
 const estadoEfectivo = { NO_APLICA: 'No aplica', SIN_DEVOLUCION: 'Sin devolución', PENDIENTE: 'Devolución pendiente', DEVUELTO: 'Devuelto', NO_RECIBIDO: 'Dinero no recibido · revisar con Finanzas' };
 const estadosSolicitud = { PENDIENTE: 'Pendientes', AUTORIZADA: 'Autorizadas', RECHAZADA: 'Rechazadas' };
+const tratamientos = { RECTIFICACION: 'Rectificar la recepción del dinero', DEVOLUCION: 'Devolución total o parcial', REAPLICACION: 'Aplicar saldo a un recibo corregido' };
 
 function errorFormatoPin(pin) {
   if (!/^[0-9]*$/.test(pin)) return 'El PIN solo admite números del 0 al 9, sin letras ni espacios.';
@@ -137,11 +138,12 @@ function Recibo({ recibo, descargar, imprimir, ocupado, iniciarOtro, irAlHistori
         </>}
         <dt>Medio de pago</dt><dd>{medios[recibo.medio]}</dd>
         {recibo.referencia && <><dt>{recibo.medio === 'TRANSFERENCIA' ? 'Referencia bancaria' : 'Referencia'}</dt><dd className="break-all">{recibo.referencia}</dd></>}
-        {recibo.medio === 'EFECTIVO' && <>
+        {recibo.reaplicado && <><dt>Saldo reaplicado</dt><dd>{dinero(recibo.importe_centavos)}</dd></>}
+        {recibo.medio === 'EFECTIVO' && !recibo.reaplicado && <>
           <dt>Efectivo recibido</dt><dd>{dinero(recibo.recibido_centavos)}</dd>
           <dt>Cambio entregado</dt><dd>{dinero(recibo.cambio_centavos)}</dd>
         </>}
-        {recibo.medio === 'TRANSFERENCIA' && <>
+        {recibo.medio === 'TRANSFERENCIA' && !recibo.reaplicado && <>
           <dt>Importe transferido</dt><dd>{dinero(recibo.importe_centavos)}</dd>
           {recibo.transferencia_verificada && <><dt>Verificación</dt><dd>Confirmada por el operador</dd></>}
           {recibo.observaciones_transferencia && <><dt>Observaciones de transferencia</dt><dd>{recibo.observaciones_transferencia}</dd></>}
@@ -431,7 +433,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   const revisarServicio = Boolean(muestraBeneficios && !servicioRevisado);
 
   const centavosRecibidos = aCentavos(recibido);
-  const transferencia = !exento && medio === 'TRANSFERENCIA';
+  const reaplica = Boolean(reemplazo?.saldo);
+  const transferencia = !reaplica && !exento && medio === 'TRANSFERENCIA';
   const centavosTransferidos = aCentavos(transferido);
   const referenciaValida = /[\p{L}\p{N}]/u.test(referenciaBanco.normalize('NFKC'));
   const duplicada = Boolean(referenciaDuplicada && referenciaDuplicada === referenciaBanco.trim());
@@ -441,7 +444,9 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   const disponibleParaCobrar = estadoCaja && !errorCaja && !estadoCaja.ocupada && (estadoCaja.turno || (permitePiloto && continuarSinTurno));
   const pendientePago = !alumno ? 'Selecciona al estudiante.' :
     !concepto ? 'Selecciona el concepto del cobro.' : pendienteBeneficio ||
-      (exento ? '' : transferencia ? (!referenciaValida ? 'Captura la clave de rastreo o referencia bancaria.' :
+      (reaplica ? (alumno.id !== reemplazo.alumnoId ? 'Selecciona el mismo estudiante del recibo original.' :
+        !importe || importe > reemplazo.saldo ? 'El total debe ser positivo y caber en el saldo autorizado.' : '') :
+        exento ? '' : transferencia ? (!referenciaValida ? 'Captura la clave de rastreo o referencia bancaria.' :
         duplicada ? 'La referencia bancaria ya está registrada.' :
           centavosTransferidos !== importe ? 'El importe transferido debe coincidir exactamente con el total.' :
             !verificada ? 'Confirma que verificaste la transferencia conforme al procedimiento de Finanzas.' : '') :
@@ -620,8 +625,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
     ejecutar(async () => {
       const solicitud = operacion || {
         operacion: crypto.randomUUID(), alumno_id: alumno.id, concepto_id: concepto.id,
-        importe_centavos: importe, medio: transferencia ? 'TRANSFERENCIA' : 'EFECTIVO',
-        ...(transferencia ? {
+        importe_centavos: importe, medio: reaplica ? reemplazo.medio : transferencia ? 'TRANSFERENCIA' : 'EFECTIVO',
+        ...(reaplica ? { reaplicar: true } : transferencia ? {
           referencia: referenciaBanco.trim(), transferido_centavos: centavosTransferidos,
           transferencia_verificada: verificada, ...(notaBanco.trim() && { observaciones_transferencia: notaBanco.trim() }),
         } : { recibido_centavos: exento ? 0 : centavosRecibidos }),
@@ -630,7 +635,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
           ...(observaciones.trim() ? { observaciones: observaciones.trim() } : {}),
           ...(especial ? { autoridad: autoridad.trim(), puntos_base: puntos } : {}),
         } } : {}),
-        ...(estadoCaja ? { turno_id: estadoCaja.turno?.id ?? null } : {}),
+        ...(reaplica ? { turno_id: null } : estadoCaja ? { turno_id: estadoCaja.turno?.id ?? null } : {}),
         ...(reemplazo ? { reemplaza_id: reemplazo.id } : {}),
       };
       guardarOperacion(solicitud);
@@ -755,7 +760,9 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
     importeAjuste <= (recibo?.importe_centavos ?? 0);
   const eventoIncompleto = (evento?.accion !== 'autorizar_en_caja' && !evento?.nota.trim()) || (evento?.accion === 'solicitar' && !evento.motivo) ||
     (requiereRecepcion && !evento.recepcion) || (evento?.accion === 'devolver_banco' && !evento.referencia?.trim()) ||
-    (evento?.accion === 'autorizar_ajuste' && !ajusteValido);
+    (evento?.accion === 'autorizar_ajuste' && !ajusteValido) ||
+    (evento?.accion === 'solicitar_finanzas' && (!evento.tratamiento ||
+      (evento.tratamiento !== 'RECTIFICACION' && (!importeAjuste || importeAjuste > detalle.finanzas.disponible_centavos))));
 
   const guardarEvento = e => {
     e.preventDefault();
@@ -773,18 +780,22 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       credenciales = { pin };
     }
     ejecutar(async () => {
-      const ruta = base + '/pagos/' + recibo.id + (enCaja ? '/autorizar-en-caja' : '/eventos/' + evento.accion);
+      const financiera = ['solicitar_finanzas', 'autorizar_finanzas'].includes(evento.accion);
+      const ruta = base + '/pagos/' + recibo.id + (enCaja ? '/autorizar-en-caja' :
+        financiera ? '/resolucion-financiera/' + (evento.accion === 'solicitar_finanzas' ? 'solicitar' : 'autorizar') : '/eventos/' + evento.accion);
       const { data } = await api.post(ruta, enCaja ? credenciales : {
         nota: evento.nota.trim(), ...(evento.motivo ? { motivo: evento.motivo } : {}),
         ...(evento.accion === 'devolver_banco' && { referencia_bancaria: evento.referencia.trim() }),
         ...(requiereRecepcion && { dinero_recibido: evento.recepcion === 'SI' }),
         ...(evento.accion === 'autorizar_ajuste' && { importe_centavos: importeAjuste }),
+        ...(financiera && { tipo: evento.tratamiento }),
+        ...(evento.accion === 'solicitar_finanzas' && evento.tratamiento !== 'RECTIFICACION' && { importe_centavos: importeAjuste }),
       });
       setRecibo(data);
       setDetalle(data);
       setEvento(null);
       setHistorial(filas => filas.map(fila => fila.id === data.id ? { ...fila, estado: data.estado } : fila));
-      if (vista === 'cancelaciones' || enCaja || ['autorizar', 'autorizar_ajuste', 'devolver', 'devolver_banco'].includes(evento.accion)) {
+      if (vista === 'cancelaciones' || enCaja || financiera || ['autorizar', 'autorizar_ajuste', 'devolver', 'devolver_banco'].includes(evento.accion)) {
         try {
           if (vista === 'cancelaciones') await consultarCancelaciones();
           else await consultarHistorial(filtrosAplicados);
@@ -878,7 +889,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
     {vista === 'pago' && operacion && <section className={panel + ' border-amber-500/30'} aria-label="Cobro por recuperar">
       <h2 className="text-lg font-bold">Cobro por recuperar</h2>
       <p>Consulta si SIGA ya emitió el recibo antes de recibir efectivo otra vez.</p>
-      <p>Total {dinero(operacion.importe_centavos)} · Efectivo recibido {dinero(operacion.recibido_centavos)}</p>
+      <p>Total {dinero(operacion.importe_centavos)} · {operacion.reaplicar ? 'Saldo reaplicado' :
+        operacion.medio === 'TRANSFERENCIA' ? 'Transferencia' : 'Efectivo recibido ' + dinero(operacion.recibido_centavos)}</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={botonPrincipal} disabled={ocupado} onClick={recuperar}>Consultar cobro</button>
         <button type="button" className={boton} disabled={ocupado} onClick={registrar}>Reintentar el mismo cobro</button>
@@ -919,11 +931,11 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
           {estadoCaja.ultimo_corte && <button type="button" className={boton + ' !py-1.5'} onClick={() => setUltimoCorte(estadoCaja.ultimo_corte)}>Consultar último corte</button>}
         </div>
       </section>}
-      {!disponibleParaCobrar && !sinCajaFisica && medio !== 'TRANSFERENCIA' &&
+      {!reaplica && !disponibleParaCobrar && !sinCajaFisica && medio !== 'TRANSFERENCIA' &&
         <button type="button" className={boton} onClick={() => { setSinCajaFisica(true); setMedio('TRANSFERENCIA'); }}>
           Registrar transferencia o servicio cubierto
         </button>}
-      {(disponibleParaCobrar || sinCajaFisica || medio === 'TRANSFERENCIA') && <>
+      {(reaplica || disponibleParaCobrar || sinCajaFisica || medio === 'TRANSFERENCIA') && <>
       <ol aria-label="Pasos del cobro" className="flex flex-wrap gap-2 text-sm">
         {[
           ['Estudiante', Boolean(alumno), !alumno],
@@ -939,6 +951,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       <div className="space-y-3">
       {reemplazo && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--surface-border)] p-3">
         <span>Nueva operación vinculada al folio {reemplazo.folio}</span>
+        {reaplica && <span>Saldo autorizado para reaplicar: {dinero(reemplazo.saldo)}</span>}
         <button type="button" className={boton} onClick={() => setReemplazo(null)}>Quitar vínculo</button>
       </div>}
       <section className={panel + ' !space-y-2 !p-3 sm:!p-4'} aria-label="Identificación del estudiante">
@@ -1023,7 +1036,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
           </section>}
         </fieldset>
       </section>
-      {!revisarServicio && !exento && alumno && concepto && <section className={panel + ' !space-y-2 !p-3 sm:!p-4'}>
+      {!reaplica && !revisarServicio && !exento && alumno && concepto && <section className={panel + ' !space-y-2 !p-3 sm:!p-4'}>
         <fieldset ref={selectorMedio} tabIndex={-1} className="grid grid-cols-2 gap-2 scroll-mt-4" disabled={ocupado}>
           <legend className="mb-2 text-sm font-semibold">Método de pago</legend>
           {[['EFECTIVO', 'Efectivo', 'pago'], ['TRANSFERENCIA', 'Transferencia', 'servicio']].map(([valor, etiqueta, icono]) =>
@@ -1053,7 +1066,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       </section>}
       </div>
       <section className={panel + ' !space-y-3 !p-4 lg:sticky lg:top-0'} aria-label="Resumen del cobro">
-        <TituloTarjeta tipo="pago">{revisarServicio ? 'Resumen de pago' : exento ? 'Servicio cubierto' : transferencia ? 'Resumen de pago' : 'Pago en efectivo'}</TituloTarjeta>
+        <TituloTarjeta tipo="pago">{revisarServicio || reaplica ? 'Resumen de pago' : exento ? 'Servicio cubierto' : transferencia ? 'Resumen de pago' : 'Pago en efectivo'}</TituloTarjeta>
         {beneficio && <dl className="grid grid-cols-2 gap-1 text-sm">
           <dt>Tarifa original</dt><dd className="text-right">{dinero(tarifa)}</dd>
           <dt>Descuento {puntos ? '(' + puntos / 100 + ' %)' : ''}</dt><dd className="text-right">{descuento > 0 ? '−' : ''}{dinero(descuento)}</dd>
@@ -1066,7 +1079,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
           <dt>Método</dt><dd className="text-right">Transferencia</dd>
           <dt>Transferido</dt><dd className="text-right">{transferido ? dinero(centavosTransferidos) : '—'}</dd>
         </dl>}
-        {!revisarServicio && !exento && !transferencia && <>
+        {!reaplica && !revisarServicio && !exento && !transferencia && <>
         <label className="block">Efectivo recibido
           <input name="efectivo" className="input-dark mt-1" type="number" min="0.01" max="1000000" step="0.01" required disabled={ocupado}
             aria-invalid={Boolean(recibido && (diferencia < 0 || centavosRecibidos > 100000000))}
@@ -1100,7 +1113,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
         {revisarServicio ? <button type="button" className={botonPrincipal + ' w-full'}
           disabled={ocupado || !alumno || !beneficioValido || (!catalogoBeneficios && !errorBeneficios)}
           onClick={() => setServicioRevisado(true)}>{errorBeneficios ? 'Continuar sin descuento' : 'Continuar con el pago'}</button> :
-          <button className={botonPrincipal + ' w-full'} disabled={ocupado || !puedeCobrar}>{exento ? 'Emitir comprobante de exención' : 'Confirmar pago y emitir recibo'}</button>}
+          <button className={botonPrincipal + ' w-full'} disabled={ocupado || !puedeCobrar}>{reaplica ? 'Emitir recibo corregido' :
+            exento ? 'Emitir comprobante de exención' : 'Confirmar pago y emitir recibo'}</button>}
       </section>
     </form></>}</>}
     {vista === 'tabulador' && <div className="space-y-3">
@@ -1301,37 +1315,74 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
         {!evento && detalle.puede_autorizar_en_caja && <button type="button" className={botonPrincipal}
           disabled={ocupado} onClick={() => setEvento({ accion: 'autorizar_en_caja', nota: '' })}>Autorizar ahora</button>}
         {!evento && detalle.estado_solicitud === 'RECHAZADA' && <p>Solicitud rechazada. El recibo sigue vigente.</p>}
-        {evento?.accion !== 'solicitar' && <p>{detalle.situacion_bancaria ? 'Devolución bancaria' : 'Situación del efectivo'} · {estadoEfectivo[detalle.situacion_bancaria || detalle.situacion_efectivo]}</p>}
-        {!!detalle.eventos.length && <ul className="space-y-3">{detalle.eventos.map(item => <li key={item.id}>
-          <strong>{eventosPago[item.tipo]}</strong>
+        {evento?.accion !== 'solicitar' && <dl className="grid gap-2 rounded-lg border border-[var(--surface-border)] p-3 sm:grid-cols-2">
+          <div><dt className="text-sm">Estado del recibo</dt><dd className="font-semibold">{estadosPago[detalle.estado] ?? 'Vigente'}</dd></div>
+          <div><dt className="text-sm">Situación financiera</dt><dd className="font-semibold">
+            {detalle.finanzas?.disponible_centavos > 0 ? 'Pendiente de resolución financiera' :
+              detalle.finanzas?.aplicado_centavos > 0 && !detalle.finanzas.pendiente_centavos ? 'Saldo reaplicado' :
+                detalle.finanzas?.autorizado_reaplicar_centavos > 0 ? 'Saldo autorizado para reaplicar' :
+                  estadoEfectivo[detalle.situacion_bancaria || detalle.situacion_efectivo]}
+          </dd></div>
+          {detalle.estado === 'CANCELADO' && detalle.finanzas && <div>
+            <dt className="text-sm">Importe pendiente de resolver</dt><dd className="font-semibold">{dinero(detalle.finanzas.pendiente_centavos)}</dd>
+          </div>}
+        </dl>}
+        {!!detalle.eventos.length && <ol className="ml-1 space-y-3 border-l border-[var(--surface-border)] pl-3 text-sm">
+          {detalle.eventos.map(item => <li key={item.id}>
+          <strong>{eventosPago[item.tipo] ?? ({
+            SOL_RECTIFICACION: 'Rectificación solicitada', RECTIFICACION: 'Recepción rectificada',
+            SOL_DEVOLUCION: 'Devolución solicitada', SOL_REAPLICACION: 'Reaplicación solicitada',
+            REAPLICACION_AUTORIZADA: 'Reaplicación autorizada', SALDO_APLICADO: 'Saldo aplicado al recibo corregido',
+          })[item.tipo]}</strong>
           <p>{item.usuario} · {fecha(item.fecha)}</p>
           {item.motivo && <p>{item.motivo === 'AUTORIZACION_EN_CAJA' ? 'Autorización presencial en caja' :
             item.motivo === 'REGULARIZACION' ? 'Regularización en un turno posterior' : motivosCancelacion[item.motivo]}</p>}
           <p className="break-words">{item.nota}</p>
           {item.turno_id && <p>{dinero(item.importe_centavos)} · {'TC-' + String(item.turno_id).padStart(6, '0')}</p>}
           {item.referencia_bancaria && <p className="break-words">{dinero(item.importe_centavos)} · {item.referencia_bancaria}</p>}
-          {item.tipo === 'AJUSTE_AUTORIZADO' && <p>{dinero(item.importe_centavos)}</p>}
-        </li>)}</ul>}
+          {['AJUSTE_AUTORIZADO', 'REAPLICACION_AUTORIZADA', 'SALDO_APLICADO', 'SOL_REAPLICACION', 'SOL_DEVOLUCION'].includes(item.tipo) &&
+            <p>{dinero(item.importe_centavos)}</p>}
+        </li>)}</ol>}
         {detalle.puede_resolver && detalle.estado_solicitud === 'PENDIENTE' && !evento && <div className="flex flex-wrap gap-2">
           {['autorizar', 'rechazar'].map(accion => <button type="button" key={accion} className={boton}
             onClick={() => setEvento({ accion, nota: '' })}>{accionesPago[accion]}</button>)}
         </div>}
-        {detalle.dinero_recibido === 'SI' && detalle.estado === 'CANCELADO' && detalle.devolucion_autorizada_centavos == null &&
-          ['EFECTIVO', 'TRANSFERENCIA'].includes(detalle.medio) && !evento && <div>
-            <p>El dinero recibido está pendiente de tratamiento por Finanzas.</p>
-            {detalle.puede_resolver && <button type="button" className={boton} onClick={() =>
-              setEvento({ accion: 'autorizar_ajuste', nota: '', importe: '' })}>Resolver tratamiento del dinero</button>}
-          </div>}
+        {detalle.puede_solicitar_resolucion && detalle.finanzas?.tratamientos_disponibles?.length > 0 && !evento &&
+          <button type="button" className={boton} onClick={() =>
+            setEvento({ accion: 'solicitar_finanzas', nota: '', importe: '', tratamiento: '' })}>Resolver situación financiera</button>}
+        {!evento && detalle.finanzas?.solicitudes?.map(solicitud => <div key={solicitud.tipo} className="flex flex-wrap items-center gap-2 text-sm">
+          <span>{tratamientos[solicitud.tipo]} · Pendiente de autorización
+            {solicitud.importe_centavos > 0 ? ' · ' + dinero(solicitud.importe_centavos) : ''}</span>
+          {solicitud.puede_autorizar && <button type="button" className={boton}
+            onClick={() => setEvento({ accion: 'autorizar_finanzas', nota: '', tratamiento: solicitud.tipo })}>Revisar resolución</button>}
+        </div>)}
         {facultades.devolver && detalle.devolucion_autorizada_centavos > 0 && detalle.situacion_efectivo === 'PENDIENTE' && !evento &&
           <button type="button" className={boton} onClick={() => setEvento({ accion: 'devolver', nota: '', motivo: '' })}>{accionesPago.devolver}</button>}
         {facultades.devolver && detalle.devolucion_autorizada_centavos > 0 && detalle.situacion_bancaria === 'PENDIENTE' && !evento &&
           <button type="button" className={boton} onClick={() => setEvento({ accion: 'devolver_banco', nota: '', referencia: '' })}>{accionesPago.devolver_banco}</button>}
         {area.puede_operar !== false && detalle.estado === 'CANCELADO' && !detalle.reemplazado_por && !evento &&
+          (!detalle.finanzas?.pendiente_centavos || detalle.finanzas?.autorizado_reaplicar_centavos > 0) &&
           <button type="button" className={boton} onClick={() => {
-            setReemplazo(recibo); setRecibo(null); setAlumno(null); setConceptoId(''); setRecibido(''); resetBeneficio(); setVista('pago');
-          }}>Registrar operación corregida</button>}
+            setReemplazo({ id: recibo.id, folio: recibo.folio, medio: recibo.medio,
+              alumnoId: detalle.alumno_id, saldo: detalle.finanzas?.autorizado_reaplicar_centavos });
+            setRecibo(null); setAlumno(null); setConceptoId(''); setRecibido(''); resetBeneficio(); setVista('pago');
+          }}>Emitir recibo corregido</button>}
         {evento && <form noValidate autoComplete={evento.accion === 'autorizar_en_caja' ? 'off' : undefined} onSubmit={guardarEvento} className="space-y-3">
-          <h4 className="font-semibold">{accionesPago[evento.accion]}</h4>
+          <h4 className="font-semibold">{accionesPago[evento.accion] ?? (evento.accion === 'solicitar_finanzas' ?
+            'Resolver situación financiera' : 'Autorizar resolución financiera')}</h4>
+          {evento.accion === 'solicitar_finanzas' && <>
+            <label className="block">Tratamiento<select className="input-dark" value={evento.tratamiento}
+              onChange={e => setEvento({ ...evento, tratamiento: e.target.value, importe: '' })}>
+              <option value="">Selecciona un tratamiento</option>
+              {detalle.finanzas.tratamientos_disponibles.map(tipo => <option key={tipo} value={tipo}>{tratamientos[tipo]}</option>)}
+            </select></label>
+            {evento.tratamiento && evento.tratamiento !== 'RECTIFICACION' && <label className="block">
+              Importe (hasta {dinero(detalle.finanzas.disponible_centavos)})
+              <input className="input-dark" inputMode="decimal" value={evento.importe}
+                onChange={e => setEvento({ ...evento, importe: e.target.value })} />
+            </label>}
+          </>}
+          {evento.accion === 'autorizar_finanzas' && <p>{tratamientos[evento.tratamiento]}</p>}
           {evento.accion === 'solicitar' && <div className={'rounded-lg p-3 ' + tonal}>
             <p className="font-semibold">{recibo.folio} · {recibo.concepto}</p>
             <p>{estiloNombre(recibo.alumno || '')}</p>
@@ -1376,7 +1427,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
             <p className="text-sm">Completa {evento.accion === 'solicitar' && !evento.motivo ? 'el motivo' : 'el campo de texto'} para continuar.</p>}
           <button className={['autorizar', 'autorizar_en_caja'].includes(evento.accion) ? boton + ' bg-red-700 text-white' : botonPrincipal}
             disabled={ocupado || eventoIncompleto}>
-            {accionesPago[evento.accion]}
+            {accionesPago[evento.accion] ?? (evento.accion === 'solicitar_finanzas' ? 'Enviar solicitud' : 'Autorizar resolución')}
           </button>
           <button type="button" className={boton} disabled={ocupado} onClick={() => setEvento(null)}>Volver al detalle</button>
         </form>}

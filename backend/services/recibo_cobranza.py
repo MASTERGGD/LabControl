@@ -215,11 +215,14 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
         campos_pago.append(("Descuento", _pesos(beneficio["descuento_centavos"])))
     if recibo["referencia"]:
         campos_pago.append(("Referencia bancaria" if recibo["medio"] == "TRANSFERENCIA" else "Referencia", recibo["referencia"]))
-    if recibo["medio"] == "TRANSFERENCIA":
+    if recibo.get("reaplicado"):
+        campos_pago.append(("Saldo reaplicado", pagado))
+        campos_pago.append(("Folio original", f"CJ-{recibo['reemplaza_id']:08d}"))
+    elif recibo["medio"] == "TRANSFERENCIA":
         campos_pago.append(("Importe transferido", pagado))
         if recibo.get("transferencia_verificada"):
             campos_pago.append(("Verificación", "Confirmada por el operador"))
-    if recibo["medio"] == "EFECTIVO":
+    if recibo["medio"] == "EFECTIVO" and not recibo.get("reaplicado"):
         campos_pago.extend([
             ("Efectivo recibido", _pesos(recibo["recibido_centavos"])),
             ("Cambio entregado", _pesos(recibo["cambio_centavos"])),

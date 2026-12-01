@@ -570,6 +570,62 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert client.patch(cambiar_responsable, json={"responsable_id": responsable.id}).status_code == 200
         assert area.pin_cancelaciones_hash is None
 
+        actor = responsable
+        correccion = client.post(ruta + "/conceptos", json={"nombre": "Servicio corregido", "importe_centavos": 17500}).json()
+        actor = cajero
+        origen = client.post(ruta + "/pagos", json={
+            **transferencia, "operacion": str(uuid4()), "referencia": "REAPLICACION-PRUEBA",
+        }).json()
+        url_origen = ruta + f"/pagos/{origen['id']}"
+        assert client.post(url_origen + "/eventos/solicitar", json=datos).status_code == 200
+        actor = responsable
+        assert client.post(url_origen + "/eventos/autorizar", json=nota).status_code == 200
+        actor = cajero
+        financiera = url_origen + "/resolucion-financiera"
+        aplicar = {**nota, "tipo": "REAPLICACION", "importe_centavos": 17500}
+        assert client.post(financiera + "/solicitar", json=aplicar).status_code == 200
+        assert client.post(financiera + "/autorizar", json=aplicar).status_code == 403
+        actor = responsable
+        assert client.post(financiera + "/autorizar", json=aplicar).json()["finanzas"]["autorizado_reaplicar_centavos"] == 17500
+        actor = cajero
+        emision = {
+            "operacion": str(uuid4()), "alumno_id": alumno.id, "concepto_id": correccion["id"],
+            "medio": "TRANSFERENCIA", "importe_centavos": 17500, "reemplaza_id": origen["id"], "reaplicar": True,
+        }
+        nuevo = client.post(ruta + "/pagos", json=emision)
+        assert nuevo.status_code == 200, nuevo.text
+        assert nuevo.json()["reaplicado"] is True
+        assert nuevo.json()["turno_id"] is None
+        assert client.post(ruta + "/pagos", json=emision).json() == nuevo.json()
+        assert client.post(ruta + "/pagos", json={**emision, "operacion": str(uuid4())}).status_code == 409
+        saldo = client.get(url_origen + "/detalle").json()["finanzas"]
+        assert (saldo["pendiente_centavos"], saldo["aplicado_centavos"]) == (17500, 17500)
+        devolver_saldo = {**nota, "tipo": "DEVOLUCION", "importe_centavos": 17500}
+        assert client.post(financiera + "/solicitar", json={**devolver_saldo, "importe_centavos": 17501}).status_code == 422
+        assert client.post(financiera + "/solicitar", json=devolver_saldo).status_code == 200
+        actor = responsable
+        assert client.post(financiera + "/autorizar", json=devolver_saldo).status_code == 200
+        actor = cajero
+        assert client.post(url_origen + "/eventos/devolver_banco", json=devolucion).json()["finanzas"]["pendiente_centavos"] == 0
+
+        entrada_error = client.post(ruta + "/pagos", json={
+            **transferencia, "operacion": str(uuid4()), "referencia": "RECTIFICACION-PRUEBA",
+        }).json()
+        url_error = ruta + f"/pagos/{entrada_error['id']}"
+        assert client.post(url_error + "/eventos/solicitar", json=datos).status_code == 200
+        actor = responsable
+        assert client.post(url_error + "/eventos/autorizar", json=nota).status_code == 200
+        actor = cajero
+        rectificar = {**nota, "tipo": "RECTIFICACION"}
+        assert client.post(url_error + "/resolucion-financiera/solicitar", json=rectificar).status_code == 200
+        actor = responsable
+        rectificada = client.post(url_error + "/resolucion-financiera/autorizar", json=rectificar).json()
+        assert rectificada["dinero_recibido"] == "SI"
+        assert rectificada["finanzas"]["rectificado"] is True
+        assert rectificada["finanzas"]["pendiente_centavos"] == 0
+        actor = cajero
+        assert client.post(url_error + "/eventos/devolver_banco", json=devolucion).status_code == 409
+
         motor = db.get_bind()
         identidad = SimpleNamespace(id=cajero.id, departamento_id=area.id, rol=cajero.rol, nombre=cajero.nombre)
 
