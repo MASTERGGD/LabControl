@@ -344,13 +344,15 @@ def asignar_responsable(
     db: Session = Depends(get_db),
     _: Usuario = Depends(require_roles(RolUsuario.SUPER_ADMIN)),
 ):
-    dep = db.query(Departamento).filter(Departamento.id == departamento_id).first()
+    dep = db.query(Departamento).filter(Departamento.id == departamento_id).with_for_update().first()
     if not dep:
         raise HTTPException(status_code=404, detail="Departamento no encontrado")
     if data.responsable_id is not None:
         usuario = db.query(Usuario).filter(Usuario.id == data.responsable_id, Usuario.activo == True).first()
         if not usuario:
             raise HTTPException(status_code=404, detail="Usuario no encontrado o inactivo")
+    if dep.responsable_id != data.responsable_id:
+        dep.pin_cancelaciones_hash = None
     dep.responsable_id = data.responsable_id
     dep.actualizado_en = _utcnow()
     db.commit()

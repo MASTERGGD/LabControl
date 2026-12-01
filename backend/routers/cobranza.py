@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from database import get_db
-from dependencies import get_current_user, verificar_password
+from dependencies import get_current_user, hashear_password, verificar_password
 from models.catalogo import CatalogoAlumno
 from models.cobranza import BeneficioCobro, ConceptoCobro, EventoCobranza, PagoServicio, TarifaCobro, TurnoCaja
 from models.departamento import Departamento
@@ -170,7 +170,9 @@ def areas(db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_
                 continue
             gestionar = puede_operar = False
         result.append({"id": dep.id, "nombre": dep.nombre, "gestionar": gestionar, "puede_operar": puede_operar,
-                       "puede_consultar": puede_consultar, "puede_autorizar": puede_autorizar})
+                       "puede_consultar": puede_consultar, "puede_autorizar": puede_autorizar,
+                       "puede_configurar_pin": bool(dep.responsable_id == usuario.id and puede_autorizar),
+                       "pin_configurado": bool(dep.responsable_id == usuario.id and puede_autorizar and dep.pin_cancelaciones_hash)})
     return result
 
 
@@ -451,7 +453,7 @@ def detalle_pago(dep_id: int, pago_id: int, db: Session = Depends(get_db), usuar
 
 def _responsable_autorizador(db, dep_id, solicitante_id):
     dep = db.get(Departamento, dep_id)
-    if not dep or not dep.responsable_id or dep.responsable_id == solicitante_id:
+    if not dep or not dep.pin_cancelaciones_hash or not dep.responsable_id or dep.responsable_id == solicitante_id:
         return None
     responsable = db.get(Usuario, dep.responsable_id)
     if (responsable and responsable.activo and not responsable.debe_cambiar_password
@@ -468,9 +470,48 @@ def _registrar_autorizacion(db, pago, autorizador, nota, *, en_caja=False):
 
 
 class AutorizacionEnCajaIn(BaseModel):
-    correo: str
+    pin: SecretStr
+
+
+class ConfigurarPinIn(BaseModel):
     contrasena: SecretStr
-    nota: str
+    pin: SecretStr
+
+
+def _pin_valido(pin):
+    return pin.isascii() and pin.isdigit() and 8 <= len(pin) <= 16
+
+
+async def _leer_configuracion_pin(request: Request) -> ConfigurarPinIn:
+    try:
+        return ConfigurarPinIn.model_validate(await request.json())
+    except (ValueError, ValidationError):
+        raise HTTPException(422, "Completa los datos para configurar el PIN") from None
+
+
+@router.put("/{dep_id}/pin-cancelaciones")
+def configurar_pin_cancelaciones(dep_id: int, request: Request,
+                                data: ConfigurarPinIn = Depends(_leer_configuracion_pin),
+                                db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    _bloquear_caja(db, usuario, dep_id)
+    dep = db.get(Departamento, dep_id)
+    if dep.responsable_id != usuario.id or not _facultad(db, usuario, dep_id, PERM_COBRANZA_AUTORIZAR):
+        raise HTTPException(403, "Solo la persona responsable autorizada puede configurar el PIN")
+    pin = data.pin.get_secret_value()
+    if not _pin_valido(pin):
+        raise HTTPException(422, "El PIN debe tener entre 8 y 16 dígitos")
+    contrasena = data.contrasena.get_secret_value()
+    clave_limite = f"configurar-pin-cancelaciones:{usuario.id}"
+    ensure_login_not_locked(request, clave_limite)
+    if (not contrasena or len(contrasena.encode("utf-8")) > 72
+            or not verificar_password(contrasena, usuario.password_hash)):
+        register_login_failure(request, clave_limite)
+        raise HTTPException(403, "La contraseña de SIGA es incorrecta")
+    dep.pin_cancelaciones_hash = hashear_password(f"{usuario.id}:{pin}")
+    db.commit()
+    clear_login_failures(request, clave_limite)
+    auditar(db, "CONFIGURAR_PIN_CANCELACIONES", Recurso.DEPARTAMENTO, usuario=usuario, recurso_id=dep_id)
+    return {"pin_configurado": True}
 
 
 async def _leer_autorizacion_en_caja(request: Request) -> AutorizacionEnCajaIn:
@@ -494,18 +535,14 @@ def autorizar_en_caja(dep_id: int, pago_id: int, request: Request,
     responsable = _responsable_autorizador(db, dep_id, usuario.id)
     if not responsable:
         raise HTTPException(403, "La persona responsable no está habilitada para autorizar esta solicitud en caja")
-    nota = data.nota.strip()
-    if not nota or len(nota) > 500:
-        raise HTTPException(422, "Escribe una justificación de hasta 500 caracteres")
-    correo = data.correo.strip().casefold()
-    contrasena = data.contrasena.get_secret_value()
+    pin = data.pin.get_secret_value()
     clave_limite = f"cancelacion-en-caja:{responsable.id}"
     ensure_login_not_locked(request, clave_limite)
-    if (correo != responsable.email.strip().casefold() or not contrasena or len(contrasena.encode("utf-8")) > 72
-            or not verificar_password(contrasena, responsable.password_hash)):
+    dep = db.get(Departamento, dep_id)
+    if not _pin_valido(pin) or not verificar_password(f"{responsable.id}:{pin}", dep.pin_cancelaciones_hash):
         register_login_failure(request, clave_limite)
-        raise HTTPException(403, "No se pudo confirmar la identidad de la persona responsable")
-    _registrar_autorizacion(db, pago, responsable, nota, en_caja=True)
+        raise HTTPException(403, "El PIN de autorización es incorrecto")
+    _registrar_autorizacion(db, pago, responsable, "Autorización en caja con el PIN personal. Motivo y justificación en la solicitud.", en_caja=True)
     db.commit()
     clear_login_failures(request, clave_limite)
     return _detalle_operacion(db, pago, usuario)

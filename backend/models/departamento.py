@@ -30,6 +30,7 @@ class Departamento(Base):
         ),
         nullable=True,
     )
+    pin_cancelaciones_hash = Column(String(255), nullable=True)
     creado_en = Column(DateTime, default=_utcnow, nullable=False)
     actualizado_en = Column(DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
 

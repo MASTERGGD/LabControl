@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — PIN personal de cancelaciones en caja — 2026-11-30
+
+La persona responsable de Finanzas puede configurar o cambiar, desde su sesión y con su contraseña de SIGA, un PIN personal de 8 a 16 dígitos. En caja se utiliza ese PIN para resolver la solicitud pendiente, con límite de intentos y sin pedir de nuevo correo ni justificación. Se conserva la justificación original y la bitácora distingue a quien solicitó de quien autorizó. El PIN anterior se invalida al cambiarlo o reasignar la responsabilidad. La revisión desde la bandeja y las devoluciones siguen operando por separado.
+
+Pasaron 14 pruebas de interfaz, 4 de API y la compilación Vite. Se verificó la migración aditiva 7b642eb3d9af en SQLite y el SQL para PostgreSQL. Pendiente confirmar despliegue y configurar el PIN desde la cuenta responsable.
+
+---
+
 ## [Preparado] — Autorización presencial de cancelaciones en caja — 2026-11-30
 
 Una cancelación pendiente puede autorizarse en presencia de la persona responsable de Finanzas desde la pantalla de quien la solicitó. SIGA verifica la contraseña personal y el permiso vigente de la persona responsable, conserva la sesión de caja y registra al solicitante y a quien autorizó con fecha y justificación. Se aplica el límite de intentos y la contraseña se borra del formulario al enviar. La cancelación y la devolución siguen siendo operaciones separadas.

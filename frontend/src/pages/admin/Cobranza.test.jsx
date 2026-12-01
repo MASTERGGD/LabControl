@@ -343,19 +343,15 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     expect(host.textContent).toContain('Tú solicitaste esta cancelación');
     await act(async () => boton('Autorizar ahora').click());
     const form = boton('Confirmar cancelación').form;
-    const clave = form.elements.namedItem('contrasena');
+    const clave = form.elements.namedItem('pin');
     expect(clave.type).toBe('password');
-    form.elements.namedItem('correo').value = 'revision@example.test';
-    clave.value = 'Clave-simulada';
-    const nota = form.querySelector('textarea');
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(nota, 'Confirmación de prueba');
-      nota.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    expect(form.elements.namedItem('correo')).toBeNull();
+    expect(form.querySelector('textarea')).toBeNull();
+    clave.value = '90761382';
     api.post.mockRejectedValueOnce({ response: { data: { detail: 'No se pudo confirmar la identidad' } } });
     await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     expect(api.post).toHaveBeenCalledWith('/cobranza/1/pagos/12/autorizar-en-caja', {
-      correo: 'revision@example.test', contrasena: 'Clave-simulada', nota: 'Confirmación de prueba',
+      pin: '90761382',
     });
     expect(clave.value).toBe('');
   } finally {

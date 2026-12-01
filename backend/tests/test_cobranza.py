@@ -371,12 +371,20 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
                 assert client.patch(f"/departamentos/{area.id}/permisos", json={
                     "usuario_id": usuario.id, "permiso": f"cobranza:{permiso}", "activo": True,
                 }).status_code == 200
+        ruta_pin = ruta + "/pin-cancelaciones"
+        pin_anterior = "01234587"
+        pin_vigente = "90761382"
+        assert client.put(ruta_pin, json={"contrasena": "incorrecta", "pin": pin_anterior}).status_code == 403
+        assert client.put(ruta_pin, json={"contrasena": clave_pruebas, "pin": pin_anterior}).json() == {"pin_configurado": True}
+        assert client.put(ruta_pin, json={"contrasena": clave_pruebas, "pin": pin_vigente}).json() == {"pin_configurado": True}
+        assert area.pin_cancelaciones_hash != pin_vigente
         concepto = client.post(ruta + "/conceptos", json={"nombre": "Reinscripción", "importe_centavos": 35000}).json()
         beneficio = client.post(ruta + "/beneficios", json={
             "concepto_id": concepto["id"], "clave": "BECA", "nombre": "Beca", "puntos_base": 3000,
             "area_responsable": "Servicios Escolares", "inicio": today_mx().isoformat(),
         }).json()
         actor = cajero
+        assert client.put(ruta_pin, json={"contrasena": clave_pruebas, "pin": pin_anterior}).status_code == 403
         turno = client.post(ruta + "/caja/abrir", json={"operacion": str(uuid4()), "fondo_centavos": 100000}).json()
         solicitud = {"operacion": str(uuid4()), "alumno_id": alumno.id, "concepto_id": concepto["id"],
                      "importe_centavos": 24500, "recibido_centavos": 24500, "medio": "EFECTIVO",
@@ -399,11 +407,11 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert client.post(url + "/eventos/autorizar", json=nota).status_code == 403
         assert client.post(url + "/eventos/rechazar", json=nota).status_code == 403
         ruta_en_caja = url + "/autorizar-en-caja"
-        credenciales = {**nota, "correo": responsable.email, "contrasena": clave_pruebas}
-        invalida = client.post(ruta_en_caja, json={"correo": responsable.email, "contrasena": clave_pruebas})
+        credenciales = {"pin": pin_vigente}
+        invalida = client.post(ruta_en_caja, json={"contrasena": clave_pruebas})
         assert invalida.status_code == 422
         assert clave_pruebas not in invalida.text
-        assert client.post(ruta_en_caja, json={**credenciales, "contrasena": "incorrecta"}).status_code == 403
+        assert client.post(ruta_en_caja, json={"pin": pin_anterior}).status_code == 403
         assert client.get(url + "/detalle").json()["estado"] == "CANCELACION_PENDIENTE"
         actor = responsable
         assert client.post(ruta_en_caja, json=credenciales).status_code == 403
@@ -416,6 +424,7 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert autorizado["eventos"][-1]["motivo"] == "AUTORIZACION_EN_CAJA"
         assert autorizado["solicitud_propia"] is True
         assert clave_pruebas not in str(autorizado)
+        assert pin_vigente not in str(autorizado)
         assert client.post(ruta_en_caja, json=credenciales).status_code == 409
         actor = responsable
         assert client.post(url + "/eventos/devolver", json=nota).status_code == 403
@@ -552,6 +561,11 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert client.post(ruta + f"/caja/{turno_incidencia['id']}/cerrar", json={
             "esperado_centavos": 15000, "contado_centavos": 0, "nota": "Incidencia asentada",
         }).json()["diferencia_centavos"] == -15000
+        actor = SimpleNamespace(rol=RolUsuario.SUPER_ADMIN)
+        cambiar_responsable = f"/departamentos/{area.id}/responsable"
+        assert client.patch(cambiar_responsable, json={"responsable_id": cajero.id}).status_code == 200
+        assert client.patch(cambiar_responsable, json={"responsable_id": responsable.id}).status_code == 200
+        assert area.pin_cancelaciones_hash is None
 
         motor = db.get_bind()
         identidad = SimpleNamespace(id=cajero.id, departamento_id=area.id, rol=cajero.rol, nombre=cajero.nombre)

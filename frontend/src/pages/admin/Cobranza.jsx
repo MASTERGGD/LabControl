@@ -385,6 +385,9 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const [conceptosHistorial, setConceptosHistorial] = useState([]);
   const [estadoSolicitud, setEstadoSolicitud] = useState('PENDIENTE');
   const [bandeja, setBandeja] = useState(null);
+  const [configurandoPin, setConfigurandoPin] = useState(false);
+  const [pinConfigurado, setPinConfigurado] = useState(Boolean(area.pin_configurado));
+  const [avisoPin, setAvisoPin] = useState('');
   const [siguiente, setSiguiente] = useState(null);
   const [filtros, setFiltros] = useState(filtrosVacios);
   const [filtrosAplicados, setFiltrosAplicados] = useState(filtrosVacios);
@@ -738,7 +741,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const importeAjuste = aCentavos(evento?.importe ?? '');
   const ajusteValido = /^[0-9]{1,7}(?:\.[0-9]{1,2})?$/.test(evento?.importe ?? '') &&
     importeAjuste <= (recibo?.importe_centavos ?? 0);
-  const eventoIncompleto = !evento?.nota.trim() || (evento?.accion === 'solicitar' && !evento.motivo) ||
+  const eventoIncompleto = (evento?.accion !== 'autorizar_en_caja' && !evento?.nota.trim()) || (evento?.accion === 'solicitar' && !evento.motivo) ||
     (requiereRecepcion && !evento.recepcion) || (evento?.accion === 'devolver_banco' && !evento.referencia?.trim()) ||
     (evento?.accion === 'autorizar_ajuste' && !ajusteValido);
 
@@ -748,21 +751,19 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     const enCaja = evento.accion === 'autorizar_en_caja';
     let credenciales;
     if (enCaja) {
-      const campos = new FormData(e.currentTarget);
-      const correo = String(campos.get('correo') ?? '').trim();
-      const contrasena = String(campos.get('contrasena') ?? '');
-      e.currentTarget.elements.namedItem('contrasena').value = '';
-      if (!correo || !contrasena) {
-        setError('La persona responsable debe ingresar su correo y contraseña de SIGA.');
+      const campoPin = e.currentTarget.elements.namedItem('pin');
+      const pin = campoPin.value;
+      campoPin.value = '';
+      if (!/^[0-9]{8,16}$/.test(pin)) {
+        setError('La persona responsable debe ingresar su PIN de 8 a 16 dígitos.');
         return;
       }
-      credenciales = { correo, contrasena };
+      credenciales = { pin };
     }
     ejecutar(async () => {
       const ruta = base + '/pagos/' + recibo.id + (enCaja ? '/autorizar-en-caja' : '/eventos/' + evento.accion);
-      const { data } = await api.post(ruta, {
+      const { data } = await api.post(ruta, enCaja ? credenciales : {
         nota: evento.nota.trim(), ...(evento.motivo ? { motivo: evento.motivo } : {}),
-        ...credenciales,
         ...(evento.accion === 'devolver_banco' && { referencia_bancaria: evento.referencia.trim() }),
         ...(requiereRecepcion && { dinero_recibido: evento.recepcion === 'SI' }),
         ...(evento.accion === 'autorizar_ajuste' && { importe_centavos: importeAjuste }),
@@ -779,6 +780,26 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
           setError('La operación se guardó. Actualiza el historial para ver los totales.');
         }
       }
+    });
+  };
+
+  const guardarPin = e => {
+    e.preventDefault();
+    if (ocupado) return;
+    const campos = new FormData(e.currentTarget);
+    const contrasena = String(campos.get('contrasena') ?? '');
+    const pin = String(campos.get('pin') ?? '');
+    const confirmacion = String(campos.get('confirmacion') ?? '');
+    e.currentTarget.reset();
+    if (!contrasena || !/^[0-9]{8,16}$/.test(pin) || pin !== confirmacion) {
+      setError('Captura tu contraseña de SIGA y confirma el mismo PIN de 8 a 16 dígitos en ambos campos.');
+      return;
+    }
+    ejecutar(async () => {
+      await api.put(base + '/pin-cancelaciones', { contrasena, pin });
+      setConfigurandoPin(false);
+      setPinConfigurado(true);
+      setAvisoPin('PIN de cancelación guardado.');
     });
   };
 
@@ -1169,7 +1190,13 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       </div>
     </PanelLateral>}
     {vista === 'cancelaciones' && bandeja && <section className={panel} aria-label="Solicitudes de cancelación">
-      <h2 className="text-xl font-bold">{facultades.autorizar ? 'Solicitudes de cancelación' : 'Mis solicitudes de cancelación'}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-bold">{facultades.autorizar ? 'Solicitudes de cancelación' : 'Mis solicitudes de cancelación'}</h2>
+        {area.puede_configurar_pin && <button type="button" className={boton} disabled={ocupado} onClick={() => {
+          setAvisoPin(''); setError(''); setConfigurandoPin(true);
+        }}>{pinConfigurado ? 'Cambiar PIN de cancelación' : 'Configurar PIN de cancelación'}</button>}
+      </div>
+      {avisoPin && <p role="status">{avisoPin}</p>}
       <div className="grid gap-2 sm:grid-cols-3" aria-label="Estado de las solicitudes">
         {Object.entries(estadosSolicitud).map(([estado, etiqueta]) =>
           <button key={estado} type="button" className={(estado === estadoSolicitud ? botonTonal : boton) + ' text-left'}
@@ -1191,6 +1218,23 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
       {bandeja.siguiente && <button type="button" className={boton} disabled={ocupado}
         onClick={() => ejecutar(() => consultarCancelaciones(estadoSolicitud, bandeja.siguiente))}>Ver más solicitudes</button>}
     </section>}
+    {configurandoPin && <PanelLateral titulo={pinConfigurado ? 'Cambiar PIN de cancelación' : 'Configurar PIN de cancelación'}
+      cerrar={() => { setConfigurandoPin(false); setError(''); }}>
+      <form onSubmit={guardarPin} noValidate autoComplete="off" className={panel}>
+        {error && <p role="alert">{error}</p>}
+        <p>Usa un PIN personal de 8 a 16 dígitos para autorizar cancelaciones en caja.</p>
+        <label className="block">Contraseña de SIGA
+          <input type="password" name="contrasena" className="input-dark mt-1" autoComplete="off" required />
+        </label>
+        <label className="block">Nuevo PIN
+          <input type="password" name="pin" inputMode="numeric" maxLength={16} className="input-dark mt-1" autoComplete="new-password" required />
+        </label>
+        <label className="block">Confirmar PIN
+          <input type="password" name="confirmacion" inputMode="numeric" maxLength={16} className="input-dark mt-1" autoComplete="new-password" required />
+        </label>
+        <button className={botonPrincipal} disabled={ocupado}>Guardar PIN</button>
+      </form>
+    </PanelLateral>}
     {recibo && ['historial', 'cancelaciones'].includes(vista) && <PanelLateral titulo="Detalle del pago" cerrar={() => { setRecibo(null); setDetalle(null); setEvento(null); }}>
       {error && <p role="alert" className="mb-3 text-sm">{error}</p>}
       {!evento && <Recibo key={recibo.id} recibo={recibo} descargar={obtenerRecibo} imprimir={imprimirRecibo} ocupado={ocupado} />}
@@ -1246,12 +1290,9 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
           </label>}
           {evento.accion === 'autorizar_en_caja' && <>
             <p className="font-semibold">{recibo.folio} · {recibo.concepto} · {dinero(recibo.importe_centavos)}</p>
-            <p className="text-sm">La persona responsable debe ingresar sus datos de SIGA. El cobro quedará cancelado y la sesión de caja seguirá activa.</p>
-            <label className="block">Correo de la persona responsable
-              <input type="email" name="correo" className="input-dark mt-1" maxLength={254} required autoFocus autoComplete="off" />
-            </label>
-            <label className="block">Contraseña personal de SIGA
-              <input type="password" name="contrasena" className="input-dark mt-1" required autoComplete="off" />
+            <p className="text-sm">La persona responsable debe introducir personalmente su PIN. La sesión de caja seguirá activa.</p>
+            <label className="block">PIN de autorización
+              <input type="password" name="pin" inputMode="numeric" maxLength={16} className="input-dark mt-1" required autoFocus autoComplete="off" />
             </label>
           </>}
           {evento.accion === 'devolver' && <p>Confirma que entregaste {dinero(detalle.devolucion_autorizada_centavos)} desde tu turno abierto.</p>}
@@ -1275,9 +1316,9 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
                 'Finanzas debe determinar el tratamiento del dinero. La solicitud no genera una devolución.'}
             </p>}
           </fieldset>}
-          <label>{evento.accion === 'anotar' ? 'Anotación' : 'Justificación'}<textarea autoFocus={evento.accion !== 'autorizar_en_caja'} className="input-dark" maxLength={500}
-            value={evento.nota} onChange={e => setEvento({ ...evento, nota: e.target.value })} /></label>
-          {(!evento.nota.trim() || (evento.accion === 'solicitar' && !evento.motivo)) &&
+          {evento.accion !== 'autorizar_en_caja' && <label>{evento.accion === 'anotar' ? 'Anotación' : 'Justificación'}<textarea autoFocus className="input-dark" maxLength={500}
+            value={evento.nota} onChange={e => setEvento({ ...evento, nota: e.target.value })} /></label>}
+          {evento.accion !== 'autorizar_en_caja' && (!evento.nota.trim() || (evento.accion === 'solicitar' && !evento.motivo)) &&
             <p className="text-sm">Completa {evento.accion === 'solicitar' && !evento.motivo ? 'el motivo' : 'el campo de texto'} para continuar.</p>}
           <button className={['autorizar', 'autorizar_en_caja'].includes(evento.accion) ? boton + ' bg-red-700 text-white' : botonPrincipal}
             disabled={ocupado || eventoIncompleto}>
