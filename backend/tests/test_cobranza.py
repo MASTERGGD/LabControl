@@ -74,6 +74,17 @@ def test_caja_valida_permiso_importe_y_reintento(db, monkeypatch):
         assert client.get(ruta + "/pagos", params={"q": recibo["folio"]}).json()["recibos"] == [recibo]
         hoy = client.get(ruta + "/pagos", params={"rango": "hoy"}).json()
         assert hoy["resumen"] == {"importe_centavos": 18000, "cantidad": 1, "promedio_centavos": 18000}
+        filtros_historial = {"por_pagina": 10, "pagina": 2, "estado": "REGISTRADO",
+                             "cajero_id": cajero.id, "turno": 0, "medio": "EFECTIVO"}
+        filtrado = client.get(ruta + "/pagos", params=filtros_historial).json()
+        assert filtrado["recibos"] == [recibo]
+        assert filtrado["pagina"] == filtrado["paginas"] == 1
+        assert filtrado["opciones"]["cajeros"] == [{"id": cajero.id, "nombre": recibo["cajero"]}]
+        assert filtrado["vigencia"]["operaciones"] == 1
+        cancelados = client.get(ruta + "/pagos", params={**filtros_historial, "estado": "CANCELADO"}).json()
+        assert cancelados["recibos"] == []
+        assert cancelados["vigencia"]["ingresos_centavos"] == 0
+        assert client.get(ruta + "/pagos", params={"por_pagina": 11}).status_code == 422
         assert client.get(ruta + "/pagos", params={"periodo": alumno.periodo}).json()["resumen"] == hoy["resumen"]
         otro_periodo = client.get(ruta + "/pagos", params={"periodo": "ENE-ABR 2026"}).json()
         assert otro_periodo["recibos"] == []

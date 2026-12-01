@@ -19,7 +19,7 @@ test('abre el historial en el departamento indicado con Hoy seleccionado', async
     url.endsWith('/pagos') ? { recibos: [], resumen: { cantidad: 0, importe_centavos: 0 } } : [] }));
   try {
     await act(async () => root.render(<Cobranza />));
-    expect(api.get).toHaveBeenCalledWith('/cobranza/2/pagos', { params: { rango: 'hoy' } });
+    expect(api.get).toHaveBeenCalledWith('/cobranza/2/pagos', { params: { rango: 'hoy', pagina: 1, por_pagina: 10 } });
     expect([...host.querySelectorAll('button')].find(el => el.textContent === 'Hoy').getAttribute('aria-pressed')).toBe('true');
   } finally {
     act(() => root.unmount());
@@ -269,7 +269,7 @@ test('recupera el folio de una operación conservada al recargar, sin volver a c
     expect(host.textContent).toContain('CJ-00000001');
     expect(sessionStorage.getItem(clave)).toBeNull();
     await act(async () => [...host.querySelectorAll('button')].find(el => el.textContent === 'Ir al historial').click());
-    expect(api.get).toHaveBeenCalledWith('/cobranza/1/pagos', { params: { q: 'CJ-00000001' } });
+    expect(api.get).toHaveBeenCalledWith('/cobranza/1/pagos', { params: { q: 'CJ-00000001', pagina: 1, por_pagina: 10 } });
     expect(host.querySelector('[aria-label="Confirmación del cobro"]')).toBeNull();
   } finally {
     act(() => root.unmount());
@@ -368,34 +368,34 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     await act(async () => root.render(<Cobranza />));
     await act(async () => boton('Historial').click());
     await act(async () => boton('Hoy').click());
-    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', { params: { rango: 'hoy' } });
-    expect(host.textContent).toContain('Mostrando 1 de 31 recibos');
+    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', { params: { rango: 'hoy', pagina: 1, por_pagina: 10 } });
+    expect(host.textContent).toContain('31 operaciones encontradas');
+    const avanzados = host.querySelector('#filtros-avanzados-cobranza');
+    expect(avanzados.hidden).toBe(true);
+    await act(async () => boton('Más filtros').click());
+    expect(avanzados.hidden).toBe(false);
+    await act(async () => boton('Más filtros').click());
     expect(host.textContent).toContain('Descuentos vigentes');
     expect(host.querySelector('tbody').textContent).toContain('Beca académica · 50 %');
     expect(host.querySelector('tbody').textContent).toContain('$150.00 de descuento');
-    await act(async () => {
-      const menu = host.querySelector('select[aria-label="Acciones del folio CJ-00000012"]');
-      menu.value = 'detalle';
-      menu.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    const acciones = () => host.querySelector('button[aria-label="Acciones del folio CJ-00000012"]');
+    await act(async () => acciones().click());
+    await act(async () => boton('Ver detalle del pago').click());
     expect(host.querySelector('dialog[open]').getAttribute('aria-label')).toBe('Detalle del pago');
     await act(async () => boton('Cerrar').click());
     expect(host.querySelector('dialog')).toBeNull();
     expect(boton('Hoy').getAttribute('aria-pressed')).toBe('true');
-    expect(host.textContent).toContain('Mostrando 1 de 31 recibos');
+    expect(host.textContent).toContain('31 operaciones encontradas');
     await act(async () => {
       const filtro = [...host.querySelectorAll('label')].find(el => el.textContent.startsWith('Concepto de cobro')).querySelector('select');
       filtro.value = '8';
       filtro.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await act(async () => boton('Buscar recibos').form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
-    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', { params: { concepto_id: '8', rango: 'hoy' } });
-    await act(async () => {
-      const menu = host.querySelector('select[aria-label="Acciones del folio CJ-00000012"]');
-      expect([...menu.options].filter(opcion => opcion.textContent === 'Ver recibo PDF')).toHaveLength(1);
-      menu.value = 'solicitar';
-      menu.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', { params: { concepto_id: '8', rango: 'hoy', pagina: 1, por_pagina: 10 } });
+    await act(async () => acciones().click());
+    expect(boton('Ver recibo PDF')).toBeDefined();
+    await act(async () => boton('Solicitar cancelación').click());
     const dialogo = host.querySelector('dialog[open]');
     expect(dialogo.textContent).toContain('CJ-00000012 · Reinscripción');
     expect(dialogo.textContent).toContain('cualquier devolución se registra por separado');

@@ -750,12 +750,42 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
               periodo: str | None = Query(default=None, max_length=20),
               medio: Literal["EFECTIVO", "TRANSFERENCIA", "EXENTO", "TARJETA"] | None = None,
               concepto_id: int | None = Query(default=None, gt=0),
+              estado: Literal["REGISTRADO", "CANCELACION_PENDIENTE", "CANCELADO"] | None = None,
+              cajero: str | None = Query(default=None, max_length=200),
+              cajero_id: int | None = Query(default=None, gt=0),
+              beneficio: str | None = Query(default=None, max_length=200),
+              turno: int | None = Query(default=None, ge=0),
+              pagina: int = Query(default=1, ge=1),
+              por_pagina: int | None = None,
               db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     filas = _pagos_visibles(db, usuario, dep_id)
+    if por_pagina is not None and por_pagina not in (10, 25, 50):
+        raise HTTPException(422, "Selecciona 10, 25 o 50 recibos por página")
     conceptos = db.query(ConceptoCobro.id, ConceptoCobro.nombre).filter(
         ConceptoCobro.departamento_id == dep_id,
         or_(ConceptoCobro.activo.is_(True), ConceptoCobro.id.in_(filas.with_entities(PagoServicio.concepto_id).statement)),
     ).order_by(ConceptoCobro.nombre, ConceptoCobro.id).all()
+    nombre_beneficio = PagoServicio.beneficio["nombre"].as_string()
+    opciones = {
+        "cajeros": [{"id": id_, "nombre": nombre} for id_, nombre in filas.with_entities(
+            PagoServicio.cajero_id, func.max(PagoServicio.cajero)).group_by(
+                PagoServicio.cajero_id, case((PagoServicio.cajero_id.is_(None), PagoServicio.cajero)),
+            ).order_by(func.max(PagoServicio.cajero), PagoServicio.cajero_id)],
+        "beneficios": [nombre for nombre, in filas.with_entities(nombre_beneficio).filter(
+            nombre_beneficio.isnot(None)).distinct().order_by(nombre_beneficio)],
+        "turnos": [id_ for id_, in filas.with_entities(PagoServicio.turno_id).filter(
+            PagoServicio.turno_id.isnot(None)).distinct().order_by(PagoServicio.turno_id.desc())],
+    } if por_pagina else {}
+    if estado:
+        filas = filas.filter(PagoServicio.estado == estado)
+    if cajero_id:
+        filas = filas.filter(PagoServicio.cajero_id == cajero_id)
+    elif cajero:
+        filas = filas.filter(PagoServicio.cajero_id.is_(None), PagoServicio.cajero == cajero)
+    if beneficio:
+        filas = filas.filter(nombre_beneficio == beneficio)
+    if turno is not None:
+        filas = filas.filter(PagoServicio.turno_id == (turno or None))
     if concepto_id:
         filas = filas.filter(PagoServicio.concepto_id == concepto_id)
     if medio:
@@ -805,7 +835,7 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
         func.coalesce(func.sum(PagoServicio.importe_centavos), 0), func.count(PagoServicio.id),
         func.count(case((exento, 1))), func.coalesce(func.sum(descuento), 0),
         _suma_medio("EFECTIVO"), _suma_medio("TRANSFERENCIA"),
-        monto_si(vigente), monto_si(cancelado), func.count(case((cancelado, 1))),
+        monto_si(vigente & ~exento), monto_si(cancelado), func.count(case((cancelado, 1))),
         monto_si(devolucion_pendiente, pendiente_autorizado), monto_si(vigente, descuento),
         monto_si(vigente & (PagoServicio.medio == "EFECTIVO")),
         monto_si(vigente & (PagoServicio.medio == "TRANSFERENCIA")),
@@ -815,11 +845,22 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
     ).one()
     cobrados = cantidad - exenciones
     promedio = (2 * total + cobrados) // (2 * cobrados) if cobrados else 0
-    if antes:
-        filas = filas.filter(PagoServicio.id < antes)
-    pagos = filas.order_by(PagoServicio.id.desc()).limit(31).all()
+    if por_pagina:
+        paginas = max(1, (cantidad + por_pagina - 1) // por_pagina)
+        pagina = min(pagina, paginas)
+        pagos = filas.order_by(PagoServicio.creado_en.desc(), PagoServicio.id.desc()).offset(
+            (pagina - 1) * por_pagina).limit(por_pagina).all()
+        siguiente = None
+    else:
+        if antes:
+            filas = filas.filter(PagoServicio.id < antes)
+        pagos = filas.order_by(PagoServicio.id.desc()).limit(31).all()
+        siguiente = pagos[29].id if len(pagos) > 30 else None
+        pagos = pagos[:30]
+        paginas = 1
     return {
-        "recibos": [_recibo(p) for p in pagos[:30]], "siguiente": pagos[29].id if len(pagos) > 30 else None,
+        "recibos": [_recibo(p) for p in pagos], "siguiente": siguiente,
+        "pagina": pagina, "paginas": paginas, "opciones": opciones,
         "facultades": _facultades_pago(db, usuario, dep_id),
         "alcance_departamental": _facultad(db, usuario, dep_id, PERM_COBRANZA_CONSULTAR),
         "conceptos": [{"id": id_, "nombre": nombre} for id_, nombre in conceptos],
@@ -830,7 +871,8 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
                      "cancelaciones": numero_cancelado, "devoluciones_pendientes_centavos": pendiente,
                      "descuentos_centavos": descuento_vigente, "efectivo_centavos": efectivo_vigente,
                      "transferencias_centavos": transferencia_vigente, "exenciones": exenciones_vigentes,
-                     "operaciones_efectivo": cantidad_efectivo, "operaciones_transferencia": cantidad_transferencias},
+                     "operaciones_efectivo": cantidad_efectivo, "operaciones_transferencia": cantidad_transferencias,
+                     "operaciones": cantidad - numero_cancelado},
     }
 
 

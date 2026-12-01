@@ -41,7 +41,46 @@ const botonPrincipal = boton + ' bg-emerald-700 text-[#fff]';
 const panel = 'space-y-4 rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-5';
 const tonal = 'bg-emerald-500/10 text-[color:var(--accent-success-ui)]';
 const botonTonal = boton + ' ' + tonal;
-const filtrosVacios = { q: '', desde: '', hasta: '', rango: '', periodo: '', medio: '', concepto_id: '' };
+const filtrosVacios = { q: '', desde: '', hasta: '', rango: '', periodo: '', medio: '', concepto_id: '',
+  estado: '', cajero: '', beneficio: '', turno: '' };
+
+function AccionesHistorial({ folio, acciones, elegir, ocupado }) {
+  const [posicion, setPosicion] = useState(null);
+  const disparador = useRef(null);
+  useEffect(() => {
+    if (!posicion) return;
+    const cerrar = () => setPosicion(null);
+    window.addEventListener('resize', cerrar);
+    window.addEventListener('scroll', cerrar, true);
+    return () => {
+      window.removeEventListener('resize', cerrar);
+      window.removeEventListener('scroll', cerrar, true);
+    };
+  }, [posicion]);
+  return <div onBlur={e => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setPosicion(null);
+  }} onKeyDown={e => {
+    if (e.key === 'Escape' && posicion) {
+      e.stopPropagation();
+      setPosicion(null);
+      disparador.current.focus();
+    }
+  }}>
+    <button ref={disparador} type="button" aria-label={'Acciones del folio ' + folio}
+      aria-expanded={Boolean(posicion)} className={boton + ' !px-2'} disabled={ocupado}
+      onClick={e => {
+        const borde = e.currentTarget.getBoundingClientRect();
+        setPosicion(posicion ? null : {
+          right: Math.max(8, window.innerWidth - borde.right),
+          ...(borde.bottom + 185 > window.innerHeight ? { bottom: window.innerHeight - borde.top + 4 } : { top: borde.bottom + 4 }),
+        });
+      }}><span aria-hidden="true">⋮</span></button>
+    {posicion && <div className={panel + ' fixed z-30 !p-1 shadow-lg w-56'} style={posicion}>
+      {acciones.map(([accion, etiqueta]) => <button key={accion} type="button" className={boton + ' w-full text-left'}
+        onClick={() => { setPosicion(null); elegir(accion); }}>{etiqueta}</button>)}
+    </div>}
+  </div>;
+}
 const resumenVacio = { importe_centavos: 0, cantidad: 0, promedio_centavos: 0 };
 function TituloTarjeta({ tipo, children }) {
   return <h2 className="flex items-center gap-2 text-base font-bold">
@@ -402,7 +441,9 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   const [errorPin, setErrorPin] = useState('');
   const [mostrarPin, setMostrarPin] = useState(false);
   const [ayudaPin, setAyudaPin] = useState(null);
-  const [siguiente, setSiguiente] = useState(null);
+  const [paginacion, setPaginacion] = useState({ pagina: 1, paginas: 1, tamano: 10 });
+  const [opcionesHistorial, setOpcionesHistorial] = useState({});
+  const [masFiltros, setMasFiltros] = useState(false);
   const [filtros, setFiltros] = useState(() => ({ ...filtrosVacios, rango: rangoInicial }));
   const [filtrosAplicados, setFiltrosAplicados] = useState(() => ({ ...filtrosVacios, rango: rangoInicial }));
   const [error, setError] = useState('');
@@ -675,22 +716,28 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
     }
   };
 
-  const consultarHistorial = async (criterios, antes) => {
+  const consultarHistorial = async (criterios, pagina = paginacion.pagina, tamano = paginacion.tamano) => {
     const params = Object.fromEntries(Object.entries(criterios).filter(([, valor]) => valor));
-    if (antes) params.antes = antes;
+    if (params.cajero) {
+      const [tipo, valor] = [params.cajero[0], params.cajero.slice(1)];
+      delete params.cajero;
+      params[tipo === '#' ? 'cajero_id' : 'cajero'] = valor;
+    }
+    params.pagina = pagina;
+    params.por_pagina = tamano;
     const { data } = await api.get(base + '/pagos', { params });
     setResumenHistorial({ ...(data.resumen ?? resumenVacio), beneficios: data.beneficios, ingresos: data.ingresos, vigencia: data.vigencia });
-    return data;
-  };
-
-  const cargarHistorial = (antes, criterios = filtrosAplicados) => ejecutar(async () => {
-    if (!antes) setRecibo(null);
-    const data = await consultarHistorial(criterios, antes);
     setFiltrosAplicados(criterios);
-    setHistorial(prev => antes ? [...prev, ...data.recibos] : data.recibos);
+    setHistorial(data.recibos);
     setFacultades(data.facultades ?? {});
     setConceptosHistorial(data.conceptos ?? []);
-    setSiguiente(data.siguiente);
+    setOpcionesHistorial(data.opciones ?? {});
+    setPaginacion({ pagina: data.pagina ?? 1, paginas: data.paginas ?? 1, tamano });
+  };
+
+  const cargarHistorial = (pagina, criterios = filtrosAplicados, tamano = paginacion.tamano) => ejecutar(async () => {
+    setRecibo(null);
+    await consultarHistorial(criterios, pagina ?? 1, tamano);
   });
 
   useEffect(() => {
@@ -795,7 +842,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       setDetalle(data);
       setEvento(null);
       setHistorial(filas => filas.map(fila => fila.id === data.id ? { ...fila, estado: data.estado } : fila));
-      if (vista === 'cancelaciones' || enCaja || financiera || ['autorizar', 'autorizar_ajuste', 'devolver', 'devolver_banco'].includes(evento.accion)) {
+      if (vista === 'cancelaciones' || evento.accion !== 'anotar') {
         try {
           if (vista === 'cancelaciones') await consultarCancelaciones();
           else await consultarHistorial(filtrosAplicados);
@@ -1128,16 +1175,17 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       <h2 className="text-xl font-bold">Historial de pagos</h2>
       {resumenHistorial && <Indicadores filas={[
         ['pago', 'Ingresos vigentes', dinero(resumenHistorial.vigencia?.ingresos_centavos ?? resumenHistorial.importe_centavos)],
-        ['pago', 'Efectivo vigente', dinero(resumenHistorial.vigencia?.efectivo_centavos ?? resumenHistorial.ingresos?.efectivo_centavos ?? 0)],
-        ['servicio', 'Transferencias vigentes', dinero(resumenHistorial.vigencia?.transferencias_centavos ?? resumenHistorial.ingresos?.transferencias_centavos ?? 0)],
+        ['pago', 'Ingresos en efectivo', dinero(resumenHistorial.vigencia?.efectivo_centavos ?? resumenHistorial.ingresos?.efectivo_centavos ?? 0)],
+        ['servicio', 'Ingresos por transferencia', dinero(resumenHistorial.vigencia?.transferencias_centavos ?? resumenHistorial.ingresos?.transferencias_centavos ?? 0)],
         ['total', 'Descuentos vigentes', dinero(resumenHistorial.vigencia?.descuentos_centavos ?? resumenHistorial.beneficios?.descuento_centavos ?? 0)],
         ['servicio', 'Cancelaciones', resumenHistorial.vigencia?.cancelaciones ?? 0],
         ['total', 'Importe cancelado', dinero(resumenHistorial.vigencia?.cancelados_centavos ?? 0)],
         ...(resumenHistorial.vigencia?.devoluciones_pendientes_centavos > 0 ?
           [['pago', 'Devoluciones pendientes', dinero(resumenHistorial.vigencia.devoluciones_pendientes_centavos)]] : []),
-        ['servicio', 'Operaciones registradas', resumenHistorial.cantidad],
+        ['servicio', 'Operaciones vigentes', resumenHistorial.vigencia?.operaciones ?? resumenHistorial.cantidad],
         ['servicio', 'Exenciones vigentes', resumenHistorial.vigencia?.exenciones ?? resumenHistorial.beneficios?.exenciones ?? 0],
       ]} />}
+      <p className="text-sm text-[color:var(--text-secondary)]">Los indicadores resumen recibos vigentes por método de pago. Consulta los movimientos físicos en Control de caja.</p>
       <div className="flex flex-wrap gap-2" aria-label="Filtros rápidos de fecha">
         {[['hoy', 'Hoy'], ['semana', 'Esta semana'], ['mes', 'Este mes'], ['', 'Todas las fechas']].map(([rango, etiqueta]) =>
           <button key={rango} type="button" disabled={ocupado} aria-pressed={filtrosAplicados.rango === rango &&
@@ -1158,12 +1206,6 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       }}>
         <div className="min-w-52 flex-1"><CampoBusquedaSiga etiqueta="Folio, matrícula o alumno" maxLength={120}
           valor={filtros.q} cambiar={q => setFiltros({ ...filtros, q })} /></div>
-        <label>Periodo escolar<select className="input-dark mt-1" value={filtros.periodo}
-          onChange={e => setFiltros({ ...filtros, periodo: e.target.value })}>
-          <option value="">Todos los periodos</option>
-          {[...new Set(periodos.map(p => p.clave).filter(Boolean))].map(clave =>
-            <option key={clave} value={clave}>{clave}</option>)}
-        </select></label>
         <label>Método de pago<select className="input-dark mt-1" value={filtros.medio}
           onChange={e => setFiltros({ ...filtros, medio: e.target.value })}>
           <option value="">Todos los métodos</option>
@@ -1174,10 +1216,34 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
           <option value="">Todos los conceptos</option>
           {conceptosHistorial.map(concepto => <option value={concepto.id} key={concepto.id}>{concepto.nombre}</option>)}
         </select></label>
+        <label>Estado del recibo<select className="input-dark mt-1" value={filtros.estado}
+          onChange={e => setFiltros({ ...filtros, estado: e.target.value })}>
+          <option value="">Todos los estados</option>
+          <option value="REGISTRADO">Registrado o exento</option>
+          {Object.entries(estadosPago).map(([clave, nombre]) => <option key={clave} value={clave}>{nombre}</option>)}
+        </select></label>
+        <button type="button" className={masFiltros ? botonTonal : boton} aria-expanded={masFiltros}
+          aria-controls="filtros-avanzados-cobranza" onClick={() => setMasFiltros(!masFiltros)}>Más filtros
+          {['periodo', 'desde', 'hasta', 'cajero', 'beneficio', 'turno'].some(campo => filtrosAplicados[campo]) && ' · Activos'}
+        </button>
+        <div id="filtros-avanzados-cobranza" hidden={!masFiltros} className={masFiltros ? 'flex w-full flex-wrap items-end gap-3' : 'hidden'}>
+        {[
+          ['periodo', 'Periodo escolar', [...new Set(periodos.map(p => p.clave).filter(Boolean))].map(clave => [clave, clave])],
+          ['cajero', 'Registró el cobro', (opcionesHistorial.cajeros ?? []).map(({ id, nombre }) =>
+            [id ? '#' + id : ':' + nombre, id ? nombre + ' · ' + id : nombre + ' (histórico)'])],
+          ['beneficio', 'Beca o descuento', (opcionesHistorial.beneficios ?? []).map(nombre => [nombre, nombre])],
+          ['turno', 'Turno de caja', [['0', 'Sin turno asociado'], ...(opcionesHistorial.turnos ?? []).map(id => [id, 'TC-' + String(id).padStart(6, '0')])]],
+        ].map(([campo, etiqueta, opciones]) => <label key={campo}>{etiqueta}
+          <select className="input-dark mt-1" value={filtros[campo]} onChange={e => setFiltros({ ...filtros, [campo]: e.target.value })}>
+            <option value="">Cualquiera</option>
+            {opciones.map(([valor, nombre]) => <option key={valor} value={valor}>{nombre}</option>)}
+          </select>
+        </label>)}
         {['desde', 'hasta'].map(campo => <label key={campo}>{campo === 'desde' ? 'Desde' : 'Hasta'}
           <input type="text" inputMode="text" placeholder="dd/mm/aaaa" aria-label={campo === 'desde' ? 'Desde (dd/mm/aaaa)' : 'Hasta (dd/mm/aaaa)'} maxLength={10} className="input-dark mt-1 w-36" value={filtros[campo]}
             onChange={e => setFiltros({ ...filtros, [campo]: e.target.value, rango: '' })} />
         </label>)}
+        </div>
         <button className={boton} disabled={ocupado}>Buscar recibos</button>
         {(Object.values(filtros).some(Boolean) || Object.values(filtrosAplicados).some(Boolean)) &&
           <button type="button" className={boton} disabled={ocupado} onClick={() => {
@@ -1189,7 +1255,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       {!!historial.length && <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead><tr className="border-b">{['Folio y fecha', 'Alumno', 'Servicio', 'Beneficio', 'Método', 'Total', 'Estado', 'Acciones'].map(titulo =>
-            <th key={titulo} scope="col" className={titulo === "Total" ? "p-2 text-right" : "p-2"}>{titulo}</th>)}</tr></thead>
+            <th key={titulo} scope="col" className={titulo === "Total" ? "p-2 text-right" : "p-2"}><span className={titulo === 'Acciones' ? 'sr-only' : undefined}>{titulo}</span></th>)}</tr></thead>
           <tbody>{historial.map(p => <tr key={p.folio} className="border-b">
             <td className="p-2"><strong>{p.folio}</strong><br /><span className="text-[color:var(--text-secondary)]">{fecha(p.fecha)}</span></td>
             <td className="p-2"><strong className="block font-semibold">{estiloNombre(p.alumno)}</strong><span className="text-[color:var(--text-secondary)]">{p.matricula}</span></td>
@@ -1205,28 +1271,35 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
             <td className="p-2"><EstadoSiga tono={p.estado === 'CANCELADO' ? 'neutro' : p.estado === 'CANCELACION_PENDIENTE' ? 'pendiente' : 'ok'}>
               {estadosPago[p.estado] ?? (p.medio === 'EXENTO' ? 'Exento' : 'Registrado')}
             </EstadoSiga></td>
-            <td className="p-2">
-              <select className="input-dark" aria-label={'Acciones del folio ' + p.folio} value="" disabled={ocupado}
-                onChange={e => {
-                  const accion = e.target.value;
+            <td className="w-10 p-1">
+              <AccionesHistorial folio={p.folio} ocupado={ocupado}
+                elegir={accion => {
                   if (accion === 'pdf') imprimirRecibo(p, 'a4-horizontal');
-                  else if (accion) abrirDetalle(p, accion);
-                }}>
-                <option value="">Acciones</option>
-                <option value="detalle">Ver detalle del pago</option>
-                <option value="pdf">Ver recibo PDF</option>
-                {area.puede_operar !== false && <option value="anotar">{accionesPago.anotar}</option>}
-                {facultades.solicitar && !estadosPago[p.estado] && <option value="solicitar">{accionesPago.solicitar}</option>}
-                {estadosPago[p.estado] && <option value="cancelacion">Consultar detalle de cancelación</option>}
-              </select>
+                  else abrirDetalle(p, accion);
+                }} acciones={[
+                  ['detalle', 'Ver detalle del pago'], ['pdf', 'Ver recibo PDF'],
+                  ...(area.puede_operar !== false ? [['anotar', accionesPago.anotar]] : []),
+                  ...(facultades.solicitar && !estadosPago[p.estado] ? [['solicitar', accionesPago.solicitar]] : []),
+                  ...(estadosPago[p.estado] ? [['cancelacion', 'Consultar detalle de cancelación']] : []),
+                ]} />
             </td>
           </tr>)}</tbody>
         </table>
       </div>}
-      {resumenHistorial && <p className="text-sm text-[color:var(--text-secondary)]">
-        Mostrando {historial.length} de {resumenHistorial.cantidad} recibos
-      </p>}
-      {siguiente && <button type="button" className={boton} disabled={ocupado} onClick={() => cargarHistorial(siguiente)}>Ver más</button>}
+      {resumenHistorial && <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <p role="status">{resumenHistorial.cantidad} operaciones encontradas</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <label>Recibos por página <select className="input-dark !inline-block !w-auto" value={paginacion.tamano} disabled={ocupado}
+            onChange={e => cargarHistorial(1, filtrosAplicados, Number(e.target.value))}>
+            {[10, 25, 50].map(tamano => <option key={tamano}>{tamano}</option>)}
+          </select></label>
+          <button type="button" className={boton} disabled={ocupado || paginacion.pagina <= 1}
+            onClick={() => cargarHistorial(paginacion.pagina - 1)}>Anterior</button>
+          <span>Página {paginacion.pagina} de {paginacion.paginas}</span>
+          <button type="button" className={boton} disabled={ocupado || paginacion.pagina >= paginacion.paginas}
+            onClick={() => cargarHistorial(paginacion.pagina + 1)}>Siguiente</button>
+        </div>
+      </div>}
     </section>}
     {mostrarApertura && estadoCaja && <AperturaCaja base={base} area={area} caja={estadoCaja} responsable={responsable}
       actualizar={consultarCaja} cerrar={() => setMostrarApertura(false)} />}

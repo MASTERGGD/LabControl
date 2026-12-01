@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Historial de Cobranza compacto — 2026-11-30
+
+El historial agrupaba todos los filtros y el selector de acciones ocupaba demasiado espacio. Ahora muestra los filtros principales, permite abrir los avanzados, cuenta las operaciones encontradas y ofrece un menú compacto por recibo. La consulta ordena por fecha descendente, pagina en bloques de 10, 25 o 50 y calcula los indicadores sobre todos los resultados del filtro. Los movimientos físicos se consultan en Control de caja.
+
+Pasaron 4 pruebas de API, 12 de interfaz y la compilación Vite. Este cambio no requiere una migración propia. Preparado para publicar en la rama de Railway. Pendiente comprobar el despliegue y revisar el historial con cuentas autorizadas en ambos temas. Reportes queda como propuesta para aprovechar la consulta y los permisos de Finanzas, agrupando ingresos y devoluciones por sus respectivas fechas.
+
+---
+
 ## [Preparado] — Resolución financiera de recibos cancelados — 2026-11-30
 
 El seguimiento mostraba una devolución pendiente antes de determinar el tratamiento del dinero. El detalle ahora muestra por separado el estado del recibo, el saldo por resolver y los eventos de auditoría. Con justificación y autorización de otra persona, Finanzas puede rectificar la recepción, autorizar una devolución total o parcial o reaplicar saldo a un recibo corregido vinculado. Los movimientos se reflejan al ejecutarse y los cortes cerrados conservan sus importes.
