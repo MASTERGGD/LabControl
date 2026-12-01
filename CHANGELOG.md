@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Refinamiento final del historial de Cobranza — 2026-12-01
+
+El modo oscuro mostraba bordes secundarios demasiado intensos y usaba azul en la navegación activa y el contenedor del logotipo. Se suavizaron los bordes con foco visible y se aplicó el verde institucional en ambos temas. El historial presenta los métodos de pago con icono y texto, aclara el alcance de los indicadores y muestra la acción de limpieza al aplicar filtros. La tabla vuelve al inicio al cambiar de página y mantiene legibles folios e importes.
+
+Pasaron 12 pruebas de interfaz, 4 de API y la compilación Vite. Chrome comprobó 103 recibos ficticios en 1366 × 768 y 1920 × 1080, en ambos temas y con 10, 25 y 50 recibos por página. Preparado localmente y pendiente de publicación.
+
+---
+
 ## [Preparado] — Jerarquía visual del historial de Cobranza — 2026-12-01
 
 Las tarjetas y los filtros desplazaban los primeros recibos. El historial agrupa las cifras en cuatro tarjetas responsivas, destaca los ingresos, amplía el buscador y mantiene fijo el encabezado dentro de la tabla desplazable. El acceso Solo cancelados usa el filtro de estado existente. El cambio se limita a la presentación.

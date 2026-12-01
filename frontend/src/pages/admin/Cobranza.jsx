@@ -11,6 +11,7 @@ import AdminLayout from '../../components/AdminLayout';
 import api from '../../hooks/useApi';
 
 const medios = { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia', TARJETA: 'Tarjeta', EXENTO: 'Exención de pago' };
+const iconosMedio = { EFECTIVO: 'pago', TRANSFERENCIA: 'edificio', EXENTO: 'activo', TARJETA: 'pago' };
 const estadosPago = { CANCELADO: 'Cancelado', CANCELACION_PENDIENTE: 'Cancelación pendiente' };
 const motivosCancelacion = {
   CONCEPTO_INCORRECTO: 'Concepto incorrecto', ALUMNO_INCORRECTO: 'Estudiante incorrecto', DUPLICADO: 'Pago duplicado',
@@ -36,7 +37,7 @@ function errorFormatoPin(pin) {
   }
   return pin.length > 16 ? 'El PIN admite un máximo de 16 dígitos.' : '';
 }
-const boton = 'rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-50';
+const boton = 'rounded-lg border border-[var(--surface-border)] px-4 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--accent-success-ui)] disabled:opacity-50';
 const botonPrincipal = boton + ' bg-emerald-700 text-[#fff]';
 const panel = 'space-y-4 rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-5';
 const tonal = 'bg-emerald-500/10 text-[color:var(--accent-success-ui)]';
@@ -446,6 +447,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   const formularioCobro = useRef(null);
   const selectorMedio = useRef(null);
   const [historial, setHistorial] = useState([]);
+  const tablaHistorial = useRef(null);
   const [resumenHistorial, setResumenHistorial] = useState(null);
   const [conceptosHistorial, setConceptosHistorial] = useState([]);
   const [estadoSolicitud, setEstadoSolicitud] = useState('PENDIENTE');
@@ -461,6 +463,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   const [masFiltros, setMasFiltros] = useState(false);
   const [filtros, setFiltros] = useState(() => ({ ...filtrosVacios, rango: rangoInicial }));
   const [filtrosAplicados, setFiltrosAplicados] = useState(() => ({ ...filtrosVacios, rango: rangoInicial }));
+  const hayFiltrosAplicados = Object.values(filtrosAplicados).some(valor => valor.trim());
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const enCurso = useRef(false);
@@ -753,6 +756,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   const cargarHistorial = (pagina, criterios = filtrosAplicados, tamano = paginacion.tamano) => ejecutar(async () => {
     setRecibo(null);
     await consultarHistorial(criterios, pagina ?? 1, tamano);
+    if (tablaHistorial.current) tablaHistorial.current.scrollTop = 0;
   });
 
   useEffect(() => {
@@ -1210,7 +1214,10 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
             cargarHistorial(null, { ...filtrosAplicados, estado });
           }}>Solo cancelados</button>],
       ]} />}
-      <p className="text-xs text-[color:var(--text-secondary)]">Los movimientos físicos se consultan en Control de caja.</p>
+      <p className="text-xs text-[color:var(--text-secondary)]">
+        {hayFiltrosAplicados ? 'Indicadores de todos los recibos que coinciden con los filtros aplicados.' :
+          'Indicadores de todos los recibos del historial disponible.'} Los movimientos físicos se consultan en Control de caja.
+      </p>
       <div className="flex flex-wrap gap-2" aria-label="Filtros rápidos de fecha">
         {[['hoy', 'Hoy'], ['semana', 'Esta semana'], ['mes', 'Este mes'], ['', 'Todas las fechas']].map(([rango, etiqueta]) =>
           <button key={rango} type="button" disabled={ocupado} aria-pressed={filtrosAplicados.rango === rango &&
@@ -1253,7 +1260,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
           {['periodo', 'desde', 'hasta', 'cajero', 'beneficio', 'turno'].some(campo => filtrosAplicados[campo]) && ' · Activos'}
         </button>
         <button className={botonPrincipal + ' !px-2.5'} disabled={ocupado}>Buscar recibos</button>
-        {(Object.values(filtros).some(Boolean) || Object.values(filtrosAplicados).some(Boolean)) &&
+        {hayFiltrosAplicados &&
           <button type="button" className={boton + ' !px-2.5'} disabled={ocupado} onClick={() => {
             setFiltros(filtrosVacios);
             cargarHistorial(null, filtrosVacios);
@@ -1280,23 +1287,26 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
         </div>
       </form>
       {!historial.length && !ocupado && !error && <p>No hay recibos con estos filtros.</p>}
-      {!!historial.length && <div className="max-h-[min(65dvh,42rem)] overflow-auto rounded-xl border border-[var(--surface-border)]"
+      {!!historial.length && <div ref={tablaHistorial} className="max-h-[min(65dvh,42rem)] overflow-auto rounded-xl border border-[var(--surface-border)]"
         role="region" aria-label="Resultados del historial" tabIndex={0}>
         <table className="w-full min-w-[46rem] border-separate border-spacing-0 text-left text-sm leading-snug">
           <thead className="sticky top-0 z-10 bg-[var(--surface-panel)]"><tr>{['Folio y fecha', 'Alumno', 'Servicio', 'Beneficio', 'Método', 'Total', 'Estado', 'Acciones'].map(titulo =>
             <th key={titulo} scope="col" className={'border-b border-[var(--surface-border)] px-2 py-2 text-xs font-semibold ' +
               (titulo === 'Total' ? 'text-right' : titulo === 'Estado' ? 'text-center' : '')}><span className={titulo === 'Acciones' ? 'sr-only' : undefined}>{titulo}</span></th>)}</tr></thead>
           <tbody>{historial.map(p => <tr key={p.folio} className="hover:bg-[var(--surface-panel-soft)] [&:not(:last-child)>td]:border-b [&>td]:border-[var(--surface-border)]">
-            <td className="p-2"><strong>{p.folio}</strong><br /><span className="text-[color:var(--text-secondary)]">{fecha(p.fecha)}</span></td>
-            <td className="p-2"><strong className="block font-semibold">{estiloNombre(p.alumno)}</strong><span className="text-[color:var(--text-secondary)]">{p.matricula}</span></td>
-            <td className="p-2">{p.concepto}<br />{p.origen_departamento}</td>
+            <td className="p-2"><strong className="whitespace-nowrap">{p.folio}</strong><br /><span className="text-[color:var(--text-secondary)]">{fecha(p.fecha)}</span></td>
+            <td className="p-2 [overflow-wrap:anywhere]"><strong className="block font-semibold">{estiloNombre(p.alumno)}</strong><span className="text-[color:var(--text-secondary)]">{p.matricula}</span></td>
+            <td className="p-2 [overflow-wrap:anywhere]">{p.concepto}<br />{p.origen_departamento}</td>
             <td className="p-2">{p.beneficio ? <>
-              <strong className="rounded bg-violet-500/10 px-1 text-[color:var(--text-primary)]">{p.medio === 'EXENTO' ? 'Exento' : p.beneficio.nombre} · {p.beneficio.puntos_base / 100} %</strong>
+              <strong className="[overflow-wrap:anywhere]">{p.medio === 'EXENTO' ? 'Exento' : p.beneficio.nombre} · {p.beneficio.puntos_base / 100} %</strong>
               <span className="block text-[color:var(--text-secondary)]">
                 {p.medio === 'EXENTO' && <>{p.beneficio.nombre} · </>}{dinero(p.beneficio.descuento_centavos)} de descuento
               </span>
             </> : <span className="text-[color:var(--text-secondary)]">Sin descuento</span>}</td>
-            <td className="p-2"><span className={p.medio === 'TRANSFERENCIA' ? 'rounded bg-sky-500/10 px-1' : undefined}>{p.medio === 'EXENTO' ? 'Servicio cubierto' : medios[p.medio]}</span></td>
+            <td className="p-2"><span className="inline-flex items-center gap-1.5">
+              <span className="text-[color:var(--text-secondary)]"><Icono tipo={iconosMedio[p.medio] ?? 'pago'} /></span>
+              {p.medio === 'EXENTO' ? 'Sin cobro · Exención' : medios[p.medio]}
+            </span></td>
             <td className="whitespace-nowrap p-2 text-right font-semibold tabular-nums">{dinero(p.importe_centavos)}</td>
             <td className="p-2 text-center"><EstadoSiga tono={p.estado === 'CANCELADO' ? 'neutro' : p.estado === 'CANCELACION_PENDIENTE' ? 'pendiente' : 'ok'}>
               {estadosPago[p.estado] ?? (p.medio === 'EXENTO' ? 'Exento' : 'Registrado')}

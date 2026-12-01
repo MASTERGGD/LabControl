@@ -65,7 +65,7 @@
         --topbar-border:     rgba(255,255,255,0.06);
         --breadcrumb-bg:     rgba(15,23,42,0.5);
         --breadcrumb-border: rgba(255,255,255,0.04);
-        --logo-bg:           linear-gradient(135deg,#3b82f6,#6366f1);
+        --logo-bg:           linear-gradient(135deg,#007A53,#00A36C);
 
         /* â”€â”€ Variables de navegaciÃ³n â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
         --nav-text:              #94a3b8;
@@ -879,7 +879,8 @@
       }
       /* Hack para que el gradiente funcione con la variable â€” dos reglas especÃ­ficas */
       body:not(.theme-day) .nav-active {
-        background: linear-gradient(90deg, rgba(59,130,246,.25) 0%, rgba(59,130,246,.08) 100%);
+        background: linear-gradient(90deg,#007A53 0%,rgba(0,122,83,0.32) 100%);
+        border-left-color: #00A36C;
       }
       /* institutional nav-active */
       body.theme-day .nav-active {

@@ -367,7 +367,11 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
   try {
     await act(async () => root.render(<Cobranza />));
     await act(async () => boton('Historial').click());
+    expect(boton('Limpiar filtros')).toBeUndefined();
+    expect(host.textContent).toContain('Indicadores de todos los recibos del historial disponible');
     await act(async () => boton('Hoy').click());
+    expect(boton('Limpiar filtros')).toBeDefined();
+    expect(host.textContent).toContain('Indicadores de todos los recibos que coinciden con los filtros aplicados');
     expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', { params: { rango: 'hoy', pagina: 1, por_pagina: 10 } });
     expect(host.textContent).toContain('31 operaciones encontradas');
     const avanzados = host.querySelector('#filtros-avanzados-cobranza');
