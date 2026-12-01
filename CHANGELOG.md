@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Confirmación del cobro y siguiente pago — 2026-11-30
+
+Después de registrar o recuperar un cobro, el recibo ocupaba una sección debajo del formulario vacío. Cobranza muestra una confirmación independiente con el folio, el importe y las opciones de imprimir, descargar el PDF, registrar otro pago e ir al historial filtrado por ese folio. El siguiente cobro comienza con el formulario limpio y el foco en la búsqueda del estudiante.
+
+Pasaron 10 pruebas de interfaz y la compilación Vite. Sin migraciones. Pendiente confirmar despliegue y revisar con una sesión de caja autorizada.
+
+---
+
 ## [Preparado] — Transferencias bancarias en Cobranza — 2026-11-30
 
 Cobranza solo admitía cobros nuevos en efectivo. El paso Pago permite registrar transferencias previamente verificadas por el operador, con referencia bancaria, importe exacto después de descuentos y observaciones opcionales. La migración aditiva d461cba39f20 conserva los datos anteriores y crea un índice único para las referencias normalizadas. Los comprobantes de servicios cubiertos conservan el total de cero y no capturan un método de pago.

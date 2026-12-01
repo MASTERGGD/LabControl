@@ -54,6 +54,17 @@ test('registra una transferencia verificada sin turno y bloquea referencia dupli
       medio: 'TRANSFERENCIA', importe_centavos: 35000, transferido_centavos: 35000,
       transferencia_verificada: true, referencia: 'REF-350', turno_id: null,
     }));
+    expect(host.querySelector('[aria-label="Confirmación del cobro"]')).toBe(document.activeElement);
+    expect(host.querySelector('input[role="combobox"]')).toBeNull();
+    for (const accion of ['Imprimir recibo', 'Descargar PDF', 'Ir al historial', 'Registrar otro pago']) {
+      expect(boton(accion)).toBeDefined();
+    }
+    await act(async () => boton('Registrar otro pago').click());
+    expect(host.querySelector('[aria-label="Confirmación del cobro"]')).toBeNull();
+    expect(host.querySelector('input[role="combobox"]')).toBe(document.activeElement);
+    expect(document.activeElement.value).toBe('');
+    expect(host.querySelector('[name="concepto"]').value).toBe('');
+    expect(api.post.mock.calls.filter(([url]) => url.endsWith('/pagos'))).toHaveLength(1);
   } finally {
     act(() => root.unmount());
     sessionStorage.clear();
@@ -171,6 +182,7 @@ test('recupera el folio de una operación conservada al recargar, sin volver a c
     if (url === '/cobranza') return Promise.resolve({ data: [{ id: 1 }] });
     if (url.endsWith('/caja')) return Promise.resolve({ data: { requiere_turno: false, turno: null } });
     if (url.endsWith('/conceptos')) return Promise.resolve({ data: [] });
+    if (url.endsWith('/pagos')) return Promise.resolve({ data: { recibos: [], resumen: { cantidad: 0 } } });
     return Promise.resolve({
       data: { folio: 'CJ-00000001', medio: 'EFECTIVO', fecha: '2026-11-27T18:00:00Z' },
     });
@@ -185,6 +197,9 @@ test('recupera el folio de una operación conservada al recargar, sin volver a c
     expect(api.get).toHaveBeenCalledWith('/cobranza/1/operaciones/' + operacion);
     expect(host.textContent).toContain('CJ-00000001');
     expect(sessionStorage.getItem(clave)).toBeNull();
+    await act(async () => [...host.querySelectorAll('button')].find(el => el.textContent === 'Ir al historial').click());
+    expect(api.get).toHaveBeenCalledWith('/cobranza/1/pagos', { params: { q: 'CJ-00000001' } });
+    expect(host.querySelector('[aria-label="Confirmación del cobro"]')).toBeNull();
   } finally {
     act(() => root.unmount());
     sessionStorage.removeItem(clave);

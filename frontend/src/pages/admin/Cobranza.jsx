@@ -64,14 +64,34 @@ function aCentavos(valor) {
   return Number(pesos) * 100 + Number(fraccion.padEnd(2, '0'));
 }
 
-function Recibo({ recibo, descargar, imprimir, ocupado }) {
+function Recibo({ recibo, descargar, imprimir, ocupado, iniciarOtro, irAlHistorial }) {
   const [formato, setFormato] = useState('a4-horizontal');
   return <section className={panel} aria-label="Recibo de pago">
-    <div className={'space-y-1 rounded-xl p-4 ' + tonal}>
-      <EstadoSiga>{recibo.medio === 'EXENTO' ? 'Exención aplicada' : 'Pago registrado'}</EstadoSiga>
-      <p className="text-4xl font-bold tabular-nums">{dinero(recibo.importe_centavos)} <span className="text-xs font-semibold">MXN</span></p>
-      <p className="font-semibold">{recibo.folio}</p>
-      <p className="text-sm text-[color:var(--text-secondary)]">{fecha(recibo.fecha)}</p>
+    <div className={'flex flex-wrap items-start justify-between gap-4 rounded-xl p-4 ' + tonal}>
+      <div className="space-y-1">
+        <EstadoSiga>{recibo.medio === 'EXENTO' ? 'Exención aplicada' : 'Pago registrado'}</EstadoSiga>
+        <p className="text-4xl font-bold tabular-nums">{dinero(recibo.importe_centavos)} <span className="text-xs font-semibold">MXN</span></p>
+        <p className="font-semibold">{recibo.folio}</p>
+        <p className="text-sm text-[color:var(--text-secondary)]">{fecha(recibo.fecha)}</p>
+      </div>
+      <div className="space-y-3">
+        {iniciarOtro && <div className="flex flex-wrap gap-2">
+          <button type="button" className={botonPrincipal} disabled={ocupado} onClick={iniciarOtro}>Registrar otro pago</button>
+          <button type="button" className={boton} disabled={ocupado} onClick={irAlHistorial}>Ir al historial</button>
+        </div>}
+        <div className="flex flex-wrap items-end gap-2">
+          <label>Formato del PDF
+            <select className="input-dark mt-1" value={formato} onChange={e => setFormato(e.target.value)}>
+              <option value="a4-horizontal">A4 horizontal</option>
+              <option value="media-carta">Media carta horizontal</option>
+              <option value="a4-individual">A4 vertical · un recibo</option>
+              <option value="a4-doble">A4 vertical · original y copia</option>
+            </select>
+          </label>
+          <button type="button" className={boton} disabled={ocupado} onClick={() => imprimir(recibo, formato)}>Imprimir recibo</button>
+          <button type="button" className={boton} disabled={ocupado} onClick={() => descargar(recibo, formato)}>Descargar PDF</button>
+        </div>
+      </div>
     </div>
     <section className="space-y-1">
       <h3 className="font-semibold">Información del estudiante</h3>
@@ -111,18 +131,6 @@ function Recibo({ recibo, descargar, imprimir, ocupado }) {
         <dt>Turno de caja</dt><dd>{recibo.turno_id ? 'TC-' + String(recibo.turno_id).padStart(6, '0') : 'Sin turno asociado'}</dd>
       </dl>
     </section>
-    <div className="flex flex-wrap items-end gap-3">
-      <label>Formato del PDF
-        <select className="input-dark mt-1" value={formato} onChange={e => setFormato(e.target.value)}>
-          <option value="a4-horizontal">A4 horizontal</option>
-          <option value="media-carta">Media carta horizontal</option>
-          <option value="a4-individual">A4 vertical · un recibo</option>
-          <option value="a4-doble">A4 vertical · original y copia</option>
-        </select>
-      </label>
-      <button type="button" className={botonPrincipal} disabled={ocupado} onClick={() => descargar(recibo, formato)}>Descargar recibo PDF</button>
-      <button type="button" className={boton} disabled={ocupado} onClick={() => imprimir(recibo, formato)}>Abrir PDF para imprimir</button>
-    </div>
   </section>;
 }
 
@@ -359,6 +367,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   const [facultades, setFacultades] = useState({});
   const [reemplazo, setReemplazo] = useState(null);
   const reciboRef = useRef(null);
+  const enfocarNuevoCobro = useRef(false);
   const formularioCobro = useRef(null);
   const selectorMedio = useRef(null);
   const [historial, setHistorial] = useState([]);
@@ -478,8 +487,16 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
   }, [consultarCaja, vista]);
 
   useEffect(() => {
-    if (recibo && vista === 'pago') reciboRef.current?.scrollIntoView?.({ block: 'start' });
-  }, [recibo, vista]);
+    if (recibo && vista === 'pago') {
+      reciboRef.current?.focus();
+    } else if (vista === 'pago' && enfocarNuevoCobro.current) {
+      const campo = formularioCobro.current?.querySelector('input[role="combobox"]');
+      if (campo) {
+        enfocarNuevoCobro.current = false;
+        campo.focus();
+      }
+    }
+  }, [recibo, vista, disponibleParaCobrar, sinCajaFisica, medio]);
 
   useEffect(() => {
     if (area.puede_operar === false) return;
@@ -704,12 +721,32 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     });
   };
 
+  const iniciarOtroPago = () => {
+    enfocarNuevoCobro.current = true;
+    const sinEfectivo = !disponibleParaCobrar;
+    setSinCajaFisica(sinEfectivo);
+    setMedio(sinEfectivo ? 'TRANSFERENCIA' : 'EFECTIVO');
+    setError('');
+    setRecibo(null);
+  };
+
+  const consultarReciboEnHistorial = () => {
+    const criterios = { ...filtrosVacios, q: recibo.folio };
+    setVista('historial');
+    setFiltros(criterios);
+    cargarHistorial(null, criterios);
+  };
+
   return <div className="space-y-3 lg:space-y-5">
     <nav aria-label="Opciones de cobranza" className="flex flex-wrap gap-2">
       {Object.entries({ ...(area.puede_operar !== false && { pago: 'Registrar pago', caja: 'Control de caja' }),
         historial: 'Historial', ...(area.gestionar && { tabulador: 'Tabulador' }) })
         .map(([id, nombre]) => <button key={id} type="button" disabled={ocupado || !!operacion} aria-pressed={vista === id}
           className={vista === id ? botonTonal : boton} onClick={() => {
+            if (id === 'pago' && vista === 'pago' && recibo) {
+              iniciarOtroPago();
+              return;
+            }
             setVista(id); setError(''); setRecibo(null); setDetalle(null); setEvento(null);
             if (id === 'historial') cargarHistorial(null);
           }}>{nombre}</button>)}
@@ -727,7 +764,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
     {vista === 'caja' && <ControlCaja base={base} area={area} caja={estadoCaja} actualizar={consultarCaja} errorCaja={errorCaja}
       abrirCaja={() => setMostrarApertura(true)} registrarPago={() => setVista('pago')}
       consultarUltimoCorte={() => setUltimoCorte(estadoCaja.ultimo_corte)} />}
-    {vista === 'pago' && !operacion && <>
+    {vista === 'pago' && !operacion && !recibo && <>
       {(!estadoCaja || errorCaja) ? <section className={panel} aria-label="Estado de caja">
         <p role="status">{errorCaja ? 'No se pudo consultar el estado de caja.' : 'Consultando el estado de caja…'}</p>
         {errorCaja && <button type="button" className={boton} onClick={consultarCaja}>Volver a consultar</button>}
@@ -1106,9 +1143,9 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial }) {
         </form>}
       </section>}
     </PanelLateral>}
-    {recibo && vista === 'pago' && <div ref={reciboRef} className="space-y-2 scroll-mt-4">
-      <p role="status" className={'rounded-lg p-3 text-sm font-semibold ' + tonal}>{recibo.medio === 'EXENTO' ? 'Exención aplicada. El comprobante está disponible para descarga.' : 'Pago registrado. El recibo está disponible para descarga.'}</p>
-      <Recibo key={recibo.id} recibo={recibo} descargar={obtenerRecibo} imprimir={imprimirRecibo} ocupado={ocupado} />
+    {recibo && vista === 'pago' && <div ref={reciboRef} tabIndex={-1} role="region" aria-label="Confirmación del cobro">
+      <Recibo key={recibo.id} recibo={recibo} descargar={obtenerRecibo} imprimir={imprimirRecibo} ocupado={ocupado}
+        iniciarOtro={iniciarOtroPago} irAlHistorial={consultarReciboEnHistorial} />
     </div>}
   </div>;
 }
