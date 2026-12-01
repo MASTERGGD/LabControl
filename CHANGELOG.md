@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Panel del administrador de laboratorio — 2026-12-01
+
+El panel de cómputo concentraba seis indicadores, repetía accesos y destacaba todas las reservaciones de hoy. Se organizó en cuatro indicadores, estado de sesión con métricas del día, agenda con una sola próxima reservación destacada, disponibilidad de equipos, acciones rápidas y actividad semanal compacta. Se conservan los accesos sin equivalente en el menú lateral y la actualización cada 30 segundos.
+
+Pasaron 18 pruebas de interfaz y la compilación Vite. Se comprobó en Chrome con datos ficticios a 1366 × 768, 1920 × 1080 y 390 × 844, en ambos temas y con y sin sesión activa. El cambio no requiere migración. Preparado para publicar en Railway.
+
+---
+
 ## [Preparado] — Cobranza sin modo piloto de caja — 2026-12-01
 
 Con Control de caja deshabilitado, Registrar pago abre directamente el formulario y permite cobrar sin abrir turno. El aviso de modo piloto y los accesos a caja se retiran de Cobranza y del inicio administrativo. La configuración existente `COBRANZA_REQUIERE_TURNO` permite reactivar el flujo. La ejecución de devoluciones de efectivo sigue requiriendo un turno abierto.

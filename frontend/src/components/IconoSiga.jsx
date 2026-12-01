@@ -7,6 +7,12 @@ const iconos = {
   recibo: 'M5 3l2 1 2-1 3 1 3-1 2 1 2-1v18l-2-1-2 1-3-1-3 1-2-1-2 1zm4 5h6m-6 4h6m-6 4h3',
   candado: 'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3m-4 4v3',
   total: 'M4 20h16M7 16v-4m5 4V8m5 8V4',
+  sesion: 'M8 5v14l11-7-11-7Z',
+  pc: 'M4 4h16v12H4zM8 20h8m-4-4v4',
+  calendario: 'M4 6h16v14H4zM8 3v6m8-6v6M4 11h16',
+  prestamo: 'M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4',
+  incidente: 'm12 3 10 18H2zM12 9v4m0 3v1',
+  actualizar: 'M20 7v5h-5M4 17v-5h5m-4-3a8 8 0 0 1 13-3l2 2M4 16l2 2a8 8 0 0 0 13-3',
 };
 
 export function IconoSiga({ tipo }) {
