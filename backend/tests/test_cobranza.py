@@ -108,6 +108,7 @@ def test_caja_valida_permiso_importe_y_reintento(db, monkeypatch):
             ("media-carta", b"612 396"),
             ("a4-individual", b"595.2756 841.8898"),
             ("a4-doble", b"595.2756 841.8898"),
+            ("a4-triple", b"595.2756 841.8898"),
         ):
             variante = client.get(ruta_pdf, params={"formato": formato})
             assert variante.status_code == 200

@@ -140,7 +140,7 @@ function aCentavos(valor) {
 }
 
 function Recibo({ recibo, descargar, imprimir, ocupado, iniciarOtro, irAlHistorial }) {
-  const [formato, setFormato] = useState('a4-horizontal');
+  const [formato, setFormato] = useState('a4-triple');
   return <section className={panel} aria-label="Recibo de pago">
     <div className={'flex flex-wrap items-start justify-between gap-4 rounded-xl p-4 ' + tonal}>
       <div className="space-y-1">
@@ -157,6 +157,7 @@ function Recibo({ recibo, descargar, imprimir, ocupado, iniciarOtro, irAlHistori
         <div className="flex flex-wrap items-end gap-2">
           <label>Formato del PDF
             <select className="input-dark mt-1" value={formato} onChange={e => setFormato(e.target.value)}>
+              <option value="a4-triple">A4 vertical · tres recibos</option>
               <option value="a4-horizontal">A4 horizontal</option>
               <option value="media-carta">Media carta horizontal</option>
               <option value="a4-individual">A4 vertical · un recibo</option>
@@ -1308,7 +1309,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
             <td className="w-10 p-1">
               <AccionesHistorial folio={p.folio} ocupado={ocupado}
                 elegir={accion => {
-                  if (accion === 'pdf') imprimirRecibo(p, 'a4-horizontal');
+                  if (accion === 'pdf') imprimirRecibo(p, 'a4-triple');
                   else abrirDetalle(p, accion);
                 }} acciones={[
                   ['detalle', 'Ver detalle del pago'], ['pdf', 'Ver recibo PDF'],

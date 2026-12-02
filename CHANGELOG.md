@@ -4,6 +4,22 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Espacio para comentarios en el recibo de Cobranza — 2026-12-02
+
+El recibo carecía de espacio para anotaciones a mano. Todos los formatos de PDF incluyen un renglón de «Comentarios» encima del pie de cada ejemplar. El formato triple conserva los tres ejemplares en una sola hoja A4.
+
+Pasaron las cuatro pruebas de API de Cobranza. Se comprobó el número de espacios en los cinco formatos y se revisaron visualmente los PDF triples de un pago registrado y uno cancelado. Pendientes la publicación y la prueba física en Caja.
+
+---
+
+## [Preparado] — Tres recibos por hoja en Cobranza — 2026-12-02
+
+El formato vertical admitía hasta dos ejemplares por hoja y el encabezado decía «Recibo interno de pago». Cobranza abre por defecto un PDF A4 vertical con tres ejemplares del mismo folio para Estudiante, Caja y Archivo, con dos guías de corte. El título ahora dice «Recibo de pago» en todos los formatos. Los formatos anteriores siguen disponibles en el selector.
+
+Pasaron cuatro pruebas de API, once del frontend y la compilación de Vite. Se verificó la página única y se revisaron los PDF de un pago normal y uno cancelado con datos largos. Cambio preparado localmente. Pendientes la publicación y una prueba física en la impresora de Caja.
+
+---
+
 ## [Preparado] — Calidad de datos en Reportes de laboratorio — 2026-12-01
 
 El reporte general mezclaba duraciones reales y estimadas y comparaba periodos parciales con periodos completos. Ahora separa horas reales, estimadas e incompletas y señala duraciones no positivas o mayores de 24 horas. Se usan cortes en hora de Ciudad de México, ventanas comparables, asistencias distintas por sesión y matrícula y alcance explícito de laboratorio. El comparativo reconoce el periodo global. El Excel de siete hojas identifica las sesiones, conserva las anomalías para revisión, documenta el corte y distingue el inventario vigente de la actividad del periodo.

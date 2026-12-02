@@ -891,7 +891,7 @@ def recuperar_pago(dep_id: int, operacion: UUID, respuesta: Response, db: Sessio
 @router.get("/{dep_id}/pagos/{pago_id}/recibo.pdf", response_class=Response)
 def descargar_recibo(dep_id: int, pago_id: int, db: Session = Depends(get_db),
                      usuario: Usuario = Depends(get_current_user),
-                     formato: Literal["a4-horizontal", "media-carta", "a4-individual", "a4-doble"] = "a4-horizontal"):
+                     formato: Literal["a4-horizontal", "media-carta", "a4-individual", "a4-doble", "a4-triple"] = "a4-horizontal"):
     solicitud = _solicitudes_visibles(db, usuario, dep_id).filter(PagoServicio.id == pago_id).first()
     filas = db.query(PagoServicio).filter_by(departamento_id=dep_id) if solicitud else _pagos_visibles(db, usuario, dep_id)
     pago = filas.filter_by(id=pago_id).with_for_update().first()
