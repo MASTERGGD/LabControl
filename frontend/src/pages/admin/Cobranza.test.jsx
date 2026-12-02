@@ -45,7 +45,8 @@ test('usa el estado actualizado y separa impresión y descarga del recibo cancel
     return { data: [] };
   });
   const pdfDoc = document.implementation.createHTMLDocument();
-  const ventana = { document: pdfDoc, addEventListener: jest.fn(), close: jest.fn() };
+  const ventana = { document: pdfDoc, location: { replace: jest.fn() }, addEventListener: jest.fn(),
+    removeEventListener: jest.fn(), close: jest.fn() };
   const abrir = jest.spyOn(window, 'open').mockReturnValue(ventana);
   const imprimirPagina = jest.spyOn(window, 'print').mockImplementation(() => {});
   const descargar = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
@@ -88,6 +89,11 @@ test('usa el estado actualizado y separa impresión y descarga del recibo cancel
     expect(imprimirPagina).not.toHaveBeenCalled();
     expect(pdfDoc.querySelector('a').textContent).toBe('Abrir en el visor PDF');
     expect(pdfDoc.querySelector('a').href).toBe(iframe.src);
+    const bloqueo = new Event('securitypolicyviolation');
+    Object.assign(bloqueo, { effectiveDirective: 'frame-src', blockedURI: 'blob' });
+    pdfDoc.dispatchEvent(bloqueo);
+    expect(ventana.location.replace).toHaveBeenCalledWith(iframe.src);
+    expect(descargar).toHaveBeenCalledTimes(1);
 
     abrir.mockReturnValueOnce(null);
     await act(async () => boton('Imprimir recibo').click());

@@ -139,6 +139,11 @@ function aCentavos(valor) {
   return Number(pesos) * 100 + Number(fraccion.padEnd(2, '0'));
 }
 
+function abrirVisorPDF(ventana, url) {
+  ventana.location.replace(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 function mostrarVistaDeImpresion(ventana, url) {
   const documento = ventana.document;
   documento.title = 'Imprimir recibo';
@@ -157,15 +162,32 @@ function mostrarVistaDeImpresion(ventana, url) {
   const pdf = documento.createElement('iframe');
   pdf.title = 'Recibo de pago';
   pdf.style.cssText = 'display:block; width:100%; flex:1; border:0';
+  const liberarPDF = () => URL.revokeObjectURL(url);
+  let visorAbierto = false;
+  const abrirVisor = () => {
+    if (visorAbierto) return;
+    visorAbierto = true;
+    ventana.removeEventListener('pagehide', liberarPDF);
+    abrirVisorPDF(ventana, url);
+  };
+  documento.addEventListener('securitypolicyviolation', evento => {
+    if (evento.effectiveDirective === 'frame-src' && evento.blockedURI.startsWith('blob')) abrirVisor();
+  });
+  pdf.addEventListener('error', abrirVisor, { once: true });
   pdf.addEventListener('load', () => {
+    if (visorAbierto) return;
     try {
-      pdf.contentWindow?.print();
+      if (typeof pdf.contentWindow?.print === 'function') {
+        pdf.contentWindow.print();
+        return;
+      }
     } catch {
-      enlace.focus();
+      // Algunos visores no exponen print() desde un marco.
     }
+    abrirVisor();
   }, { once: true });
   pdf.src = url;
-  ventana.addEventListener('pagehide', () => URL.revokeObjectURL(url), { once: true });
+  ventana.addEventListener('pagehide', liberarPDF, { once: true });
   documento.body.replaceChildren(ayuda, pdf);
 }
 
@@ -203,7 +225,7 @@ function Recibo({ recibo, descargar, imprimir, ocupado, iniciarOtro, irAlHistori
         </div>
         <p id="recibo-ejemplares" className="text-sm">Ambos tamaños generan tres ejemplares por hoja: Estudiante, Caja y Archivo.</p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={boton + ' inline-flex items-center gap-2 bg-[#075b47] text-white'}
+          <button type="button" className={botonPrincipal + ' inline-flex items-center gap-2 enabled:hover:bg-emerald-800 enabled:active:bg-emerald-900 disabled:cursor-not-allowed'}
             disabled={ocupado} onClick={() => imprimir(recibo, formato)}>
             <Icono tipo="impresora" />Imprimir recibo
           </button>
@@ -832,10 +854,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       url = URL.createObjectURL(data);
       if (ventana) {
         if (imprimir) mostrarVistaDeImpresion(ventana, url);
-        else {
-          ventana.location.href = url;
-          window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-        }
+        else abrirVisorPDF(ventana, url);
         return;
       }
       const enlace = document.createElement('a');
@@ -854,6 +873,10 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
 
   const abrirRecibo = (pago, formato, imprimir = false) => {
     if (enCurso.current) return;
+    if (navigator.pdfViewerEnabled === false) {
+      setError('El visor PDF del navegador está desactivado. Descarga el recibo y ábrelo en un visor para imprimirlo.');
+      return;
+    }
     const ventana = window.open('', '_blank');
     if (!ventana) {
       setError('Permite las ventanas emergentes o descarga el recibo y usa la opción Imprimir de tu visor PDF.');

@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Impresión PDF bajo CSP y contraste del botón — 2026-12-02
+
+La CSP de Nginx permite marcos PDF con URL blob mediante `frame-src 'self' blob:`. Las demás directivas se conservan. Imprimir mantiene la vista previa y abre el visor directamente si el marco o la llamada de impresión fallan. El botón usa el estilo institucional con texto e icono blancos en ambos temas. Descargar sigue siendo una acción independiente.
+
+Pasaron doce pruebas de Cobranza y la compilación. Con la CSP de Nginx y recibos sintéticos, Chrome y Edge abrieron la vista previa nativa y Firefox cargó el visor PDF. Se probaron A4 vigente y Carta cancelado, la descarga y el contraste en ambos temas. Pendiente verificar la cabecera y el paquete activos en Railway.
+
+---
+
 ## [Preparado] — Impresión, descarga y estado en Detalle del pago — 2026-12-02
 
 Imprimir abre una vista aislada y solicita la impresión del PDF, con un enlace al visor como alternativa. Descargar guarda el archivo directamente. Ambas acciones usan el formato seleccionado y el mismo generador. Los botones se agrupan y se adaptan al ancho disponible.
