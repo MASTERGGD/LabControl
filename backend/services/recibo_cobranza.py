@@ -5,7 +5,7 @@ from xml.sax.saxutils import escape
 from reportlab.graphics.barcode.qr import QrCodeWidget
 from reportlab.graphics.shapes import Drawing
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.pagesizes import A4, LETTER, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Image, KeepInFrame, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
@@ -14,14 +14,15 @@ from services.timezone import as_mx
 
 LOGO = Path(__file__).resolve().parents[1] / "assets" / "tutoria" / "utecan_logo.jpg"
 MARGEN_CORTE = 12
-ALTO_TERCIO_A4 = A4[1] / 3
-PAGINA_RECIBO_TRIPLE = (A4[0], ALTO_TERCIO_A4 - 2 * MARGEN_CORTE)
+PAPELES_TRIPLES = {"a4-triple": A4, "carta-triple": LETTER}
 ALTO_COMENTARIOS = 16
 VERDE = colors.HexColor("#075B47")
 TEXTO = colors.HexColor("#172B27")
 SECUNDARIO = colors.HexColor("#435A53")
 BORDE = colors.HexColor("#CCDAD4")
 CLARO = colors.HexColor("#EDF6F1")
+ROJO = colors.HexColor("#952323")
+ROJO_CLARO = colors.HexColor("#F8E8E8")
 MEDIOS = {"EFECTIVO": "Efectivo", "TRANSFERENCIA": "Transferencia", "TARJETA": "Tarjeta", "EXENTO": "Exención de pago"}
 MOTIVOS_CANCELACION = {
     "CONCEPTO_INCORRECTO": "Concepto incorrecto", "ALUMNO_INCORRECTO": "Estudiante incorrecto",
@@ -74,24 +75,27 @@ def _pesos(centavos):
     return f"${enteros:,}.{fraccion:02d}"
 
 
-class _HojaA4(Canvas):
+class _HojaRecibos(Canvas):
     def __init__(self, *args, formato, **kwargs):
         super().__init__(*args, **kwargs)
         self.formato = formato
 
     def showPage(self):
         ancho, alto = A4
-        if self.formato == "a4-triple":
+        if papel := PAPELES_TRIPLES.get(self.formato):
+            ancho, alto = papel
+            tercio = alto / 3
             self.endForm()
-            self.setPageSize(A4)
-            self.setStrokeColor(BORDE)
+            self.setPageSize(papel)
+            self.setStrokeColor(SECUNDARIO)
+            self.setLineWidth(.45)
             self.setDash(4, 3)
-            for corte in (ALTO_TERCIO_A4, 2 * ALTO_TERCIO_A4):
+            for corte in (tercio, 2 * tercio):
                 self.line(18, corte, ancho - 18, corte)
             self.setDash()
             leyendas = ("ORIGINAL · ESTUDIANTE", "COPIA · CAJA", "COPIA · ARCHIVO")
             for indice, leyenda in enumerate(leyendas):
-                y = (2 - indice) * ALTO_TERCIO_A4 + MARGEN_CORTE
+                y = (2 - indice) * tercio + MARGEN_CORTE
                 self._dibujar_recibo(0, y, 1, leyenda)
             super().showPage()
             return
@@ -119,26 +123,41 @@ class _HojaA4(Canvas):
         self.restoreState()
         self.setFont("Helvetica-Bold", 8)
         self.setFillColor(VERDE)
-        self.drawString(x + 18 * escala, y + 2, leyenda)
+        if self.formato in PAPELES_TRIPLES:
+            self.drawString(x + 24, y + 10, leyenda)
+        else:
+            self.drawString(x + 18 * escala, y + 2, leyenda)
 
 
 def generar_recibo_pdf(recibo, formato="a4-horizontal"):
+    return _generar_recibo_pdf(recibo, formato, 1)
+
+
+def _generar_recibo_pdf(recibo, formato, factor_texto):
     buffer = BytesIO()
     compacto = formato != "a4-horizontal"
-    triple = formato == "a4-triple"
+    papel_triple = PAPELES_TRIPLES.get(formato)
+    triple = papel_triple is not None
+    cancelado = recibo.get("estado") == "CANCELADO"
+    reimpresion = recibo.get("reimpresion")
+    observacion = recibo.get("observacion_recibo") or ""
     hoja_a4 = triple or formato in {"a4-individual", "a4-doble"}
     pagina = (612, 396) if compacto else landscape(A4)
+    if triple:
+        pagina = (papel_triple[0], papel_triple[1] / 3 - 2 * MARGEN_CORTE)
     doc = SimpleDocTemplate(
-        buffer, pagesize=PAGINA_RECIBO_TRIPLE if triple else pagina,
+        buffer, pagesize=pagina,
         leftMargin=12 if compacto else 22, rightMargin=12 if compacto else 22,
-        topMargin=18 if compacto else 27, bottomMargin=(29 if compacto else 52) + ALTO_COMENTARIOS,
+        topMargin=10 if triple else (18 if compacto else 27),
+        bottomMargin=(29 if cancelado or reimpresion else 19) if triple
+        else (29 if compacto else 52) + (0 if observacion else ALTO_COMENTARIOS),
         title=f"Recibo de pago {recibo['folio']}",
         author="Universidad Tecnológica de Candelaria",
     )
-    normal = ParagraphStyle("Recibo", fontName="Helvetica", fontSize=9 if compacto else 11,
+    normal = ParagraphStyle("Recibo", fontName="Helvetica", fontSize=9.5 if triple else (9 if compacto else 11),
                             leading=11 if compacto else 14, textColor=TEXTO)
-    etiqueta = ParagraphStyle("Etiqueta", parent=normal, fontSize=8 if compacto else 9,
-                              leading=10 if compacto else 12, textColor=SECUNDARIO)
+    etiqueta = ParagraphStyle("Etiqueta", parent=normal, fontSize=8.5 if triple else (8 if compacto else 9),
+                              leading=9 if triple else (10 if compacto else 12), textColor=SECUNDARIO)
     negrita = ParagraphStyle("Valor", parent=normal, fontName="Helvetica-Bold")
     universidad = ParagraphStyle("Universidad", parent=negrita, fontSize=12 if compacto else 15,
                                  leading=15 if compacto else 18)
@@ -151,15 +170,23 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
     folio = ParagraphStyle("Folio", parent=negrita, fontSize=12 if compacto else 15,
                            leading=15 if compacto else 18, alignment=1, textColor=VERDE)
     estado = ParagraphStyle("Estado", parent=folio, fontSize=9 if compacto else 11, leading=13)
+    if cancelado:
+        estado.textColor = ROJO
     derecha = ParagraphStyle("Derecha", parent=normal, alignment=2)
-    cabecera = ParagraphStyle("Cabecera", parent=negrita, textColor=colors.white)
+    cabecera = ParagraphStyle("Cabecera", parent=negrita, textColor=VERDE if triple else colors.white)
     cabecera_derecha = ParagraphStyle("Cabecera derecha", parent=cabecera, alignment=2)
+
+    if factor_texto < 1:
+        for estilo in (normal, etiqueta, negrita, universidad, titulo, total, centro,
+                       firma_nombre, folio, estado, derecha, cabecera, cabecera_derecha):
+            estilo.fontSize *= factor_texto
+            estilo.leading *= factor_texto
 
     def p(valor, estilo=normal):
         return Paragraph(escape(str(valor)), estilo)
 
     ancho = doc.width - 12
-    relleno = 2 if triple else (4 if compacto else 6)
+    relleno = 1.5 if triple else (4 if compacto else 6)
 
     def tabla(filas, proporciones, reglas=()):
         resultado = Table(filas, colWidths=[ancho * parte for parte in proporciones], hAlign="LEFT")
@@ -171,9 +198,9 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
         ]))
         return resultado
 
-    def recuadro(contenido, ancho_celda, marco=False):
+    def recuadro(contenido, ancho_celda, marco=False, fondo=CLARO):
         caja = Table([[contenido]], colWidths=[ancho_celda], cornerRadii=[4] * 4)
-        reglas = [("BACKGROUND", (0, 0), (-1, -1), CLARO)]
+        reglas = [("BACKGROUND", (0, 0), (-1, -1), fondo)]
         if marco:
             reglas.append(("BOX", (0, 0), (-1, -1), .6, VERDE))
         caja.setStyle(TableStyle(reglas))
@@ -194,18 +221,34 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
     fecha = as_mx(recibo["fecha"]).strftime("%d/%m/%Y · %H:%M h")
     estado_pago = {"CANCELADO": "CANCELADO", "CANCELACION_PENDIENTE": "CANCELACIÓN PENDIENTE"}.get(
         recibo.get("estado"), "EXENCIÓN APLICADA" if recibo["medio"] == "EXENTO" else "PAGO REGISTRADO")
+    estado_visual = p(estado_pago, estado)
+    if cancelado:
+        ancho_estado = ancho * (.26 if triple else .22) - 12
+        estado_visual = recuadro(estado_visual, ancho_estado, fondo=ROJO_CLARO)
+        estado_visual.setStyle(TableStyle([
+            ("TOPPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+            ("BOX", (0, 0), (-1, -1), .5, ROJO),
+        ]))
     identificacion = tabla(
         [[[p("RECIBO DE PAGO", titulo), p(f"Fecha del pago: {fecha}", etiqueta)],
-          recuadro(p(estado_pago, estado), ancho * .22 - 12)]],
+          estado_visual if cancelado else recuadro(estado_visual, ancho * .22 - 12)]],
         [.78, .22],
         [("VALIGN", (1, 0), (1, 0), "MIDDLE")],
     )
-    estudiante = tabla(
-        [[p("DATOS DEL ESTUDIANTE", negrita), "", ""],
-         [[p("Nombre del estudiante", etiqueta), p(recibo["alumno"], negrita)],
-          [p("Matrícula", etiqueta), p(recibo["matricula"], negrita)],
-          [p("Periodo escolar", etiqueta), p(recibo["periodo"], negrita)]]],
-        [.50, .27, .23],
+    if triple:
+        encabezado = tabla(
+            [[logo,
+              [p("RECIBO DE PAGO", titulo), p("Universidad Tecnológica de Candelaria", universidad),
+               p(departamento, etiqueta)],
+              [p(recibo["folio"], folio), estado_visual, p(fecha, centro)]]],
+            [.19, .55, .26],
+            [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LINEBELOW", (0, 0), (-1, 0), .65, VERDE)],
+        )
+    datos_estudiante = [[p("Nombre del estudiante", etiqueta), p(recibo["alumno"], negrita)],
+                        [p("Matrícula", etiqueta), p(recibo["matricula"], negrita)],
+                        [p("Periodo escolar", etiqueta), p(recibo["periodo"], negrita)]]
+    estudiante = tabla([datos_estudiante], [.70, .16, .14]) if triple else tabla(
+        [[p("DATOS DEL ESTUDIANTE", negrita), "", ""], datos_estudiante], [.50, .27, .23],
         [("SPAN", (0, 0), (2, 0)), ("BACKGROUND", (0, 0), (-1, 0), CLARO)],
     )
     pagado = _pesos(recibo["importe_centavos"])
@@ -215,15 +258,27 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
         [[p("CONCEPTO", cabecera), p("CANT.", cabecera_derecha),
           p("PRECIO UNIT.", cabecera_derecha), p("IMPORTE", cabecera_derecha)],
          [p(recibo["concepto"]), p("1", derecha), p(tarifa, derecha), p(tarifa, derecha)]],
-        [.55, .10, .17, .18],
-        [("BACKGROUND", (0, 0), (-1, 0), VERDE), ("BACKGROUND", (0, 1), (-1, 1), CLARO)],
+        [.64, .08, .14, .14] if triple else [.55, .10, .17, .18],
+        [("BACKGROUND", (0, 0), (-1, 0), CLARO), ("LINEBELOW", (0, 1), (-1, 1), .4, BORDE)] if triple
+        else [("BACKGROUND", (0, 0), (-1, 0), VERDE), ("BACKGROUND", (0, 1), (-1, 1), CLARO)],
     )
+    importe_letra = [p("IMPORTE CON LETRA", etiqueta), p(importe_con_letra(recibo["importe_centavos"]), negrita)]
+    etiqueta_total = "IMPORTE ORIGINAL" if cancelado else "TOTAL PAGADO"
     resumen = tabla(
-        [[[p("IMPORTE CON LETRA", etiqueta), p(importe_con_letra(recibo["importe_centavos"]), negrita)],
-          p("TOTAL PAGADO", negrita), p(pagado, total)]],
+        [[importe_letra, p(etiqueta_total, negrita), p(pagado, total)]],
         [.61, .15, .24],
         [("BACKGROUND", (1, 0), (2, 0), CLARO), ("VALIGN", (1, 0), (2, 0), "MIDDLE")],
     )
+    if triple and beneficio:
+        resumen = tabla(
+            [[importe_letra,
+              [p("Subtotal", etiqueta), p(tarifa, negrita)],
+              [p("Descuento", etiqueta), p("−" + _pesos(beneficio["descuento_centavos"]), negrita)],
+              p(etiqueta_total, negrita), p(pagado, total)]],
+            [.38, .12, .13, .17, .20],
+            [("BACKGROUND", (1, 0), (2, 0), CLARO), ("BACKGROUND", (3, 0), (4, 0), CLARO),
+             ("VALIGN", (0, 0), (-1, 0), "MIDDLE")],
+        )
     campos_pago = [("Forma de pago", MEDIOS.get(recibo["medio"], recibo["medio"]))]
     if cancelacion := recibo.get("cancelacion"):
         if motivo := MOTIVOS_CANCELACION.get(cancelacion["motivo"]):
@@ -236,7 +291,8 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
             campos_pago.append(("Fecha de cancelación", as_mx(cancelacion["fecha"]).strftime("%d/%m/%Y %H:%M")))
     if beneficio:
         campos_pago.append(("Beneficio", beneficio["nombre"]))
-        campos_pago.append(("Descuento", _pesos(beneficio["descuento_centavos"])))
+        if not triple:
+            campos_pago.append(("Descuento", _pesos(beneficio["descuento_centavos"])))
     if recibo["referencia"]:
         campos_pago.append(("Referencia bancaria" if recibo["medio"] == "TRANSFERENCIA" else "Referencia", recibo["referencia"]))
     if recibo.get("reaplicado"):
@@ -265,7 +321,8 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
 
     pago = tabla_pago(campos_pago, .38)
     firma = [p("Registró", centro), p(recibo["cajero"], firma_nombre),
-             Spacer(1, 9 if compacto else 15), p("________________________________", centro),
+             Spacer(1, 7 if triple else (9 if compacto else 15)),
+             p("____________________" if triple else "________________________________", centro),
              p("Firma del responsable de caja", centro)]
     url = recibo.get("verificacion_url")
     filas_administrativas = [[pago, firma]]
@@ -277,17 +334,40 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
         codigo.add(QrCodeWidget(url, barWidth=lado, barHeight=lado, barBorder=4, barLevel="M"))
         filas_administrativas = [[pago, [codigo, p("Escanea para verificar", centro), p("en SIGA UTECAN", centro)], firma]]
         anchos_administrativos = [.38, .24, .38]
-    if triple and len(campos_pago) > 4:
-        mitad = (len(campos_pago) + 1) // 2
-        proporcion = .30 if url else .37
-        filas_administrativas[0][:1] = [
-            tabla_pago(campos_pago[:mitad], proporcion),
-            tabla_pago(campos_pago[mitad:], proporcion),
-        ]
-        anchos_administrativos = [.30, .30, .14, .26] if url else [.37, .37, .26]
+    reglas_administracion = [
+        ("LINEABOVE", (0, 0), (-1, 0), .6, BORDE), ("ALIGN", (1, 0), (1, 0), "CENTER"),
+    ]
+    def parrafo_observacion():
+        lineas = observacion.split("\n", 3)
+        lineas[-1] = lineas[-1].replace("\n", " / ")
+        texto = "<br/>".join(escape(linea) for linea in lineas)
+        return Paragraph(f"<b>Observaciones</b> · {texto}", etiqueta)
+
+    if triple:
+        def dato_pago(campo, valor):
+            return Paragraph(f'{escape(campo)} · <b>{escape(str(valor))}</b>', etiqueta)
+
+        datos = [dato_pago(*campo) for campo in campos_pago]
+        mitad = (len(datos) + 1) // 2
+        filas_administrativas = [[datos[:mitad], datos[mitad:], firma]]
+        anchos_administrativos = [.37, .37, .26]
+        nota = parrafo_observacion() if observacion else p("Observaciones", negrita)
+        filas_observacion = [nota, "", ""]
+        reglas_administracion.extend([
+            ("SPAN", (0, 1), (2, 1)),
+            ("LINEABOVE", (0, 1), (2, 1), .4, BORDE),
+        ])
+        if not observacion:
+            reglas_administracion.append(("LINEBELOW", (0, 1), (2, 1), .4, BORDE))
+        if url:
+            filas_administrativas[0].append([codigo, p("Verifica en SIGA", centro)])
+            filas_observacion.append("")
+            anchos_administrativos = [.33, .31, .23, .13]
+            reglas_administracion.append(("SPAN", (3, 0), (3, 1)))
+        filas_administrativas.append(filas_observacion)
     administracion = tabla(
         filas_administrativas, anchos_administrativos,
-        [("LINEABOVE", (0, 0), (-1, -1), .6, BORDE), ("ALIGN", (1, 0), (1, 0), "CENTER")],
+        reglas_administracion,
     )
 
     def decorar(canvas, documento):
@@ -296,40 +376,51 @@ def generar_recibo_pdf(recibo, formato="a4-horizontal"):
         ancho_pagina, alto_pagina = documento.pagesize
         canvas.setFillColor(VERDE)
         margen = documento.leftMargin + 6
-        canvas.rect(margen, alto_pagina - (14 if compacto else 22), ancho, 4, fill=1, stroke=0)
+        canvas.rect(margen, alto_pagina - (5 if triple else (14 if compacto else 22)), ancho,
+                    1.5 if triple else 4, fill=1, stroke=0)
         fondo_pie = 8 if compacto else 18
-        alto_pie = 17 if compacto else 23
-        y_comentarios = fondo_pie + alto_pie + 5
-        canvas.setFont("Helvetica-Bold", 8 if compacto else 9)
-        canvas.setFillColor(TEXTO)
-        canvas.drawString(margen + 6, y_comentarios + 2, "Comentarios")
-        canvas.setStrokeColor(SECUNDARIO)
-        canvas.setLineWidth(.5)
-        inicio_linea = margen + canvas.stringWidth("Comentarios") + 14
-        canvas.line(inicio_linea, y_comentarios, margen + ancho - 6, y_comentarios)
+        alto_pie = 10 if triple else (17 if compacto else 23)
+        if not triple and not observacion:
+            y_comentarios = fondo_pie + alto_pie + 5
+            canvas.setFont("Helvetica-Bold", 8 if compacto else 9)
+            canvas.setFillColor(TEXTO)
+            canvas.drawString(margen + 6, y_comentarios + 2, "Comentarios")
+            canvas.setStrokeColor(SECUNDARIO)
+            canvas.setLineWidth(.5)
+            inicio_linea = margen + canvas.stringWidth("Comentarios") + 14
+            canvas.line(inicio_linea, y_comentarios, margen + ancho - 6, y_comentarios)
         canvas.setFillColor(CLARO)
         canvas.rect(margen, fondo_pie, ancho, alto_pie, fill=1, stroke=0)
         canvas.setFont("Helvetica", 7 if compacto else 9)
         canvas.setFillColor(SECUNDARIO)
-        pie_y = 13 if compacto else 26
-        leyenda = "Recibo de pago"
-        if recibo.get("estado") == "CANCELADO":
-            canvas.setFillColor(colors.HexColor("#A32A2A"))
-            leyenda = "CANCELADO · SIN VALIDEZ COMO COMPROBANTE VIGENTE"
-        elif recibo.get("reimpresion"):
-            leyenda += " · REIMPRESIÓN"
-        canvas.drawString(margen + 6, pie_y, leyenda)
+        pie_y = 10 if triple else (13 if compacto else 26)
+        leyenda = "CANCELADO · SIN VALIDEZ COMO COMPROBANTE VIGENTE" if cancelado else ""
+        if reimpresion:
+            leyenda = f"{leyenda} · REIMPRESIÓN" if leyenda else "REIMPRESIÓN"
+        if leyenda or not triple:
+            canvas.setFillColor(ROJO if cancelado else SECUNDARIO)
+            canvas.drawString(margen + 6, 21 if triple else pie_y, leyenda or "Recibo de pago")
+        canvas.setFillColor(SECUNDARIO)
         canvas.drawRightString(ancho_pagina - margen - 6, pie_y, f"SIGA UTECAN | {recibo['folio']} | Página {documento.page}")
 
     espacio = relleno
-    opciones_canvas = {"canvasmaker": lambda *args, **kwargs: _HojaA4(*args, formato=formato, **kwargs)} if hoja_a4 else {}
+    opciones_canvas = {"canvasmaker": lambda *args, **kwargs: _HojaRecibos(*args, formato=formato, **kwargs)} if hoja_a4 else {}
     contenido = [
         encabezado, Spacer(1, espacio), identificacion, Spacer(1, espacio), estudiante, Spacer(1, espacio),
         conceptos, Spacer(1, espacio),
     ]
     detalle = [resumen, Spacer(1, espacio), administracion]
     if triple:
-        contenido = [KeepInFrame(ancho, doc.height - 12, contenido + detalle)]
+        bloques = [encabezado, estudiante, conceptos, resumen, administracion]
+        alto_disponible = doc.height - 12
+        alto_contenido = sum(bloque.wrap(ancho, alto_disponible)[1] for bloque in bloques)
+        if alto_contenido > alto_disponible and factor_texto > .71:
+            return _generar_recibo_pdf(recibo, formato, factor_texto - .05)
+        contenido = [KeepInFrame(ancho, alto_disponible, bloques)]
+    elif observacion:
+        contenido = [KeepInFrame(
+            ancho, doc.height - 12, contenido + detalle + [Spacer(1, espacio), parrafo_observacion()],
+        )]
     else:
         contenido.append(KeepTogether(detalle))
     doc.build(contenido, onFirstPage=decorar, onLaterPages=decorar, **opciones_canvas)

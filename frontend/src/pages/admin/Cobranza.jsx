@@ -158,6 +158,7 @@ function Recibo({ recibo, descargar, imprimir, ocupado, iniciarOtro, irAlHistori
           <label>Formato del PDF
             <select className="input-dark mt-1" value={formato} onChange={e => setFormato(e.target.value)}>
               <option value="a4-triple">A4 vertical · tres recibos</option>
+              <option value="carta-triple">Carta vertical · tres recibos</option>
               <option value="a4-horizontal">A4 horizontal</option>
               <option value="media-carta">Media carta horizontal</option>
               <option value="a4-individual">A4 vertical · un recibo</option>

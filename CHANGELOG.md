@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Diseño del recibo triple de Cobranza — 2026-12-02
+
+El cuerpo del recibo triple dejaba espacio libre a la derecha. El nuevo diseño aprovecha el ancho, integra los rótulos de Estudiante, Caja y Archivo en el pie de cada ejemplar y mejora la distinción del estado cancelado. A4 triple es el formato predeterminado y Carta triple queda disponible. Se conservan el folio, los QR, las guías de corte y el renglón para comentarios a mano.
+
+Pasaron cuatro pruebas de API, once de interfaz y la compilación Vite. Cuatro muestras de reimpresión A4 y Carta con textos largos, incluidas las canceladas, generaron una página por hoja y doce QR legibles a 300 ppp. Pendientes la prueba física y la captura y persistencia digital de observaciones, que requieren verificar un respaldo recuperable antes de aplicar la migración.
+
+---
+
 ## [Preparado] — Espacio para comentarios en el recibo de Cobranza — 2026-12-02
 
 El recibo carecía de espacio para anotaciones a mano. Todos los formatos de PDF incluyen un renglón de «Comentarios» encima del pie de cada ejemplar. El formato triple conserva los tres ejemplares en una sola hoja A4.
