@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Observaciones generales en el recibo de Cobranza — 2026-12-02
+
+El pago admite una observación opcional de hasta 500 caracteres que se imprime y se conserva al reimprimir. La nota de transferencia mantiene su propósito original. Se conserva el diseño y el selector de papel de la versión estable.
+
+Pasaron cinco pruebas de API, once de interfaz y la compilación Vite. Las muestras A4 y Carta con 500 caracteres conservaron una hoja y tres QR legibles. Se generó un respaldo cifrado fuera del repositorio, se restauró en PostgreSQL 18 aislado y se aplicó `e3f07cb39a61` en esa copia. Se conservaron el conteo y el total de los pagos históricos, y se verificó la escritura de la observación. La llave temporal fue revocada. Pendiente confirmar los despliegues y la migración de producción.
+
+---
+
 ## [Preparado] — Selector de papel del recibo de Cobranza — 2026-12-02
 
 El selector «Tamaño de papel» muestra A4 y Carta e indica que ambos generan tres ejemplares por hoja. A4 sigue como opción inicial en la confirmación y el historial. La API conserva las opciones anteriores para sus consumidores. La captura de observaciones generales sigue pendiente.

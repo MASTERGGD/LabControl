@@ -109,6 +109,7 @@ def test_caja_valida_permiso_importe_y_reintento(db, monkeypatch):
             ("a4-individual", b"595.2756 841.8898"),
             ("a4-doble", b"595.2756 841.8898"),
             ("a4-triple", b"595.2756 841.8898"),
+            ("carta-triple", b"612 792"),
         ):
             variante = client.get(ruta_pdf, params={"formato": formato})
             assert variante.status_code == 200
@@ -179,6 +180,69 @@ def test_caja_valida_permiso_importe_y_reintento(db, monkeypatch):
         assert client.get(ruta_pdf).status_code == 403
         app.dependency_overrides.pop(get_current_user)
         assert client.get("/cobranza/verificar/" + codigo).status_code == 200
+
+
+def test_observacion_del_recibo_persiste_y_se_reimprime_sin_edicion(db, monkeypatch):
+    area = Departamento(nombre="Finanzas", clave="DAF")
+    db.add(area)
+    db.flush()
+    operador = Usuario(nombre="Caja", email="recibos@prueba.test", password_hash="test",
+                       rol=RolUsuario.ADMINISTRATIVO, departamento_id=area.id)
+    alumno = CatalogoAlumno(matricula="OBS001", nombres="Estudiante", apellido_paterno="Prueba", apellido_materno="Caja",
+                            carrera="Sistemas", cuatrimestre=1, grupo="A", periodo="SEP-DIC 2026")
+    db.add_all([operador, alumno])
+    db.flush()
+    area.responsable_id = operador.id
+    db.commit()
+    monkeypatch.setattr(cobranza, "_requiere_turno", lambda: False)
+
+    app = FastAPI()
+    app.include_router(cobranza.router)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: operador
+    ruta = f"/cobranza/{area.id}"
+    renderizados = []
+    generar = cobranza.generar_recibo_pdf
+
+    def capturar_pdf(recibo, formato):
+        renderizados.append((recibo["observacion_recibo"], recibo["reimpresion"]))
+        return generar(recibo, formato)
+
+    monkeypatch.setattr(cobranza, "generar_recibo_pdf", capturar_pdf)
+    with TestClient(app) as client:
+        concepto = client.post(ruta + "/conceptos", json={"nombre": "Constancia", "importe_centavos": 18000}).json()
+        pago = {"operacion": str(uuid4()), "alumno_id": alumno.id, "concepto_id": concepto["id"],
+                "medio": "EFECTIVO", "importe_centavos": 18000, "recibido_centavos": 18000}
+        assert client.post(ruta + "/pagos", json={**pago, "observacion_recibo": "Á" * 501}).status_code == 422
+        assert client.post(ruta + "/pagos", json={**pago, "observacion_recibo": "texto\u0000"}).status_code == 422
+        assert db.query(PagoServicio).count() == 0
+        anterior = client.post(ruta + "/pagos", json={**pago, "observacion_recibo": " \r\n "})
+        assert anterior.status_code == 200
+        assert anterior.json()["observacion_recibo"] is None
+        assert client.post(ruta + "/pagos", json=pago).json() == anterior.json()
+
+        inicio = 'Primera <b>línea</b> & "texto"\nSegunda línea, ñ.'
+        observacion = inicio + " Á" * ((500 - len(inicio)) // 2) + ("Z" if (500 - len(inicio)) % 2 else "")
+        assert len(observacion) == 500
+        solicitud = {**pago, "operacion": str(uuid4()), "observacion_recibo": observacion}
+        alta = client.post(ruta + "/pagos", json=solicitud)
+        assert alta.status_code == 200
+        recibo = alta.json()
+        assert recibo["observacion_recibo"] == observacion
+        assert client.post(ruta + "/pagos", json=solicitud).json() == recibo
+        for cambio in (None, "Otra observación"):
+            repetido = client.post(ruta + "/pagos", json={**solicitud, "observacion_recibo": cambio})
+            assert repetido.status_code == 409
+        assert db.query(PagoServicio).count() == 2
+        db.expire_all()
+        assert client.get(ruta + "/operaciones/" + solicitud["operacion"]).json() == recibo
+        url = ruta + f"/pagos/{recibo['id']}/recibo.pdf"
+        for formato in ("a4-triple", "carta-triple"):
+            pdf = client.get(url, params={"formato": formato, "observacion_recibo": "Intento de reemplazo"})
+            assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
+        assert renderizados == [(observacion, False), (observacion, True)]
+        codigo = db.get(PagoServicio, recibo["id"]).codigo_verificacion
+        assert "observacion_recibo" not in client.get("/cobranza/verificar/" + codigo).json()
 
 
 def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch):

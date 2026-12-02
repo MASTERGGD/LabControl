@@ -176,6 +176,10 @@ function Recibo({ recibo, descargar, imprimir, ocupado, iniciarOtro, irAlHistori
       <h3 className="font-semibold">Información del servicio</h3>
       <p>{recibo.concepto}</p>
       {recibo.origen_departamento && <p className="text-sm text-[color:var(--text-secondary)]">{recibo.origen_departamento}</p>}
+      {recibo.observacion_recibo && <div>
+        <h4 className="font-semibold">Observación del recibo</h4>
+        <p className="whitespace-pre-wrap break-words">{recibo.observacion_recibo}</p>
+      </div>}
     </section>
     <section className="space-y-2 border-t border-[var(--surface-border)] pt-3">
       <h3 className="font-semibold">Detalle de la operación</h3>
@@ -433,6 +437,11 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   const [referenciaBanco, setReferenciaBanco] = useState('');
   const [transferido, setTransferido] = useState('');
   const [notaBanco, setNotaBanco] = useState('');
+  const [observacionRecibo, setObservacionRecibo] = useState('');
+  const longitudObservacion = Array.from(observacionRecibo).length;
+  const errorObservacion = longitudObservacion > 500 ? 'La observación admite hasta 500 caracteres.'
+    : /[\p{Cc}\p{Cs}]/u.test(observacionRecibo.replace(/[\t\r\n]/g, ''))
+      ? 'La observación contiene caracteres de control no admitidos.' : '';
   const [verificada, setVerificada] = useState(false);
   const [referenciaDuplicada, setReferenciaDuplicada] = useState('');
   const [operacion, setOperacion] = useState(() => leerOperacion(claveOperacion));
@@ -510,7 +519,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
         !disponibleParaCobrar ? 'Verifica que tu caja esté disponible para cobrar.' :
         !exento && (!centavosRecibidos || centavosRecibidos > 100000000) ? 'Captura un importe de efectivo válido.' :
           !exento && diferencia < 0 ? 'El efectivo recibido es menor al total.' : '');
-  const puedeCobrar = !revisarServicio && !pendientePago;
+  const puedeCobrar = !revisarServicio && !pendientePago && !errorObservacion;
   const selectorPendiente = pendienteBeneficio ? '[aria-invalid="true"]' : !alumno ? 'input[role="combobox"]' :
     !concepto ? '[name="concepto"]' : transferencia ? (!referenciaValida || duplicada ? '[name="referenciaBanco"]' :
       centavosTransferidos !== importe ? '[name="transferido"]' : '[name="verificada"]') :
@@ -656,6 +665,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
     setReferenciaBanco('');
     setTransferido('');
     setNotaBanco('');
+    setObservacionRecibo('');
     setVerificada(false);
     setReferenciaDuplicada('');
     setConceptoId('');
@@ -682,6 +692,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       const solicitud = operacion || {
         operacion: crypto.randomUUID(), alumno_id: alumno.id, concepto_id: concepto.id,
         importe_centavos: importe, medio: reaplica ? reemplazo.medio : transferencia ? 'TRANSFERENCIA' : 'EFECTIVO',
+        ...(observacionRecibo.trim() && { observacion_recibo: observacionRecibo }),
         ...(reaplica ? { reaplicar: true } : transferencia ? {
           referencia: referenciaBanco.trim(), transferido_centavos: centavosTransferidos,
           transferencia_verificada: verificada, ...(notaBanco.trim() && { observaciones_transferencia: notaBanco.trim() }),
@@ -1023,7 +1034,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
             {alumno.activo != null && <EstadoSiga tono={alumno.activo ? "ok" : "neutro"}>{alumno.activo ? "Activo" : "Inactivo"}</EstadoSiga>}
           </div>
           <button type="button" className={botonTonal + ' !py-1.5'} disabled={ocupado}
-            onClick={() => { setAlumno(null); resetBeneficio(); }}>Cambiar alumno</button>
+            onClick={() => { setAlumno(null); setObservacionRecibo(''); resetBeneficio(); }}>Cambiar alumno</button>
         </div>
         <dl className="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-[var(--surface-border)] pt-2 text-sm sm:grid-cols-[minmax(0,2fr)_1fr_1fr]">
           {alumno.programa && <div className="col-span-2 sm:col-span-1">
@@ -1168,6 +1179,15 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
         {selectorPendiente && (pendienteBeneficio || (!revisarServicio && pendientePago) || !alumno) &&
           <button type="button" className={boton}
             onClick={() => formularioCobro.current?.querySelector(selectorPendiente)?.focus()}>Ir al campo pendiente</button>}
+        {!revisarServicio && alumno && concepto && <div className="space-y-1">
+          <label className="block" htmlFor="observacion-recibo">Observación del recibo (opcional)</label>
+          <textarea id="observacion-recibo" className="input-dark" rows={2} disabled={ocupado}
+            aria-invalid={Boolean(errorObservacion)} aria-describedby="observacion-recibo-ayuda observacion-recibo-contador"
+            value={observacionRecibo} onChange={e => setObservacionRecibo(e.target.value)} />
+          <p id="observacion-recibo-ayuda" className="text-sm">Será visible en los tres ejemplares.</p>
+          <p id="observacion-recibo-contador" className="text-sm">{longitudObservacion}/500 caracteres</p>
+          {errorObservacion && <p role="alert" className="text-sm">{errorObservacion}</p>}
+        </div>}
         {revisarServicio ? <button type="button" className={botonPrincipal + ' w-full'}
           disabled={ocupado || !alumno || !beneficioValido || (!catalogoBeneficios && !errorBeneficios)}
           onClick={() => setServicioRevisado(true)}>{errorBeneficios ? 'Continuar sin descuento' : 'Continuar con el pago'}</button> :
@@ -1473,7 +1493,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
           <button type="button" className={boton} onClick={() => {
             setReemplazo({ id: recibo.id, folio: recibo.folio, medio: recibo.medio,
               alumnoId: detalle.alumno_id, saldo: detalle.finanzas?.autorizado_reaplicar_centavos });
-            setRecibo(null); setAlumno(null); setConceptoId(''); setRecibido(''); resetBeneficio(); setVista('pago');
+            setRecibo(null); setAlumno(null); setConceptoId(''); setRecibido('');
+            setObservacionRecibo(''); resetBeneficio(); setVista('pago');
           }}>Emitir recibo corregido</button>}
         {evento && <form noValidate autoComplete={evento.accion === 'autorizar_en_caja' ? 'off' : undefined} onSubmit={guardarEvento} className="space-y-3">
           <h4 className="font-semibold">{accionesPago[evento.accion] ?? (evento.accion === 'solicitar_finanzas' ?

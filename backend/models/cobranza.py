@@ -114,6 +114,7 @@ class PagoServicio(Base):
     referencia_normalizada = Column(String(512), nullable=True)
     transferencia_verificada = Column(Boolean, nullable=True)
     observaciones_transferencia = Column(String(500), nullable=True)
+    observacion_recibo = Column(String(500), nullable=True)
     creado_en = Column(DateTime(timezone=True), nullable=False)
 
 

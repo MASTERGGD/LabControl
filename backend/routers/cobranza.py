@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field, SecretStr, ValidationError
+from pydantic import BaseModel, Field, SecretStr, ValidationError, field_validator
 from sqlalchemy import String, case, cast, func, literal, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
@@ -70,6 +70,7 @@ def _recibo(p):
         "reaplicado": p.reaplicado,
         "transferencia_verificada": p.transferencia_verificada,
         "observaciones_transferencia": p.observaciones_transferencia,
+        "observacion_recibo": p.observacion_recibo,
     }
 
 
@@ -152,6 +153,16 @@ class PagoIn(BaseModel):
     transferido_centavos: int | None = Field(default=None, gt=0, le=MAX_CENTAVOS, strict=True)
     transferencia_verificada: bool = Field(default=False, strict=True)
     observaciones_transferencia: str | None = Field(default=None, max_length=500)
+    observacion_recibo: str | None = Field(default=None, max_length=500)
+
+    @field_validator("observacion_recibo")
+    @classmethod
+    def validar_observacion_recibo(cls, valor):
+        if valor is None:
+            return None
+        if any(unicodedata.category(c) in {"Cc", "Cs"} and c not in "\t\r\n" for c in valor):
+            raise ValueError("La observación contiene caracteres de control no admitidos")
+        return valor.replace("\r\n", "\n").replace("\r", "\n").strip() or None
 
 
 @router.get("")
@@ -891,7 +902,8 @@ def recuperar_pago(dep_id: int, operacion: UUID, respuesta: Response, db: Sessio
 @router.get("/{dep_id}/pagos/{pago_id}/recibo.pdf", response_class=Response)
 def descargar_recibo(dep_id: int, pago_id: int, db: Session = Depends(get_db),
                      usuario: Usuario = Depends(get_current_user),
-                     formato: Literal["a4-horizontal", "media-carta", "a4-individual", "a4-doble", "a4-triple", "carta-triple"] = "a4-triple"):
+                     formato: Literal["a4-horizontal", "media-carta", "a4-individual", "a4-doble", "a4-triple",
+                                      "carta-triple"] = "a4-triple"):
     solicitud = _solicitudes_visibles(db, usuario, dep_id).filter(PagoServicio.id == pago_id).first()
     filas = db.query(PagoServicio).filter_by(departamento_id=dep_id) if solicitud else _pagos_visibles(db, usuario, dep_id)
     pago = filas.filter_by(id=pago_id).with_for_update().first()
@@ -1306,6 +1318,8 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
             raise HTTPException(409, "La referencia pertenece a otro turno")
         if pago.reemplaza_id != data.reemplaza_id or pago.reaplicado != data.reaplicar:
             raise HTTPException(409, "La referencia pertenece a otra operación original")
+        if pago.observacion_recibo != data.observacion_recibo:
+            raise HTTPException(409, "La operación ya tiene una observación de recibo distinta")
         if transferencia and pago.referencia_normalizada and (
             data.transferido_centavos != pago.importe_centavos or not data.transferencia_verificada
             or pago.observaciones_transferencia != observaciones
@@ -1380,7 +1394,8 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
                        recibido_centavos=recibido, medio=medio, referencia=referencia,
                        creado_en=datetime.now(timezone.utc), reemplaza_id=data.reemplaza_id, reaplicado=data.reaplicar,
                        referencia_normalizada=clave, transferencia_verificada=True if transferencia and not data.reaplicar else None,
-                       observaciones_transferencia=observaciones if transferencia else None)
+                       observaciones_transferencia=observaciones if transferencia else None,
+                       observacion_recibo=data.observacion_recibo)
     if beneficio:
         pago.beneficio_id = data.beneficio.id
         pago.beneficio = beneficio

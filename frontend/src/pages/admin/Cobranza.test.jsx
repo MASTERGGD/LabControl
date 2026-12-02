@@ -99,7 +99,8 @@ test('registra una transferencia verificada sin turno y bloquea referencia dupli
   });
   api.post.mockImplementation(async (url, datos) => url.endsWith('/consultar-referencia') ?
     { data: { usada: datos.referencia === 'DUP-1' } } :
-    { data: { folio: 'CJ-00000001', medio: 'TRANSFERENCIA', importe_centavos: 35000, referencia: datos.referencia } });
+    { data: { folio: 'CJ-00000001', medio: 'TRANSFERENCIA', importe_centavos: 35000,
+      referencia: datos.referencia, observacion_recibo: datos.observacion_recibo } });
   try {
     await act(async () => root.render(<Cobranza />));
     await act(async () => boton('Registrar transferencia o servicio cubierto').click());
@@ -120,11 +121,24 @@ test('registra una transferencia verificada sin turno y bloquea referencia dupli
     expect(confirmar.disabled).toBe(true);
     await act(async () => host.querySelector('[name="verificada"]').click());
     expect(confirmar.disabled).toBe(false);
+    const campoObservacion = host.querySelector('#observacion-recibo');
+    expect(host.textContent).toContain('0/500 caracteres');
+    expect(host.textContent).toContain('Será visible en los tres ejemplares.');
+    await cambiar(campoObservacion, 'Á'.repeat(501));
+    expect(confirmar.disabled).toBe(true);
+    expect(host.textContent).toContain('501/500 caracteres');
+    const primerasLineas = 'Primera <b>línea</b> & texto\nSegunda línea. ';
+    const observacion = primerasLineas.padEnd(500, 'Á');
+    await cambiar(campoObservacion, observacion);
+    expect(confirmar.disabled).toBe(false);
+    expect(host.textContent).toContain('500/500 caracteres');
     await act(async () => confirmar.click());
     expect(api.post).toHaveBeenCalledWith('/cobranza/1/pagos', expect.objectContaining({
       medio: 'TRANSFERENCIA', importe_centavos: 35000, transferido_centavos: 35000,
-      transferencia_verificada: true, referencia: 'REF-350', turno_id: null,
+      transferencia_verificada: true, referencia: 'REF-350', turno_id: null, observacion_recibo: observacion,
     }));
+    expect(host.textContent).toContain(observacion);
+    expect(host.querySelector('#observacion-recibo')).toBeNull();
     expect(host.querySelector('[aria-label="Confirmación del cobro"]')).toBe(document.activeElement);
     const papel = host.querySelector('select[aria-describedby="recibo-ejemplares"]');
     expect(papel.labels[0].firstChild.textContent.trim()).toBe('Tamaño de papel');
