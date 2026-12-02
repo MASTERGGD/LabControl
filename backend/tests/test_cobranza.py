@@ -468,6 +468,10 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         primero = client.post(ruta + "/pagos", json=solicitud).json()
         assert client.post(ruta + "/pagos", json=solicitud).json()["folio"] == primero["folio"]
         url = ruta + f"/pagos/{primero['id']}"
+        assert client.get(url + "/recibo.pdf").status_code == 200
+        codigo = db.get(PagoServicio, primero["id"]).codigo_verificacion
+        verificacion_url = "/cobranza/verificar/" + codigo
+        assert client.get(verificacion_url).json()["estado"] == "Pago registrado"
         nota = {"nota": "Comprobante cotejado"}
         assert client.post(url + "/eventos/anotar", json=nota).json()["eventos"][0]["tipo"] == "ANOTACION"
         actor = responsable
@@ -496,6 +500,13 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert (autorizado["folio"], autorizado["estado"], autorizado["situacion_efectivo"]) == (
             primero["folio"], "CANCELADO", "PENDIENTE",
         )
+        for formato in ("a4-triple", "carta-triple"):
+            assert client.get(url + "/recibo.pdf", params={"formato": formato}).status_code == 200
+        verificacion = client.get(verificacion_url)
+        assert verificacion.status_code == 200
+        assert verificacion.headers["cache-control"] == "no-store"
+        assert verificacion.json()["estado"] == "Pago cancelado"
+        assert db.get(PagoServicio, primero["id"]).codigo_verificacion == codigo
         assert autorizado["eventos"][-1]["usuario"] == responsable.nombre
         assert autorizado["eventos"][-1]["motivo"] == "AUTORIZACION_EN_CAJA"
         assert autorizado["solicitud_propia"] is True

@@ -76,9 +76,10 @@ def _pesos(centavos):
 
 
 class _HojaRecibos(Canvas):
-    def __init__(self, *args, formato, **kwargs):
+    def __init__(self, *args, formato, cancelado, **kwargs):
         super().__init__(*args, **kwargs)
         self.formato = formato
+        self.cancelado = cancelado
 
     def showPage(self):
         ancho, alto = A4
@@ -97,6 +98,16 @@ class _HojaRecibos(Canvas):
             for indice, leyenda in enumerate(leyendas):
                 y = (2 - indice) * tercio + MARGEN_CORTE
                 self._dibujar_recibo(0, y, 1, leyenda)
+                if self.cancelado:
+                    self.saveState()
+                    # La última columna contiene el QR y queda fuera de la marca.
+                    self.translate(ancho * .43, y + tercio * .46)
+                    self.rotate(20)
+                    self.setFillColor(ROJO)
+                    self.setFillAlpha(.12)
+                    self.setFont("Helvetica-Bold", 48)
+                    self.drawCentredString(0, 0, "CANCELADO")
+                    self.restoreState()
             super().showPage()
             return
         escala = (ancho - 40) / 576
@@ -404,7 +415,7 @@ def _generar_recibo_pdf(recibo, formato, factor_texto):
         canvas.drawRightString(ancho_pagina - margen - 6, pie_y, f"SIGA UTECAN | {recibo['folio']} | Página {documento.page}")
 
     espacio = relleno
-    opciones_canvas = {"canvasmaker": lambda *args, **kwargs: _HojaRecibos(*args, formato=formato, **kwargs)} if hoja_a4 else {}
+    opciones_canvas = {"canvasmaker": lambda *args, **kwargs: _HojaRecibos(*args, formato=formato, cancelado=cancelado, **kwargs)} if hoja_a4 else {}
     contenido = [
         encabezado, Spacer(1, espacio), identificacion, Spacer(1, espacio), estudiante, Spacer(1, espacio),
         conceptos, Spacer(1, espacio),

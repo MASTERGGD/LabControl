@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Marca de agua en recibos cancelados — 2026-12-02
+
+Los PDF triples A4 y Carta de pagos cancelados muestran «CANCELADO» en diagonal al 12 % en cada ejemplar. Se conservan el QR, el indicador superior y la leyenda inferior.
+
+Pasaron cinco pruebas de Cobranza. El mismo código devuelve «Pago registrado» antes de cancelar y «Pago cancelado» después. A 300 ppp, las muestras a color y grises conservaron tres QR legibles y sin alteraciones por hoja. La comparación de píxeles de los recibos vigentes fue idéntica. Pendiente confirmar el despliegue y la impresión física.
+
+---
+
 ## [Preparado] — Observaciones generales en el recibo de Cobranza — 2026-12-02
 
 El pago admite una observación opcional de hasta 500 caracteres que se imprime y se conserva al reimprimir. La nota de transferencia mantiene su propósito original. Se conserva el diseño y el selector de papel de la versión estable.
