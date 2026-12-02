@@ -27,6 +27,84 @@ test('abre el historial en el departamento indicado con Hoy seleccionado', async
   }
 });
 
+test('usa el estado actualizado y separa impresión y descarga del recibo cancelado', async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  mockParametros = 'vista=historial&departamento=1';
+  const abrirModal = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent === texto);
+  const recibo = { id: 3, folio: 'CJ-00000003', estado: 'REGISTRADO', medio: 'EFECTIVO', importe_centavos: 15000 };
+  const blob = new Blob(['%PDF-prueba'], { type: 'application/pdf' });
+  api.get.mockImplementation(async ruta => {
+    if (ruta === '/cobranza') return { data: [{ id: 1 }] };
+    if (ruta.endsWith('/pagos')) return { data: { recibos: [recibo], resumen: { cantidad: 1 } } };
+    if (ruta.endsWith('/detalle')) return { data: { ...recibo, estado: 'CANCELADO', eventos: [] } };
+    if (ruta.endsWith('/recibo.pdf')) return { data: blob };
+    return { data: [] };
+  });
+  const pdfDoc = document.implementation.createHTMLDocument();
+  const ventana = { document: pdfDoc, addEventListener: jest.fn(), close: jest.fn() };
+  const abrir = jest.spyOn(window, 'open').mockReturnValue(ventana);
+  const imprimirPagina = jest.spyOn(window, 'print').mockImplementation(() => {});
+  const descargar = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+    expect(this.download).toBe('Recibo_CJ-00000003.pdf');
+    expect(this.href).toBe('blob:https://siga.test/recibo');
+  });
+  const { createObjectURL, revokeObjectURL } = URL;
+  URL.createObjectURL = jest.fn(() => 'blob:https://siga.test/recibo');
+  URL.revokeObjectURL = jest.fn();
+  jest.useFakeTimers();
+  try {
+    await act(async () => root.render(<Cobranza />));
+    await act(async () => host.querySelector('[aria-label="Acciones del folio CJ-00000003"]').click());
+    await act(async () => boton('Ver detalle del pago').click());
+    const panel = host.querySelector('[aria-label="Recibo de pago"]');
+    expect(panel.textContent).toContain('Pago cancelado');
+    expect(panel.textContent).toContain('Importe original');
+    expect(panel.textContent).not.toContain('Pago registrado');
+    const papel = panel.querySelector('select');
+    expect(papel.value).toBe('a4-triple');
+    await act(async () => {
+      papel.value = 'carta-triple';
+      papel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const consulta = ['/cobranza/1/pagos/3/recibo.pdf', { responseType: 'blob', params: { formato: 'carta-triple' } }];
+    await act(async () => boton('Descargar PDF').click());
+    expect(api.get).toHaveBeenLastCalledWith(...consulta);
+    expect(descargar).toHaveBeenCalledTimes(1);
+    expect(abrir).not.toHaveBeenCalled();
+
+    await act(async () => boton('Imprimir recibo').click());
+    expect(api.get).toHaveBeenLastCalledWith(...consulta);
+    expect(abrir).toHaveBeenCalledTimes(1);
+    expect(descargar).toHaveBeenCalledTimes(1);
+    const iframe = pdfDoc.querySelector('iframe');
+    const imprimirPDF = jest.fn();
+    Object.defineProperty(iframe, 'contentWindow', { value: { print: imprimirPDF } });
+    iframe.dispatchEvent(new Event('load'));
+    expect(imprimirPDF).toHaveBeenCalledTimes(1);
+    expect(imprimirPagina).not.toHaveBeenCalled();
+    expect(pdfDoc.querySelector('a').textContent).toBe('Abrir en el visor PDF');
+    expect(pdfDoc.querySelector('a').href).toBe(iframe.src);
+
+    abrir.mockReturnValueOnce(null);
+    await act(async () => boton('Imprimir recibo').click());
+    expect(host.querySelector('[role="alert"]').textContent).toContain('descarga el recibo');
+  } finally {
+    act(() => root.unmount());
+    jest.useRealTimers();
+    HTMLDialogElement.prototype.showModal = abrirModal;
+    abrir.mockRestore();
+    imprimirPagina.mockRestore();
+    descargar.mockRestore();
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+    mockParametros = '';
+  }
+});
+
 test('la configuración del PIN distingue campos inválidos, contraseña incorrecta y guardado confirmado', async () => {
   global.IS_REACT_ACT_ENVIRONMENT = true;
   const abrir = HTMLDialogElement.prototype.showModal;

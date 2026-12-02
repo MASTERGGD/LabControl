@@ -139,12 +139,51 @@ function aCentavos(valor) {
   return Number(pesos) * 100 + Number(fraccion.padEnd(2, '0'));
 }
 
+function mostrarVistaDeImpresion(ventana, url) {
+  const documento = ventana.document;
+  documento.title = 'Imprimir recibo';
+  documento.documentElement.lang = 'es';
+  documento.body.style.cssText = 'margin:0; height:100dvh; display:flex; flex-direction:column; font:1rem system-ui; color-scheme:light dark';
+  const ayuda = documento.createElement('p');
+  ayuda.style.cssText = 'margin:0; padding:.75rem 1rem';
+  ayuda.textContent = 'Si no aparece el diálogo, abre el recibo en el visor PDF y usa su botón Imprimir. ';
+  const enlace = documento.createElement('a');
+  enlace.href = url;
+  enlace.target = '_blank';
+  enlace.rel = 'noopener';
+  enlace.textContent = 'Abrir en el visor PDF';
+  ayuda.append(enlace);
+
+  const pdf = documento.createElement('iframe');
+  pdf.title = 'Recibo de pago';
+  pdf.style.cssText = 'display:block; width:100%; flex:1; border:0';
+  pdf.addEventListener('load', () => {
+    try {
+      pdf.contentWindow?.print();
+    } catch {
+      enlace.focus();
+    }
+  }, { once: true });
+  pdf.src = url;
+  ventana.addEventListener('pagehide', () => URL.revokeObjectURL(url), { once: true });
+  documento.body.replaceChildren(ayuda, pdf);
+}
+
 function Recibo({ recibo, descargar, imprimir, ocupado, iniciarOtro, irAlHistorial }) {
   const [formato, setFormato] = useState('a4-triple');
+  const cancelado = recibo.estado === 'CANCELADO';
+  const pendiente = recibo.estado === 'CANCELACION_PENDIENTE';
   return <section className={panel} aria-label="Recibo de pago">
-    <div className={'flex flex-wrap items-start justify-between gap-4 rounded-xl p-4 ' + tonal}>
+    <div className={'flex flex-wrap items-start justify-between gap-4 rounded-xl p-4 ' +
+      (cancelado ? 'bg-red-500/5' : pendiente ? 'bg-amber-500/5' : tonal)}>
       <div className="space-y-1">
-        <EstadoSiga>{recibo.medio === 'EXENTO' ? 'Exención aplicada' : 'Pago registrado'}</EstadoSiga>
+        {cancelado ?
+          <span className="inline-flex rounded-full bg-red-500/10 px-2.5 py-1 text-xs font-semibold text-red-300 [.theme-day_&]:text-red-800">
+            Pago cancelado
+          </span> :
+          <EstadoSiga tono={pendiente ? 'pendiente' : 'ok'}>{pendiente ? 'Cancelación pendiente' :
+            recibo.medio === 'EXENTO' ? 'Exención aplicada' : 'Pago registrado'}</EstadoSiga>}
+        {cancelado && <p className="text-sm font-semibold text-[color:var(--text-secondary)]">Importe original</p>}
         <p className="text-4xl font-bold tabular-nums">{dinero(recibo.importe_centavos)} <span className="text-xs font-semibold">MXN</span></p>
         <p className="font-semibold">{recibo.folio}</p>
         <p className="text-sm text-[color:var(--text-secondary)]">{fecha(recibo.fecha)}</p>
@@ -161,10 +200,18 @@ function Recibo({ recibo, descargar, imprimir, ocupado, iniciarOtro, irAlHistori
               <option value="carta-triple">Carta</option>
             </select>
           </label>
-          <button type="button" className={boton} disabled={ocupado} onClick={() => imprimir(recibo, formato)}>Imprimir recibo</button>
-          <button type="button" className={boton} disabled={ocupado} onClick={() => descargar(recibo, formato)}>Descargar PDF</button>
         </div>
         <p id="recibo-ejemplares" className="text-sm">Ambos tamaños generan tres ejemplares por hoja: Estudiante, Caja y Archivo.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={boton + ' inline-flex items-center gap-2 bg-[#075b47] text-white'}
+            disabled={ocupado} onClick={() => imprimir(recibo, formato)}>
+            <Icono tipo="impresora" />Imprimir recibo
+          </button>
+          <button type="button" className={boton + ' inline-flex items-center gap-2 text-[color:var(--accent-success-ui)]'}
+            style={{ borderColor: 'var(--accent-success-ui)' }} disabled={ocupado} onClick={() => descargar(recibo, formato)}>
+            <Icono tipo="descarga" />Descargar PDF
+          </button>
+        </div>
       </div>
     </div>
     <section className="space-y-1">
@@ -777,36 +824,46 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
     cargarHistorial(null, criterios);
   };
 
-  const obtenerRecibo = (pago, formato, ventana) => ejecutar(async () => {
+  const obtenerRecibo = (pago, formato, ventana, imprimir = false) => ejecutar(async () => {
+    let url;
     try {
       const { data } = await api.get(base + '/pagos/' + pago.id + '/recibo.pdf', { responseType: 'blob', params: { formato } });
-      const url = URL.createObjectURL(data);
+      if (ventana?.closed) return;
+      url = URL.createObjectURL(data);
       if (ventana) {
-        ventana.location.href = url;
-        window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+        if (imprimir) mostrarVistaDeImpresion(ventana, url);
+        else {
+          ventana.location.href = url;
+          window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+        }
         return;
       }
       const enlace = document.createElement('a');
       enlace.href = url;
       enlace.download = 'Recibo_' + pago.folio + '.pdf';
+      document.body.append(enlace);
       enlace.click();
+      enlace.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
+      if (url) URL.revokeObjectURL(url);
       ventana?.close();
       throw error;
     }
   });
 
-  const imprimirRecibo = (pago, formato) => {
+  const abrirRecibo = (pago, formato, imprimir = false) => {
     if (enCurso.current) return;
     const ventana = window.open('', '_blank');
     if (!ventana) {
-      setError('Permite las ventanas emergentes para abrir el recibo o descarga el PDF.');
+      setError('Permite las ventanas emergentes o descarga el recibo y usa la opción Imprimir de tu visor PDF.');
       return;
     }
     ventana.opener = null;
-    obtenerRecibo(pago, formato, ventana);
+    obtenerRecibo(pago, formato, ventana, imprimir);
   };
+
+  const imprimirRecibo = (pago, formato) => abrirRecibo(pago, formato, true);
 
   const abrirDetalle = (pago, accion) => {
     setRecibo(pago);
@@ -1327,7 +1384,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
             <td className="w-10 p-1">
               <AccionesHistorial folio={p.folio} ocupado={ocupado}
                 elegir={accion => {
-                  if (accion === 'pdf') imprimirRecibo(p, 'a4-triple');
+                  if (accion === 'pdf') abrirRecibo(p, 'a4-triple');
                   else abrirDetalle(p, accion);
                 }} acciones={[
                   ['detalle', 'Ver detalle del pago'], ['pdf', 'Ver recibo PDF'],
@@ -1431,7 +1488,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
     </PanelLateral>}
     {recibo && ['historial', 'cancelaciones'].includes(vista) && <PanelLateral titulo="Detalle del pago" cerrar={() => { setRecibo(null); setDetalle(null); setEvento(null); }}>
       {error && <p role="alert" className="mb-3 text-sm">{error}</p>}
-      {!evento && <Recibo key={recibo.id} recibo={recibo} descargar={obtenerRecibo} imprimir={imprimirRecibo} ocupado={ocupado} />}
+      {!evento && detalle && <Recibo key={detalle.id} recibo={detalle} descargar={obtenerRecibo} imprimir={imprimirRecibo} ocupado={ocupado} />}
+      {!evento && !detalle && ocupado && <p role="status" className="text-sm">Cargando el detalle del pago…</p>}
       {detalle && <section className={panel + ' mt-4'}>
         {!evento && <h3 className="font-semibold">Seguimiento de la operación</h3>}
         {!evento && detalle.solicitud_propia && detalle.estado_solicitud === 'PENDIENTE' &&

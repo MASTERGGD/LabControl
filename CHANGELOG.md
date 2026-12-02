@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Impresión, descarga y estado en Detalle del pago — 2026-12-02
+
+Imprimir abre una vista aislada y solicita la impresión del PDF, con un enlace al visor como alternativa. Descargar guarda el archivo directamente. Ambas acciones usan el formato seleccionado y el mismo generador. Los botones se agrupan y se adaptan al ancho disponible.
+
+El detalle usa el estado actualizado de la API. Un pago cancelado muestra el indicador rojo «Pago cancelado» y «Importe original». Pasaron doce pruebas de Cobranza y la compilación Vite. Chrome verificó la vista, la descarga Carta y los temas institucional y oscuro en escritorio y móvil con datos ficticios. Pendiente verificar el despliegue y el diálogo nativo con una impresora.
+
+---
+
 ## [Preparado] — Marca de agua en recibos cancelados — 2026-12-02
 
 Los PDF triples A4 y Carta de pagos cancelados muestran «CANCELADO» en diagonal al 12 % en cada ejemplar. Se conservan el QR, el indicador superior y la leyenda inferior.

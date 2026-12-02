@@ -5,6 +5,8 @@ const iconos = {
   activo: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm-4-10 3 3 5-6',
   edificio: 'M3 21h18M6 21V5h8v16m0-11h4v11M9 9h2m-2 4h2m-2 4h2',
   recibo: 'M5 3l2 1 2-1 3 1 3-1 2 1 2-1v18l-2-1-2 1-3-1-3 1-2-1-2 1zm4 5h6m-6 4h6m-6 4h3',
+  impresora: 'M7 8V3h10v5M7 17H3V8h18v9h-4M7 14h10v7H7zM17 11h1',
+  descarga: 'M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5',
   candado: 'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3m-4 4v3',
   total: 'M4 20h16M7 16v-4m5 4V8m5 8V4',
   sesion: 'M8 5v14l11-7-11-7Z',
