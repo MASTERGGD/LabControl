@@ -126,6 +126,10 @@ test('registra una transferencia verificada sin turno y bloquea referencia dupli
       transferencia_verificada: true, referencia: 'REF-350', turno_id: null,
     }));
     expect(host.querySelector('[aria-label="Confirmación del cobro"]')).toBe(document.activeElement);
+    const papel = host.querySelector('select[aria-describedby="recibo-ejemplares"]');
+    expect(papel.labels[0].firstChild.textContent.trim()).toBe('Tamaño de papel');
+    expect([...papel.options].map(opcion => opcion.textContent)).toEqual(['A4', 'Carta']);
+    expect(papel.value).toBe('a4-triple');
     expect(host.querySelector('input[role="combobox"]')).toBeNull();
     for (const accion of ['Imprimir recibo', 'Descargar PDF', 'Ir al historial', 'Registrar otro pago']) {
       expect(boton(accion)).toBeDefined();
@@ -394,6 +398,10 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     await act(async () => acciones().click());
     await act(async () => boton('Ver detalle del pago').click());
     expect(host.querySelector('dialog[open]').getAttribute('aria-label')).toBe('Detalle del pago');
+    const papel = host.querySelector('select[aria-describedby="recibo-ejemplares"]');
+    expect(papel.labels[0].firstChild.textContent.trim()).toBe('Tamaño de papel');
+    expect([...papel.options].map(opcion => opcion.textContent)).toEqual(['A4', 'Carta']);
+    expect(papel.value).toBe('a4-triple');
     await act(async () => boton('Cerrar').click());
     expect(host.querySelector('dialog')).toBeNull();
     expect(boton('Hoy').getAttribute('aria-pressed')).toBe('true');

@@ -155,19 +155,16 @@ function Recibo({ recibo, descargar, imprimir, ocupado, iniciarOtro, irAlHistori
           <button type="button" className={boton} disabled={ocupado} onClick={irAlHistorial}>Ir al historial</button>
         </div>}
         <div className="flex flex-wrap items-end gap-2">
-          <label>Formato del PDF
-            <select className="input-dark mt-1" value={formato} onChange={e => setFormato(e.target.value)}>
-              <option value="a4-triple">A4 vertical · tres recibos</option>
-              <option value="carta-triple">Carta vertical · tres recibos</option>
-              <option value="a4-horizontal">A4 horizontal</option>
-              <option value="media-carta">Media carta horizontal</option>
-              <option value="a4-individual">A4 vertical · un recibo</option>
-              <option value="a4-doble">A4 vertical · original y copia</option>
+          <label>Tamaño de papel
+            <select className="input-dark mt-1" aria-describedby="recibo-ejemplares" value={formato} onChange={e => setFormato(e.target.value)}>
+              <option value="a4-triple">A4</option>
+              <option value="carta-triple">Carta</option>
             </select>
           </label>
           <button type="button" className={boton} disabled={ocupado} onClick={() => imprimir(recibo, formato)}>Imprimir recibo</button>
           <button type="button" className={boton} disabled={ocupado} onClick={() => descargar(recibo, formato)}>Descargar PDF</button>
         </div>
+        <p id="recibo-ejemplares" className="text-sm">Ambos tamaños generan tres ejemplares por hoja: Estudiante, Caja y Archivo.</p>
       </div>
     </div>
     <section className="space-y-1">

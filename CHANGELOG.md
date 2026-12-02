@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Selector de papel del recibo de Cobranza — 2026-12-02
+
+El selector «Tamaño de papel» muestra A4 y Carta e indica que ambos generan tres ejemplares por hoja. A4 sigue como opción inicial en la confirmación y el historial. La API conserva las opciones anteriores para sus consumidores. La captura de observaciones generales sigue pendiente.
+
+Pasaron las once pruebas de Cobranza, incluidas las comprobaciones del selector después del cobro y en el detalle del historial. La compilación Vite fue correcta.
+
+---
+
 ## [Preparado] — Diseño del recibo triple de Cobranza — 2026-12-02
 
 El cuerpo del recibo triple dejaba espacio libre a la derecha. El nuevo diseño aprovecha el ancho, integra los rótulos de Estudiante, Caja y Archivo en el pie de cada ejemplar y mejora la distinción del estado cancelado. A4 triple es el formato predeterminado y Carta triple queda disponible. Se conservan el folio, los QR, las guías de corte y el renglón para comentarios a mano.
