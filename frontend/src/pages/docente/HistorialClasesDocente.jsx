@@ -1,8 +1,9 @@
 import { IconoSiga } from '../../components/IconoSiga';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import api from '../../hooks/useApi';
+import { usePeriodo } from '../../context/PeriodoContext';
 
 const POR_PAGINA = 20;
 const ESTADOS = {
@@ -233,9 +234,53 @@ function FilaClase({ clase, reposicion, abierta, onToggle, onDetalle }) {
   );
 }
 
+const columnasGrupo = 'sm:grid-cols-[minmax(0,1fr)_5.75rem_5.75rem_5.75rem_2.5rem]';
+const fechaUltimaSesion = fecha => new Date(`${fecha}T12:00:00Z`).toLocaleDateString('es-MX', {
+  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+}).replaceAll(' de ', ' ');
+
+function GrupoHistorial({ grupo, abierto, alternar, mostrarPeriodo, mostrarTabla }) {
+  const detalleId = useId();
+  const impartidas = grupo.clases.filter(c => c.estado === 'CERRADA' && !c.motivo_no_impartida);
+  const registros = impartidas.reduce((total, c) => total + (c.resumen?.total || 0), 0);
+  const asistieron = impartidas.reduce((total, c) => total + (c.resumen?.presente || 0) + (c.resumen?.retardo || 0) + (c.resumen?.justificada || 0), 0);
+  const asistencia = registros ? Math.round((asistieron / registros) * 100) : null;
+  const fecha = grupo.clases[0].fecha;
+  const cifras = [
+    ['Registradas', grupo.clases.length, ''],
+    ['Impartidas', impartidas.length, verde],
+    ['Asistencia', asistencia == null ? '—' : `${asistencia}%`, secundario],
+  ];
+
+  return <article>
+    <button type="button" aria-expanded={abierto} aria-controls={detalleId} onClick={alternar}
+      className={`grid w-full grid-cols-[repeat(3,minmax(0,1fr))_2.5rem] items-center gap-x-3 gap-y-2 px-3 py-2.5 text-left hover:bg-[var(--surface-panel-soft)] sm:gap-y-0 sm:px-4 ${columnasGrupo} ${foco} ${abierto ? 'bg-[var(--surface-panel-soft)]' : ''}`}>
+      <span className="col-span-3 min-w-0 sm:col-span-1">
+        <span className="block break-words font-semibold">{grupo.nombre}</span>
+        <span className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs ${secundario}`}>
+          {grupo.grupo || <span className={`inline-flex items-center gap-1 font-semibold ${ambar}`}>
+            <IconoSiga tipo="incidente" />Sin grupo asignado
+          </span>}
+          {mostrarPeriodo && <span>· {grupo.periodo || 'Sin periodo registrado'}</span>}
+          <span>· Última sesión: <time dateTime={fecha}>{fechaUltimaSesion(fecha)}</time></span>
+        </span>
+      </span>
+      {cifras.map(([etiqueta, valor, color]) => <span key={etiqueta} className="row-start-2 min-w-0 sm:row-start-auto sm:text-right">
+        <span className={`block text-xs ${secundario} sm:sr-only`}>{etiqueta}</span>
+        <span className={`font-semibold tabular-nums ${color}`}>{valor}</span>
+      </span>)}
+      <span className={`col-start-4 row-start-1 grid size-9 place-items-center justify-self-end rounded-lg border border-[var(--surface-border)] sm:col-start-5 ${secundario}`}>
+        <span className="sr-only">{abierto ? 'Ocultar sesiones' : 'Ver sesiones'}</span><Flecha abierta={abierto} />
+      </span>
+    </button>
+    <div id={detalleId} hidden={!abierto}>{abierto && mostrarTabla(grupo.clases)}</div>
+  </article>;
+}
+
 export default function HistorialClasesDocente() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { periodo: periodoGlobal } = usePeriodo();
   const [clases, setClases] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
@@ -313,6 +358,7 @@ export default function HistorialClasesDocente() {
   })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es-MX') || (a.grupo || '').localeCompare(b.grupo || '', 'es-MX')), [filtradas]);
   const fuente = vista === 'CRONOLOGICA' ? filtradas : grupos;
   const visibles = fuente.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+  const mostrarPeriodoGrupos = grupos.some(grupo => !periodoGlobal?.clave || grupo.periodo !== periodoGlobal.clave);
   const filtrosActivos = [periodo !== 'TODOS', estado !== 'TODOS', filtroEspecial !== 'TODAS', Boolean(desde), Boolean(hasta)].filter(Boolean).length;
   const limpiarFiltros = () => {
     setBusqueda(''); setPeriodo('TODOS'); setEstado('TODOS'); setFiltroEspecial('TODAS'); setDesde(''); setHasta('');
@@ -403,30 +449,18 @@ export default function HistorialClasesDocente() {
               <div className="p-5">
                 <p className="font-semibold">{!clases.length ? 'Aún no tienes sesiones registradas' : busqueda.trim() ? 'No encontramos sesiones que coincidan con tu búsqueda' : 'No hay clases con estos filtros'}</p>
                 {!!clases.length && <p className={`mt-1 text-sm ${secundario}`}>Ajusta o limpia los filtros para ampliar la consulta.</p>}
-              </div> : vista === 'CRONOLOGICA' ? mostrarTabla(visibles) : <div className="divide-y divide-[var(--surface-border)]">{visibles.map(grupo => {
-        const clasesImpartidas = grupo.clases.filter((c) => c.estado === 'CERRADA' && !c.motivo_no_impartida);
-        const cerradas = clasesImpartidas.length;
-        const registros = clasesImpartidas.reduce((total, c) => total + (c.resumen?.total || 0), 0);
-        const asistieron = clasesImpartidas.reduce((total, c) => total + (c.resumen?.presente || 0) + (c.resumen?.retardo || 0) + (c.resumen?.justificada || 0), 0);
-        const asistencia = registros ? Math.round((asistieron / registros) * 100) : null;
-        const abierto = grupoAbierto === grupo.key;
-        return <article key={grupo.key}>
-          <button type="button" aria-expanded={abierto} onClick={() => setGrupoAbierto(abierto ? null : grupo.key)}
-            className={`flex w-full flex-wrap items-center justify-between gap-2 px-3 py-3 text-left hover:bg-[var(--surface-panel-soft)] sm:px-4 ${foco}`}>
-            <div>
-              <h3 className="font-semibold">{grupo.nombre}</h3>
-              <p className={`text-xs ${secundario}`}>{grupo.grupo || 'Inconsistencia: sin grupo asignado'} · {grupo.periodo} · Última sesión: {fechaLarga(grupo.clases[0].fecha)} · La asistencia usa solo listas cerradas</p>
-            </div>
-            <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-xs ${secundario}`}>
-              <span>{textoCantidad(grupo.clases.length, 'sesión registrada', 'sesiones registradas')}</span>
-              <span className={verde}>{textoCantidad(cerradas, 'sesión impartida', 'sesiones impartidas')}</span>
-              <span title={`Porcentaje calculado con las listas de ${cerradas} sesiones impartidas`}>{asistencia == null ? '—' : `${asistencia}%`} asistencia</span>
-              <span>{abierto ? 'Ocultar sesiones' : 'Ver sesiones'}</span><Flecha abierta={abierto} />
-            </div>
-          </button>
-          {abierto && mostrarTabla(grupo.clases)}
-        </article>;
-      })}</div>}
+              </div> : vista === 'CRONOLOGICA' ? mostrarTabla(visibles) : <div className="divide-y divide-[var(--surface-border)]">
+                <p className={`flex items-center gap-2 px-3 py-2 text-xs sm:px-4 ${secundario}`}>
+                  <IconoSiga tipo="servicio" />La asistencia usa solo listas cerradas.
+                </p>
+                <div aria-hidden="true" className={`hidden items-center gap-3 bg-[var(--surface-panel-soft)] px-4 py-2 text-xs font-semibold sm:grid ${columnasGrupo} ${secundario}`}>
+                  <span>Materia y grupo</span><span className="text-right">Registradas</span>
+                  <span className="text-right">Impartidas</span><span className="text-right">Asistencia</span><span />
+                </div>
+                {visibles.map(grupo => <GrupoHistorial key={grupo.key} grupo={grupo} abierto={grupoAbierto === grupo.key}
+                  alternar={() => setGrupoAbierto(grupoAbierto === grupo.key ? null : grupo.key)}
+                  mostrarPeriodo={mostrarPeriodoGrupos} mostrarTabla={mostrarTabla} />)}
+              </div>}
           </div>
           {!error && !cargando && <Paginacion pagina={pagina} total={fuente.length} porPagina={POR_PAGINA}
             onChange={p => { setPagina(p); setAbiertaId(null); }} />}

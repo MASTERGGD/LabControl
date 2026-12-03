@@ -8,6 +8,7 @@ jest.mock('react-router-dom', () => ({
   useSearchParams: () => [new URLSearchParams()],
 }));
 jest.mock('../../components/AdminLayout', () => ({ children }) => <div>{children}</div>);
+jest.mock('../../context/PeriodoContext', () => ({ usePeriodo: () => ({ periodo: { clave: 'SEP-DIC 2026' } }) }));
 jest.mock('../../hooks/useApi', () => ({ get: jest.fn() }));
 
 const motivo = 'Desfile del 20 de noviembre';
@@ -102,4 +103,29 @@ test('un error ofrece reintentar sin mostrar un historial vacío', async () => {
   await act(async () => [...host.querySelectorAll('button')].find(el => el.textContent === 'Reintentar').click());
   expect(host.querySelector('[role="alert"]')).toBeNull();
   expect(host.textContent).toContain('Aún no tienes sesiones registradas');
+});
+
+test('compara grupos y conserva el acceso a una agrupación sin grupo asignado', async () => {
+  const clases = [
+    { ...base, estado: 'CERRADA', motivo_no_impartida: null, resumen: { total: 4, presente: 3 } },
+    { ...base, id: 2, carga: { ...base.carga, grupo: null } },
+  ];
+  await abrirHistorial(clases);
+  await act(async () => [...host.querySelectorAll('button')].find(el => el.textContent === 'Por materia y grupo').click());
+  let grupos = [...host.querySelectorAll('button[aria-controls][aria-expanded="false"]')].filter(el => el.textContent.includes('Ver sesiones'));
+  expect(grupos).toHaveLength(2);
+  expect(grupos.every(el => !el.textContent.includes('SEP-DIC 2026'))).toBe(true);
+  expect(grupos.find(el => el.textContent.includes('7° A')).textContent).toContain('75%');
+  expect(host.textContent.match(/La asistencia usa solo listas cerradas\./g)).toHaveLength(1);
+  const sinGrupo = grupos.find(el => el.textContent.includes('Sin grupo asignado'));
+  await act(async () => sinGrupo.click());
+  expect(sinGrupo.getAttribute('aria-expanded')).toBe('true');
+  expect(document.getElementById(sinGrupo.getAttribute('aria-controls')).textContent).toContain(motivo);
+
+  api.get.mockResolvedValue({ data: [...clases, { ...base, id: 3, carga: { ...base.carga, periodo: 'MAY-AGO 2026' } }] });
+  await act(async () => root.render(<HistorialClasesDocente key="otros-periodos" />));
+  await act(async () => [...host.querySelectorAll('button')].find(el => el.textContent === 'Por materia y grupo').click());
+  grupos = [...host.querySelectorAll('button')].filter(el => el.textContent.includes('Ver sesiones'));
+  expect(grupos.some(el => el.textContent.includes('SEP-DIC 2026'))).toBe(true);
+  expect(grupos.some(el => el.textContent.includes('MAY-AGO 2026'))).toBe(true);
 });
