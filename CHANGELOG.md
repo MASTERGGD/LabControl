@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Tutorías en Mis tutorados — 2026-12-03
+
+Las sesiones se consultaban en tarjetas extensas y las próximas programadas se contaban sin mostrarse. La pestaña ahora tiene indicadores compactos, filtros por estado, fecha y tipo, búsqueda de temas y objetivos grupales y un listado expandible. La consulta de un registro abre el formulario existente, que conserva el bloqueo de edición. Las observaciones y los temas individuales quedan fuera del listado y la búsqueda.
+
+Validación local con 257 pruebas de frontend, 28 pruebas seleccionadas de Tutoría, compilación Vite y Chrome en cinco tamaños y ambos temas. Se verificaron expansión por teclado, estados vacíos y de error, acceso a Agenda, Mi grupo e Informe y edición permitida o bloqueada. Punto de restauración `3c8fa8c`. Pendiente de aprobación visual y publicación.
+
+---
+
 ## [Preparado] — Mi grupo en Mis tutorados — 2026-12-03
 
 La consulta tenía una tabla ancha, cobertura repetida y un detalle de materias que dependía del cursor. Ahora presenta el contexto y los indicadores en una franja compacta, conserva la prioridad original y permite combinar búsqueda, filtros y orden sobre el grupo completo. La cobertura común se muestra una vez y las diferencias aparecen por estudiante. El detalle usa un diálogo accesible y el regreso desde Expediente recupera la consulta y el foco.

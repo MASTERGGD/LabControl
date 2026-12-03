@@ -7,6 +7,7 @@ import { useTheme } from "../../context/ThemeContext";
 import AdminLayout from "../../components/AdminLayout";
 import { IconoSiga } from "../../components/IconoSiga";
 import MiGrupoTutorados from "./MiGrupoTutorados";
+import TutoriasSesiones from "./TutoriasSesiones";
 import SelectDark from "../../components/SelectDark";
 import RegistroSesionTutoria from "./RegistroSesionTutoria";
 import { formatCarrera, formatNombre } from "../../utils/presentacion";
@@ -504,108 +505,6 @@ function TabAgenda({ pendientes, grupos, onRegistrarSesion, onCanalizar }) {
   );
 }
 
-// ─── Tab: Sesiones ────────────────────────────────────────────────────────────
-function TabSesiones({ grupoId, onVer }) {
-  const [sesiones, setSesiones] = useState([]);
-  const [programadas, setProgramadas] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!grupoId) return;
-    setLoading(true);
-    Promise.all([
-      api.get(`/tutoria/sesiones?grupo_tutorado_id=${grupoId}`),
-      api.get(`/tutoria/programaciones?grupo_id=${grupoId}`),
-    ]).then(([s, p]) => {
-      setSesiones(s.data);
-      setProgramadas(p.data);
-    }).catch(() => {}).finally(() => setLoading(false));
-  }, [grupoId]);
-
-  if (loading) return <p className="text-slate-400 text-sm text-center py-8">Cargando sesiones…</p>;
-
-  const prog_vencidas = programadas.filter(p => p.estado === "PROGRAMADA" && p.fecha_programada < todayISOInMexico());
-  const prog_futuras  = programadas.filter(p => p.estado === "PROGRAMADA" && p.fecha_programada >= todayISOInMexico());
-  const prog_ok       = programadas.filter(p => p.estado === "REALIZADA");
-
-  return (
-    <div className="space-y-6">
-      {/* Resumen */}
-      <div className="grid grid-cols-3 gap-3">
-        {[
-          [sesiones.length, "Sesiones registradas", "text-emerald-400"],
-          [prog_vencidas.length, "Programadas vencidas", "text-red-400"],
-          [prog_futuras.length, "Próximas programadas", "text-blue-400"],
-        ].map(([v, l, c]) => (
-          <div key={l} className="bg-slate-800/60 border border-slate-700 rounded-xl p-3 text-center">
-            <p className={`text-2xl font-bold ${v === 0 ? 'text-slate-500' : c}`}>{v}</p>
-            <p className="text-xs mt-0.5" style={{ color: '#9CA3AF' }}>{l}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Programaciones vencidas */}
-      {prog_vencidas.length > 0 && (
-        <div>
-          <p className="text-xs text-red-400 font-medium uppercase tracking-wide mb-2">🚨 Programadas vencidas</p>
-          <div className="space-y-2">
-            {prog_vencidas.map(p => (
-              <div key={p.id} className="bg-red-900/10 border border-red-500/30 rounded-xl px-4 py-2.5 flex justify-between items-center">
-                <div>
-                  <p className="text-sm text-white">{formatDateInMexico(p.fecha_programada)}
-                    <span className="text-slate-400 text-xs ml-2">· {p.tipo_sesion}</span>
-                  </p>
-                  {p.objetivo && <p className="text-xs text-slate-400">{p.objetivo}</p>}
-                </div>
-                <span className="text-xs text-red-400 font-medium">
-                  {Math.floor((new Date() - new Date(p.fecha_programada)) / 86400000)}d de atraso
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Sesiones registradas */}
-      {sesiones.length > 0 && (
-        <div>
-          <p className="text-xs text-emerald-400 font-medium uppercase tracking-wide mb-2">✅ Sesiones registradas</p>
-          <div className="space-y-2">
-            {sesiones.map(s => (
-              <div key={s.id} className="bg-slate-800/60 border border-slate-700/50 rounded-xl px-4 py-3">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <p className="text-sm font-medium text-white">
-                      {formatDateInMexico(s.fecha, { weekday: "long", year: "numeric", month: "long", day: "numeric" })}
-                    </p>
-                    <p className="text-xs text-slate-400 mt-0.5">{s.tipo_sesion} · {s.carga_docente_id ? "Tutoría del horario registrada" : "Sesión registrada"}</p><button onClick={() => onVer(s.id)} className="mt-2 text-sm font-semibold text-emerald-400 underline">Ver tutoría / Editar</button>
-                  </div>
-                  <div className="text-right text-xs">
-                    <p className="text-emerald-400 font-medium">{s.asistentes} asistentes</p>
-                    {s.con_canalizacion > 0 && <p className="text-amber-400">{s.con_canalizacion} canalizaciones</p>}
-                  </div>
-                </div>
-                {s.observaciones_generales && (
-                  <p className="text-xs text-slate-400 mt-1.5 line-clamp-2">{s.observaciones_generales}</p>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {sesiones.length === 0 && prog_vencidas.length === 0 && (
-        <div className="text-center py-8">
-          <p className="text-slate-400 text-sm">No hay sesiones registradas aún.</p>
-          <p className="text-xs mt-1" style={{ color: '#9CA3AF' }}>
-            Usa el botón "Registrar Sesión" del encabezado para capturar tu primera sesión F-DC-07.
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}
-
 // ═══════════════════════════════════════════════════════════════════════════════
 //  PÁGINA PRINCIPAL
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -813,7 +712,7 @@ export default function MisTutorados() {
 
   return (
     <AdminLayout>
-      <div className={`mx-auto w-full min-w-0 text-[color:var(--text-primary)] ${tab === "alumnos" ? "max-w-[1500px]" : ""}`}>
+      <div className={`mx-auto w-full min-w-0 text-[color:var(--text-primary)] ${tab === "alumnos" ? "max-w-[1500px]" : tab === "sesiones" ? "max-w-[1360px]" : ""}`}>
         {/* Encabezado */}
         <div className="flex items-start justify-between mb-4 flex-wrap gap-3">
           <div>
@@ -919,7 +818,7 @@ export default function MisTutorados() {
 
         {/* ── SESIONES ── */}
         {tab === "sesiones" && grupoSel && (
-          <TabSesiones grupoId={grupoSel.id} onVer={abrirSesion} />
+          <TutoriasSesiones key={grupoSel.id} grupoId={grupoSel.id} periodo={grupoSel.periodo} onVer={abrirSesion} />
         )}
 
         {/* ── INFORME BIMESTRAL ── */}
