@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Consulta de alumnos en Seguimiento de grupos — 2026-12-03
+
+Se compactaron el contexto del grupo y los cuatro indicadores. La tabla conserva sus columnas y ofrece encabezado fijo dentro de su área de desplazamiento. En móvil se conservan las tarjetas y las acciones. Búsqueda, filtros y ordenamiento usan todos los alumnos del grupo, con el orden original como punto de partida. El denominador común se muestra en la cabecera. La exportación y las acciones conservan sus rutas y condiciones.
+
+Pasaron cinco pruebas de frontend y la compilación. Chrome verificó un grupo simulado de 41 alumnos en tres resoluciones de escritorio y en móvil, a escalas equivalentes a 100 % y 125 %, en ambos temas. Se comprobaron los flujos de justificación, expediente y exportación, las vistas vacías, el periodo cerrado y la recuperación de un 503. Pendiente confirmar el despliegue.
+
+---
+
 ## [Preparado] — Refinamientos visuales de Mis pendientes — 2026-12-03
 
 Se compactan los espacios de las tarjetas sin ampliar el ancho máximo. «Sin registro» recupera el ámbar, «Puedo resolver ahora» se distingue en verde y los plazos incluyen un icono. Las fechas y programas se presentan con capitalización legible y las siglas se conservan. Los cambios se limitan a la presentación.
