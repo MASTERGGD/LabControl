@@ -1,8 +1,6 @@
 import datetime
 import io
 import re
-from xml.sax.saxutils import escape
-from pathlib import Path
 from zoneinfo import ZoneInfo
 from typing import Optional
 
@@ -12,12 +10,6 @@ import openpyxl
 from openpyxl.formatting.rule import CellIsRule
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import letter
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.enums import TA_CENTER, TA_LEFT
-from reportlab.lib.units import cm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -51,6 +43,7 @@ from services.revision_sesion import autorizaciones_vigentes, vincular_captura_a
 from services.calendario_academico import PLAZO_CAPTURA_EXTEMPORANEA, estado_fecha_academica
 from services.requerimientos import cancelar_requerimientos_pendientes
 from services.registro_asistencia_pdf import generar_registro_asistencia
+from services.reporte_individual_asistencia_pdf import generar_reporte_individual_asistencia
 
 
 router = APIRouter(prefix="/docencia", tags=["Módulo docente"])
@@ -2764,6 +2757,10 @@ def justificar_faltas_multiples(
     }
 
 
+def _porcentaje_asistencia_individual(presente, retardo, justificada, total):
+    return round(((presente + retardo + justificada) / total * 100) if total else 0, 1)
+
+
 @router.get("/seguimiento/{carga_id}/alumnos/{alumno_id}")
 def ficha_alumno_docente(
     carga_id: int,
@@ -2803,7 +2800,6 @@ def ficha_alumno_docente(
         SeguimientoAlumnoDocente.docente_id == current_user.id,
     ).order_by(SeguimientoAlumnoDocente.creado_en.desc()).all()
     total = len(asistencias)
-    asistio = conteos["presente"] + conteos["retardo"] + conteos["justificada"]
     seguimiento = seguimiento_grupo(carga_id, db, current_user)
     alertas = next(
         (fila["alertas"] for fila in seguimiento["alumnos"] if fila["alumno_id"] == alumno.id),
@@ -2816,7 +2812,9 @@ def ficha_alumno_docente(
             "carrera": alumno.carrera, "cuatrimestre": alumno.cuatrimestre, "grupo": alumno.grupo,
         },
         "carga": _serializar_carga(carga, db),
-        "resumen": {**conteos, "total": total, "porcentaje_asistencia": round((asistio / total * 100) if total else 0, 1)},
+        "resumen": {**conteos, "total": total, "porcentaje_asistencia": _porcentaje_asistencia_individual(
+            conteos["presente"], conteos["retardo"], conteos["justificada"], total,
+        )},
         "alertas": alertas,
         "asistencias": asistencias,
         "registros": [{
@@ -2856,10 +2854,10 @@ def exportar_resumen_asistencia_alumno(
     clases = db.query(ClaseDocente).filter(
         ClaseDocente.carga_docente_id.in_(carga_ids),
     ).order_by(ClaseDocente.fecha.desc(), ClaseDocente.id.desc()).all()
-    hoy = _ahora_mx().date()
-    limite_30_dias = hoy - datetime.timedelta(days=30)
+    generado = _ahora_mx()
+    limite_30_dias = generado.date() - datetime.timedelta(days=30)
     sesiones = []
-    conteos = {estado: 0 for estado in ESTADOS_ASISTENCIA}
+    conteos = {clave: 0 for clave in ESTADOS_ASISTENCIA}
     for clase in clases:
         asistencia = next((item for item in clase.asistencias if item.alumno_id == alumno.id), None)
         if not asistencia:
@@ -2870,248 +2868,36 @@ def exportar_resumen_asistencia_alumno(
             continue
         if fecha_hasta and clase.fecha > fecha_hasta:
             continue
-        if estado != "TODOS" and asistencia.estado != estado:
-            continue
         conteos[asistencia.estado] += 1
-        sesiones.append((clase, asistencia))
+        if estado == "TODOS" or asistencia.estado == estado:
+            sesiones.append((clase, asistencia))
 
     if not sesiones:
         raise HTTPException(404, "No hay sesiones que coincidan con los filtros seleccionados")
 
-    salida = io.BytesIO()
-    verde = colors.HexColor("#08745A")
-    verde_claro = colors.HexColor("#E8F4F0")
-    azul = colors.HexColor("#18324B")
-    gris = colors.HexColor("#475569")
-    borde = colors.HexColor("#D8E2E8")
-    ancho, alto = letter
-    margen_lateral = 1.45 * cm
-    ancho_disponible = ancho - 2 * margen_lateral
-    logo_path = Path(__file__).resolve().parent.parent / "assets" / "tutoria" / "utecan_logo.jpg"
-
-    def encabezado_pie(canvas, doc):
-        canvas.saveState()
-        if logo_path.exists():
-            canvas.drawImage(
-                str(logo_path), margen_lateral, alto - 1.38 * cm,
-                width=4.0 * cm, height=1.18 * cm,
-                preserveAspectRatio=True, mask="auto",
-            )
-        canvas.setFillColor(verde)
-        canvas.setFont("Helvetica-Bold", 9)
-        canvas.drawRightString(ancho - margen_lateral, alto - 0.66 * cm, "SEGUIMIENTO ACADÉMICO")
-        canvas.setFillColor(gris)
-        canvas.setFont("Helvetica", 7.5)
-        canvas.drawRightString(ancho - margen_lateral, alto - 0.98 * cm, "REPORTE INDIVIDUAL")
-        canvas.setStrokeColor(borde)
-        canvas.setLineWidth(1)
-        canvas.line(margen_lateral, alto - 1.5 * cm, ancho - margen_lateral, alto - 1.5 * cm)
-        canvas.setFillColor(gris)
-        canvas.setFont("Helvetica", 7.5)
-        canvas.drawString(margen_lateral, 0.78 * cm, "Documento informativo · Seguimiento académico · UTECAN")
-        canvas.drawRightString(ancho - margen_lateral, 0.78 * cm, f"Página {doc.page}")
-        canvas.restoreState()
-
-    doc = SimpleDocTemplate(
-        salida, pagesize=letter,
-        leftMargin=margen_lateral, rightMargin=margen_lateral,
-        topMargin=1.75 * cm, bottomMargin=1.45 * cm,
-        title="Resumen individual de asistencia",
-        author="SIGA · UTECAN",
-        subject="Seguimiento académico individual",
-    )
-    estilos = getSampleStyleSheet()
-    estilos.add(ParagraphStyle(
-        name="ReporteTitulo", parent=estilos["Title"], fontName="Helvetica-Bold",
-        fontSize=17, leading=21, textColor=azul, alignment=TA_CENTER, spaceAfter=3,
-    ))
-    estilos.add(ParagraphStyle(
-        name="ReporteSubtitulo", parent=estilos["Normal"], fontSize=8.5,
-        leading=12, textColor=gris, spaceAfter=10,
-    ))
-    estilos.add(ParagraphStyle(
-        name="ReporteMeta", parent=estilos["Normal"], fontSize=8.5,
-        leading=12, textColor=azul,
-    ))
-    estilos.add(ParagraphStyle(
-        name="ReporteTabla", parent=estilos["Normal"], fontSize=8,
-        leading=11, textColor=azul,
-    ))
-    estilos.add(ParagraphStyle(
-        name="ReporteDato", parent=estilos["Normal"], fontName="Helvetica-Bold",
-        fontSize=9.3, leading=12, textColor=azul,
-    ))
-    estilos.add(ParagraphStyle(
-        name="ReporteEtiqueta", parent=estilos["Normal"], fontName="Helvetica-Bold",
-        fontSize=6.8, leading=8, textColor=gris,
-    ))
-    estilos.add(ParagraphStyle(
-        name="ReporteHorario", parent=estilos["Normal"], fontSize=7.6,
-        leading=10, textColor=azul, splitLongWords=0,
-    ))
-    estilos.add(ParagraphStyle(
-        name="ReporteTablaCabeza", parent=estilos["Normal"], fontName="Helvetica-Bold",
-        fontSize=8, leading=10, textColor=colors.white,
-    ))
-    estilos.add(ParagraphStyle(
-        name="ReporteNota", parent=estilos["Normal"], fontSize=7.5,
-        leading=10, textColor=gris,
-    ))
-    estilos.add(ParagraphStyle(
-        name="ReporteKpi", parent=estilos["Normal"], fontName="Helvetica-Bold",
-        fontSize=13, leading=16, textColor=verde, alignment=TA_CENTER,
-    ))
-    estilos.add(ParagraphStyle(
-        name="ReporteKpiLabel", parent=estilos["Normal"], fontSize=7,
-        leading=9, textColor=gris, alignment=TA_CENTER,
-    ))
-    tonos_estado = {
-        "PRESENTE": ("Presente", colors.HexColor("#08745A"), colors.HexColor("#E8F4F0")),
-        "FALTA": ("Falta", colors.HexColor("#B42318"), colors.HexColor("#FEF0EF")),
-        "RETARDO": ("Retardo", colors.HexColor("#9A5B00"), colors.HexColor("#FFF6E5")),
-        "JUSTIFICADA": ("Justificada", colors.HexColor("#175CD3"), colors.HexColor("#EFF6FF")),
-    }
-    for clave, (_, color_texto, _) in tonos_estado.items():
-        estilos.add(ParagraphStyle(
-            name=f"ReporteEstado{clave}", parent=estilos["ReporteTabla"],
-            fontName="Helvetica-Bold", textColor=color_texto,
-        ))
-
-    def corregir_acentos_es(valor):
-        texto = str(valor or "")
-        correcciones = {
-            "presentacion": "presentación", "visualizacion": "visualización",
-            "matematicas": "matemáticas", "programacion": "programación",
-            "integracion": "integración", "evaluacion": "evaluación",
-            "investigacion": "investigación", "aplicacion": "aplicación",
-            "practica": "práctica", "analisis": "análisis",
-            "introduccion": "introducción", "sesion": "sesión",
-        }
-        for sin_tilde, con_tilde in correcciones.items():
-            patron = re.compile(rf"\b{sin_tilde}\b", re.IGNORECASE)
-            texto = patron.sub(lambda m: con_tilde.upper() if m.group(0).isupper()
-                               else con_tilde.capitalize() if m.group(0)[0].isupper()
-                               else con_tilde, texto)
-        return texto
-
-    def parrafo(valor, estilo="ReporteTabla"):
-        texto = escape(corregir_acentos_es("—" if valor is None else valor)).replace("\n", "<br/>")
-        return Paragraph(texto or "—", estilos[estilo])
-
-    nombre_alumno = f"{alumno.apellido_paterno} {alumno.apellido_materno or ''} {alumno.nombres}".strip().title()
-    nombre_docente = (current_user.nombre or "—").strip().title()
-    nombre_docente = re.sub(r"\b(Mtro|Mtra|Dr|Dra)\.(?=\S)", r"\1. ", nombre_docente)
-    nombre_materia = (carga.actividad_nombre or "—").strip()
-    if re.match(r"(?i)^aprendizaje profundo\b", nombre_materia):
-        nombre_materia = re.sub(r"(?i)\s+deep learning\s*$", "", nombre_materia).strip()
-    periodo = carga.periodo.clave if carga.periodo else "—"
-    grupo = (
-        f"{carga.grupo_academico.cuatrimestre}° {carga.grupo_academico.grupo}"
-        if carga.grupo_academico else "—"
-    )
-    fecha_emision = _ahora_mx().strftime("%d/%m/%Y")
-    rango = "Últimos 30 días" if periodo_fecha == "30_DIAS" else "Todo el periodo"
+    rango = "Todo el periodo escolar"
+    if periodo_fecha == "30_DIAS":
+        rango = f"Últimos 30 días (desde {limite_30_dias:%d/%m/%Y})"
+    elif fecha_desde or fecha_hasta:
+        rango = "Rango personalizado"
     if fecha_desde:
-        rango += f" · desde {fecha_desde.strftime('%d/%m/%Y')}"
+        rango += f" · desde {fecha_desde:%d/%m/%Y}"
     if fecha_hasta:
-        rango += f" · hasta {fecha_hasta.strftime('%d/%m/%Y')}"
-    if estado != "TODOS":
-        rango += f" · {estado.lower().capitalize()}"
+        rango += f" · hasta {fecha_hasta:%d/%m/%Y}"
 
-    resumen = [
-        [parrafo("RESUMEN INDIVIDUAL DE ASISTENCIA", "ReporteTitulo")],
-        [parrafo("Documento informativo para acompañamiento académico del alumno.", "ReporteSubtitulo")],
-    ]
-    ficha = Table([
-        [parrafo("ALUMNO", "ReporteEtiqueta"), parrafo("MATRÍCULA", "ReporteEtiqueta")],
-        [parrafo(nombre_alumno, "ReporteDato"), parrafo(alumno.matricula or "—", "ReporteDato")],
-        [parrafo("MATERIA", "ReporteEtiqueta"), parrafo("GRUPO · PERIODO", "ReporteEtiqueta")],
-        [parrafo(nombre_materia, "ReporteDato"), parrafo(f"{grupo} · {periodo}", "ReporteDato")],
-        [parrafo("DOCENTE", "ReporteEtiqueta"), parrafo("FECHA DE EMISIÓN", "ReporteEtiqueta")],
-        [parrafo(nombre_docente, "ReporteDato"), parrafo(fecha_emision, "ReporteDato")],
-    ], colWidths=[ancho_disponible * (10.1 / 17.3), ancho_disponible * (7.2 / 17.3)], hAlign="LEFT")
-    ficha.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F5F8FA")),
-        ("BOX", (0, 0), (-1, -1), 0.6, borde),
-        ("INNERGRID", (0, 0), (-1, -1), 0.35, borde),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 9), ("RIGHTPADDING", (0, 0), (-1, -1), 9),
-        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-    ]))
-
-    kpi_labels = [
-        ("Sesiones", len(sesiones)), ("Presentes", conteos["PRESENTE"]),
-        ("Faltas", conteos["FALTA"]), ("Retardos", conteos["RETARDO"]),
-        ("Justificadas", conteos["JUSTIFICADA"]),
-    ]
-    kpis = Table([
-        [parrafo(valor, "ReporteKpi") for _, valor in kpi_labels],
-        [parrafo(etiqueta, "ReporteKpiLabel") for etiqueta, _ in kpi_labels],
-    ], colWidths=[ancho_disponible / 5] * 5, hAlign="LEFT")
-    kpis.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), verde_claro),
-        ("BOX", (0, 0), (-1, -1), 0.6, borde),
-        ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.white),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, 0), 7), ("BOTTOMPADDING", (0, 0), (-1, 0), 1),
-        ("TOPPADDING", (0, 1), (-1, 1), 1), ("BOTTOMPADDING", (0, 1), (-1, 1), 7),
-    ]))
-
-    horarios = {
-        f"{carga_item.hora_inicio}–{carga_item.hora_fin}"
-        for clase, _ in sesiones
-        if (carga_item := clase.carga).hora_inicio and carga_item.hora_fin
+    ficha = {
+        "estudiante": f"{alumno.apellido_paterno} {alumno.apellido_materno or ''} {alumno.nombres}".strip(),
+        "matricula": alumno.matricula,
+        "asignatura": carga.actividad_nombre,
+        "grupo": f"{carga.grupo_academico.cuatrimestre}° {carga.grupo_academico.grupo}" if carga.grupo_academico else None,
+        "docente": current_user.nombre,
+        "periodo": carga.periodo.clave if carga.periodo else None,
+        "programa": alumno.carrera,
     }
-    mostrar_horario = len(horarios) > 1
-    ancho_disponible_cm = ancho_disponible / cm
-    anchos = (
-        [2.5, 3.1, 2.2, ancho_disponible_cm - 7.8]
-        if mostrar_horario else [2.4, 2.4, ancho_disponible_cm - 4.8]
+    porcentaje = _porcentaje_asistencia_individual(
+        conteos["PRESENTE"], conteos["RETARDO"], conteos["JUSTIFICADA"], sum(conteos.values()),
     )
-    encabezados = ["FECHA"] + (["HORARIO"] if mostrar_horario else []) + ["ESTADO", "TEMA Y ACTIVIDAD"]
-    filas = [[parrafo(texto, "ReporteTablaCabeza") for texto in encabezados]]
-    for clase, asistencia in sesiones:
-        contenido = [f"<b>Tema:</b> {escape(corregir_acentos_es(clase.tema_impartido or 'Sin tema registrado'))}"]
-        if clase.actividades_realizadas:
-            contenido.append(f"<b>Actividad:</b> {escape(corregir_acentos_es(clase.actividades_realizadas)).replace(chr(10), '<br/>')}")
-        if clase.tarea_asignada:
-            contenido.append(f"<b>Trabajo asignado:</b> {escape(corregir_acentos_es(clase.tarea_asignada)).replace(chr(10), '<br/>')}")
-        if clase.tema_pendiente:
-            contenido.append(f"<b>Para retomar:</b> {escape(corregir_acentos_es(clase.tema_pendiente)).replace(chr(10), '<br/>')}")
-        fila = [parrafo(clase.fecha.strftime("%d/%m/%Y"))]
-        if mostrar_horario:
-            fila.append(parrafo(f"{clase.carga.hora_inicio or '—'} – {clase.carga.hora_fin or '—'}", "ReporteHorario"))
-        texto_estado = tonos_estado[asistencia.estado][0]
-        fila.extend([
-            Paragraph(escape(texto_estado), estilos[f"ReporteEstado{asistencia.estado}"]),
-            Paragraph("<br/>".join(contenido), estilos["ReporteTabla"]),
-        ])
-        filas.append(fila)
-    tabla_sesiones = Table(filas, colWidths=[medida * cm for medida in anchos], repeatRows=1, hAlign="LEFT")
-    estilo_tabla_sesiones = [
-        ("BACKGROUND", (0, 0), (-1, 0), verde),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F7F9FB")]),
-        ("GRID", (0, 0), (-1, -1), 0.45, borde),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 7), ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-        ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-    ]
-    columna_estado = 2 if mostrar_horario else 1
-    for numero_fila, (_, asistencia) in enumerate(sesiones, start=1):
-        estilo_estado = tonos_estado[asistencia.estado]
-        estilo_tabla_sesiones.append(("BACKGROUND", (columna_estado, numero_fila), (columna_estado, numero_fila), estilo_estado[2]))
-    tabla_sesiones.setStyle(TableStyle(estilo_tabla_sesiones))
-    contenido_pdf = [
-        Spacer(1, 0.15 * cm), resumen[0][0], resumen[1][0], ficha,
-        Spacer(1, 0.3 * cm),
-        Paragraph(f"<b>Periodo consultado:</b> {escape(rango)}", estilos["ReporteMeta"]),
-        Spacer(1, 0.2 * cm), kpis, Spacer(1, 0.4 * cm),
-        parrafo("Detalle de sesiones", "Heading2"), Spacer(1, 0.12 * cm), tabla_sesiones,
-        Spacer(1, 0.3 * cm),
-    ]
-    doc.build(contenido_pdf, onFirstPage=encabezado_pie, onLaterPages=encabezado_pie)
-    salida.seek(0)
+    salida = generar_reporte_individual_asistencia(ficha, conteos, porcentaje, sesiones, rango, estado, generado)
     nombre_archivo = _nombre_archivo(f"Resumen_Asistencia_{alumno.matricula}_{carga.actividad_nombre}")
     return StreamingResponse(
         salida,

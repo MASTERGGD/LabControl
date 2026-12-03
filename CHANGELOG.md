@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Reporte individual de asistencia — 2026-12-03
+
+El PDF filtrado confundía las filas incluidas con el total de sesiones. El resumen ahora abarca el periodo o rango de fechas consultado y el filtro de estado solo selecciona el detalle. El PDF utiliza el cálculo del expediente, muestra los ceros y conserva los textos académicos como fueron capturados. Mantiene el alcance autorizado del reporte para compartir con el estudiante.
+
+Se reutilizan los márgenes, el logotipo, la paleta y la numeración del Registro de asistencia sin modificar ese documento. Una futura intervención puede extraer el encabezado y los estilos comunes a un módulo documental compartido. Pasaron la prueba de descarga autenticada y las comprobaciones locales de conteos, rangos, falta de coincidencias, nombres largos y paginación con texto extenso. Se revisaron muestras a color y en escala de grises. Pendiente de aprobación visual e impresión física.
+
+---
+
 ## [Preparado] — Expediente académico docente — 2026-12-03
 
 La ficha usaba todo el ancho y mostraba siempre el rango de fechas. Ahora tiene encabezado y métricas compactos, contexto institucional, pestañas accesibles y estados vacíos diferenciados. Los seguimientos abiertos permanecen visibles con filtros históricos. El regreso al grupo recupera la consulta y enfoca el acceso al estudiante. El diálogo de registro muestra los campos del tipo elegido y los errores de guardado en el formulario.

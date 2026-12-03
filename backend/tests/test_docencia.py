@@ -404,6 +404,15 @@ def test_flujo_horario_clase_y_asistencia(client, db, monkeypatch):
     assert exportado.headers["content-disposition"].startswith('attachment; filename="Registro_asistencia_')
     assert exportado.content.startswith(b"%PDF-")
 
+    exportacion_individual = f"/docencia/seguimiento/{carga_id}/alumnos/{clase['alumnos'][0]['alumno_id']}/asistencia.pdf"
+    individual = client.get(exportacion_individual, params={"estado": "FALTA"}, headers=headers)
+    assert individual.status_code == 200, individual.text
+    assert individual.headers["content-type"] == "application/pdf"
+    assert individual.content.startswith(b"%PDF-")
+    sin_filas = client.get(exportacion_individual, params={"estado": "RETARDO"}, headers=headers)
+    assert sin_filas.status_code == 404
+    assert client.get(exportacion_individual).status_code == 401
+
     bloqueada = client.patch(
         f"/docencia/clases/{clase['id']}/asistencia/{asistencia_id}",
         json={"estado": "PRESENTE"},
