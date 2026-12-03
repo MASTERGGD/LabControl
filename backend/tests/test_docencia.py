@@ -398,6 +398,12 @@ def test_flujo_horario_clase_y_asistencia(client, db, monkeypatch):
     assert cerrada.json()["bitacora"]["tema_impartido"] == "Consultas y relaciones"
     assert cerrada.json()["bitacora"]["avance_planeacion"] == 85
 
+    exportado = client.get(f"/docencia/clases/{clase['id']}/exportar.pdf", headers=headers)
+    assert exportado.status_code == 200, exportado.text
+    assert exportado.headers["content-type"] == "application/pdf"
+    assert exportado.headers["content-disposition"].startswith('attachment; filename="Registro_asistencia_')
+    assert exportado.content.startswith(b"%PDF-")
+
     bloqueada = client.patch(
         f"/docencia/clases/{clase['id']}/asistencia/{asistencia_id}",
         json={"estado": "PRESENTE"},

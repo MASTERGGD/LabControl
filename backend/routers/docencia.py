@@ -13,7 +13,7 @@ from openpyxl.formatting.rule import CellIsRule
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import letter, landscape
+from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.units import cm
@@ -50,6 +50,7 @@ from services.tutoria_sync import grupo_tutoria_para_academico
 from services.revision_sesion import autorizaciones_vigentes, vincular_captura_autorizada
 from services.calendario_academico import PLAZO_CAPTURA_EXTEMPORANEA, estado_fecha_academica
 from services.requerimientos import cancelar_requerimientos_pendientes
+from services.registro_asistencia_pdf import generar_registro_asistencia
 
 
 router = APIRouter(prefix="/docencia", tags=["Módulo docente"])
@@ -3372,43 +3373,20 @@ def exportar_clase_pdf(
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(get_current_user),
 ):
-    """Genera una lista de asistencia imprimible para una sesión docente."""
+    """Genera un registro de asistencia imprimible para una sesión docente."""
     clase = db.query(ClaseDocente).join(CargaDocente).filter(
         ClaseDocente.id == clase_id,
         CargaDocente.docente_id == current_user.id,
     ).first()
     if not clase:
         raise HTTPException(404, "Clase no encontrada")
-    salida = io.BytesIO()
-    doc = SimpleDocTemplate(salida, pagesize=landscape(letter), leftMargin=1.2 * cm, rightMargin=1.2 * cm, topMargin=1.2 * cm, bottomMargin=1.2 * cm)
-    estilos = getSampleStyleSheet()
-    carga = clase.carga
-    serializada = _serializar_clase(clase)
-    materia = escape(carga.actividad_nombre or "—")
-    grupo_texto = escape(serializada["carga"]["grupo"] or "—")
-    docente_texto = escape(carga.docente.nombre if carga.docente else "—")
-    espacio_texto = escape(serializada["carga"]["espacio_nombre"] or "—")
-    contenido = [
-        Paragraph("SIGA · Lista de asistencia", estilos["Title"]),
-        Paragraph(f"<b>Materia:</b> {materia} &nbsp;&nbsp; <b>Grupo:</b> {grupo_texto} &nbsp;&nbsp; <b>Fecha:</b> {clase.fecha.strftime('%d/%m/%Y')}", estilos["Normal"]),
-        Paragraph(f"<b>Docente:</b> {docente_texto} &nbsp;&nbsp; <b>Horario:</b> {carga.hora_inicio}–{carga.hora_fin} &nbsp;&nbsp; <b>Espacio:</b> {espacio_texto}", estilos["Normal"]),
-        Spacer(1, 0.35 * cm),
-    ]
-    filas = [["N.º", "Matrícula", "Alumno", "Estado", "Observación", "Firma"]]
-    for indice, asistencia in enumerate(sorted(clase.asistencias, key=lambda a: (a.alumno.apellido_paterno, a.alumno.nombres)), 1):
-        alumno = asistencia.alumno
-        filas.append([indice, alumno.matricula, f"{alumno.apellido_paterno} {alumno.apellido_materno} {alumno.nombres}".strip(), asistencia.estado, asistencia.observacion or "", ""])
-    tabla = Table(filas, repeatRows=1, colWidths=[1.1 * cm, 2.8 * cm, 7.3 * cm, 2.7 * cm, 7.2 * cm, 4.2 * cm])
-    tabla.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#047857")), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 8),
-        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#94A3B8")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F1F5F9")]),
-    ]))
-    contenido.extend([tabla, Spacer(1, 0.5 * cm), Paragraph("Firma del docente: ______________________________________________", estilos["Normal"])])
-    doc.build(contenido)
-    salida.seek(0)
-    nombre = _nombre_archivo(f"Lista_{carga.actividad_nombre}_{clase.fecha.isoformat()}")
+    sesion = _serializar_clase(clase)
+    alumnos = {alumno["asistencia_id"]: alumno for alumno in sesion["alumnos"]}
+    asistencias = sorted(clase.asistencias, key=lambda a: (a.alumno.apellido_paterno, a.alumno.nombres))
+    sesion["alumnos"] = [alumnos[asistencia.id] for asistencia in asistencias]
+    docente = clase.carga.docente
+    salida = generar_registro_asistencia(sesion, docente.nombre if docente else None)
+    nombre = _nombre_archivo(f"Registro_asistencia_{clase.carga.actividad_nombre}_{clase.fecha.isoformat()}")
     return StreamingResponse(salida, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{nombre}.pdf"'})
 
 

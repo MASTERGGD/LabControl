@@ -152,7 +152,7 @@ test('presenta los datos y acciones de la sesión agrupada sin repetir el tema v
   const detalle = detalleDe(filas[0]);
   expect(detalle.textContent).not.toContain('Tema breve');
   for (const texto of ['Detalle de la sesión', '75%', 'Ejercicio grupal', 'Captura extemporánea',
-    'Captura registrada después del horario', 'Ajuste validado', 'Descargar lista PDF', 'Ver registro completo']) {
+    'Captura registrada después del horario', 'Ajuste validado', 'Descargar asistencia PDF', 'Ver registro completo']) {
     expect(detalle.textContent).toContain(texto);
   }
   expect([...detalle.querySelectorAll('[aria-label="Resumen de asistencia"] dd')].map(el => el.textContent)).toEqual(['7', '1', '1', '1']);

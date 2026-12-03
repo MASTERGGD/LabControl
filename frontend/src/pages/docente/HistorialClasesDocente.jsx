@@ -153,7 +153,7 @@ function FilaClase({ clase, reposicion, abierta, onToggle, onDetalle, agrupada }
     const { data, headers } = await api.get(`/docencia/clases/${clase.id}/exportar.pdf`, { responseType: 'blob' });
     const enlace = document.createElement('a');
     enlace.href = URL.createObjectURL(data);
-    enlace.download = headers['content-disposition']?.match(/filename="?([^";]+)"?/i)?.[1] || `lista_${clase.fecha}.pdf`;
+    enlace.download = headers['content-disposition']?.match(/filename="?([^";]+)"?/i)?.[1] || `registro_asistencia_${clase.fecha}.pdf`;
     enlace.click();
     URL.revokeObjectURL(enlace.href);
   };
@@ -265,7 +265,7 @@ function FilaClase({ clase, reposicion, abierta, onToggle, onDetalle, agrupada }
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(220px,0.65fr)_auto] lg:items-start">
             <div className="space-y-2 text-sm"><div><h4 className="text-sm font-semibold">Registro de la sesión</h4><p className="mt-1 whitespace-pre-wrap break-words font-medium text-slate-200">{tema}</p></div><p className="text-[color:var(--text-secondary)]"><span className="text-[color:var(--text-secondary)]">Periodo:</span> {clase.carga.periodo || '—'}</p><p className="text-[color:var(--text-secondary)]"><span className="text-[color:var(--text-secondary)]">Cumplimiento de lo planeado para la sesión:</span> {clase.bitacora?.avance_planeacion != null ? `${clase.bitacora.avance_planeacion}%` : 'Sin registrar'}</p>{clase.es_extemporanea && <p className="rounded-lg bg-blue-500/[0.07] p-2 text-blue-200"><span className="font-semibold">Captura extemporánea:</span> {clase.motivo_extemporaneo || 'Sin motivo registrado'}</p>}{requiereRevision && <p className="rounded-lg bg-amber-500/10 p-2 text-amber-200">La sesión está cerrada como impartida, pero el tema registrado indica que no hubo clase. Abre el registro y usa “Marcar no impartida”, o corrige el tema si fue un error de captura.</p>}{grupoNoVinculado && <p className="rounded-lg bg-amber-500/10 p-2 text-amber-200">Esta carga histórica perdió el vínculo formal con el grupo{r.total ? `, aunque conserva ${r.total} alumnos en la lista` : ''}. No significa que los alumnos no tengan grupo.</p>}{nota && <p className="text-amber-300"><span className="font-semibold">Nota:</span> {nota}</p>}</div>
             <div className="grid grid-cols-4 gap-2 text-center">{[['Presentes', r.presente || 0, 'text-emerald-400'], ['Faltas', r.falta || 0, 'text-red-400'], ['Retardos', r.retardo || 0, 'text-amber-400'], ['Justif.', r.justificada || 0, 'text-cyan-400']].map(([label, value, tone]) => <div key={label} className="rounded-xl bg-white/[0.04] px-2 py-2"><b className={`block ${tone}`}>{value}</b><span className="text-xs text-[color:var(--text-secondary)]">{label}</span></div>)}</div>
-            <div className="flex flex-col gap-2">{clase.practicas?.map(p=><a key={p.practica_id} href={p.practica_url} className="text-sm font-semibold text-blue-400">Ver práctica: {p.practica_titulo}</a>)}<button onClick={onDetalle} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500">Ver registro completo</button><button onClick={exportarPdf} className="rounded-xl border border-white/10 px-4 py-2 text-xs font-semibold text-[color:var(--text-secondary)]">Descargar lista PDF</button></div>
+            <div className="flex flex-col gap-2">{clase.practicas?.map(p=><a key={p.practica_id} href={p.practica_url} className="text-sm font-semibold text-blue-400">Ver práctica: {p.practica_titulo}</a>)}<button onClick={onDetalle} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500">Ver registro completo</button><button onClick={exportarPdf} className="rounded-xl border border-white/10 px-4 py-2 text-xs font-semibold text-[color:var(--text-secondary)]">Descargar asistencia PDF</button></div>
           </div>
           )}
           {!agrupada && !noImpartida && (actividades || trabajoAsignado || temaPendiente) && (
@@ -296,7 +296,7 @@ function FilaClase({ clase, reposicion, abierta, onToggle, onDetalle, agrupada }
           {agrupada && !noImpartida && <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--surface-border)] pt-3">
             {clase.practicas?.map(p => <a key={p.practica_id} href={p.practica_url} className={`break-words text-sm font-semibold ${verde} ${foco}`}>Ver práctica: {p.practica_titulo}</a>)}
             <div className="ml-auto flex flex-wrap justify-end gap-2">
-              <button type="button" onClick={exportarPdf} className={boton}><IconoSiga tipo="descarga" />Descargar lista PDF</button>
+              <button type="button" onClick={exportarPdf} className={boton}><IconoSiga tipo="descarga" />Descargar asistencia PDF</button>
               <button type="button" onClick={onDetalle} className={`${boton} bg-emerald-700 text-[#fff] hover:bg-emerald-800`}>Ver registro completo</button>
             </div>
           </div>}

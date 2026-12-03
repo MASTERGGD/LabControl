@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — PDF de registro de asistencia — 2026-12-03
+
+La lista exportada tenía poca jerarquía visual. El nuevo registro usa Carta vertical, encabezado institucional, resumen de asistencia, tabla con encabezados repetidos, observaciones y firmas. Conserva el origen de los datos y los permisos de la descarga de Historial de clases.
+
+Se verificaron la descarga autenticada, siete pruebas de frontend y la compilación Vite. Se generaron muestras para 5, 16, 30 y 45 estudiantes y se revisó su legibilidad en color y escala de grises. La suite general de Docencia registró tres fallos en pruebas de horario, seguimiento y periodo escolar. Pendiente de aprobación visual y prueba de impresión física.
+
+---
+
 ## [Preparado] — Detalle de sesión en Historial por materia y grupo — 2026-12-03
 
 La tabla agrupada muestra Espacio en lugar de repetir materia y grupo. El detalle separa datos académicos, asistencia, condiciones históricas, correcciones y acciones. Los ceros se muestran en tono neutro. Se conserva el tema completo cuando el resumen queda recortado. Las sesiones agrupadas usan el desplazamiento de la página y la vista cronológica conserva el anterior.
