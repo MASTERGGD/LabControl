@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Refinamientos visuales de Mis pendientes — 2026-12-03
+
+Se compactan los espacios de las tarjetas sin ampliar el ancho máximo. «Sin registro» recupera el ámbar, «Puedo resolver ahora» se distingue en verde y los plazos incluyen un icono. Las fechas y programas se presentan con capitalización legible y las siglas se conservan. Los cambios se limitan a la presentación.
+
+Pasaron seis pruebas y la compilación. Chrome verificó 28 combinaciones de tamaño, tema y escala equivalente a zoom de 80 % a 150 %, sin desbordamiento horizontal y con texto blanco legible en los botones verdes. Pendiente confirmar el despliegue en Railway.
+
+---
+
 ## [Preparado] — Mejora visual de Mis pendientes — 2026-12-03
 
 La bandeja docente usa un encabezado con ruta, tres indicadores compactos, filtros proporcionados y tarjetas agrupadas por jornada. Los horarios se ordenan cronológicamente. Los plazos visibles se presentan a partir del vencimiento informado por la API. Un error de consulta muestra un aviso y permite reintentar.

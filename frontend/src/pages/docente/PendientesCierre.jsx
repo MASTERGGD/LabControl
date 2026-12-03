@@ -1,5 +1,6 @@
 import DatosSolicitud from '../../components/DatosSolicitud';
 import { useEffect, useRef, useState } from 'react';
+import { estiloPrograma } from '../../utils/presentacionSiga';
 
 export function reunirPendientesCierre(cargas, capturas) {
   const clave = (cargaId, fecha) => `${cargaId}/${fecha}`;
@@ -68,16 +69,26 @@ const diaLocal = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Mexico_Ci
 const fechaJornada = new Intl.DateTimeFormat('es-MX', { dateStyle: 'full', timeZone: 'UTC' });
 const horaLocal = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Mexico_City' });
 
+function programaVisible(programa) {
+  return programa.split(/(\([A-ZÁÉÍÓÚÜÑ0-9-]{2,}\)|\b(?:IA|IDGS|IITID)\b)/u)
+    .map((parte, indice) => indice % 2 ? parte : estiloPrograma(parte)).join('');
+}
+
 function plazoVisible(item, ahora) {
   const vence = Date.parse(item.captura?.vence_en);
-  if ((!item.captura && (item.vencida || item.revision?.estado === 'AUTORIZACION_VENCIDA')) || (Number.isFinite(vence) && vence <= ahora)) {
-    return <p className="font-medium text-red-300 [.theme-day_&]:text-red-800">Plazo vencido · Requiere revisión</p>;
-  }
-  if (!Number.isFinite(vence)) return null;
-  const dias = (Date.parse(diaLocal.format(vence)) - Date.parse(diaLocal.format(ahora))) / 86400000;
-  return <p className={dias <= 2 ? 'font-medium text-[color:var(--accent-warning-ui)]' : 'text-[color:var(--text-secondary)]'}>
-    {dias === 0 ? 'Vence hoy' : dias === 1 ? '1 día disponible' : `${dias} días disponibles`}
-    {' · '}<time dateTime={item.captura.vence_en}>{horaLocal.format(vence)}</time>
+  const vencido = (!item.captura && (item.vencida || item.revision?.estado === 'AUTORIZACION_VENCIDA')) ||
+    (Number.isFinite(vence) && vence <= ahora);
+  if (!vencido && !Number.isFinite(vence)) return null;
+  const dias = vencido ? null : (Date.parse(diaLocal.format(vence)) - Date.parse(diaLocal.format(ahora))) / 86400000;
+  const tono = vencido ? 'font-medium text-red-300 [.theme-day_&]:text-red-800'
+    : dias <= 2 ? 'font-medium text-[color:var(--accent-warning-ui)]' : 'text-[color:var(--text-secondary)]';
+  return <p className={`flex items-start gap-1.5 ${tono}`}>
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+      className="mt-0.5 size-4 shrink-0"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+    {vencido ? <span>Plazo vencido · Requiere revisión</span> : <span>
+      {dias === 0 ? 'Vence hoy' : dias === 1 ? '1 día disponible' : `${dias} días disponibles`}
+      {' · '}<time dateTime={item.captura.vence_en}>{horaLocal.format(vence)}</time>
+    </span>}
   </p>;
 }
 const ESTILO_ACCION = 'min-h-11 rounded-full px-4 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--accent-success-ui)]';
@@ -216,7 +227,7 @@ export default function PendientesCierre({ filas, seleccionarPendiente, abrirCla
     setPagina(0);
   };
 
-  return <section className={completa ? 'mx-auto w-full max-w-5xl space-y-5' : 'mt-4 rounded-2xl border border-amber-500/20'}>
+  return <section className={completa ? 'mx-auto w-full max-w-5xl space-y-4 xl:space-y-5' : 'mt-4 rounded-2xl border border-amber-500/20'}>
     {completa && <nav aria-label="Ruta de navegación" className="flex flex-wrap items-center gap-2 text-sm text-[color:var(--text-secondary)]">
       <button type="button" onClick={volver} className="rounded font-medium underline-offset-4 hover:underline focus-visible:outline-2">Mi horario docente</button>
       <span aria-hidden="true">/</span><span aria-current="page">{historial ? 'Revisiones resueltas' : 'Mis pendientes'}</span>
@@ -240,9 +251,9 @@ export default function PendientesCierre({ filas, seleccionarPendiente, abrirCla
       <button type="button" className={`${ESTILO_ACCION} mt-2 border border-[var(--surface-border)]`} onClick={reintentar}>Reintentar</button>
     </div>}
     {completa && consulta === 'lista' && !historial && <dl className="grid grid-cols-3 divide-x divide-[var(--surface-border)] rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)]">
-      {[['Por atender', pendientes.length], ['Puedo resolver ahora', atendibles.length], ['Requieren revisión', requierenRevision.length]].map(([etiqueta, cantidad]) =>
-        <div key={etiqueta} className="flex min-w-0 flex-col gap-1 px-2 py-3 sm:px-4">
-          <dt className="order-last text-xs font-medium leading-tight text-[color:var(--text-secondary)] sm:text-sm">{etiqueta}</dt>
+      {[['Por atender', pendientes.length], ['Puedo resolver ahora', atendibles.length, true], ['Requieren revisión', requierenRevision.length]].map(([etiqueta, cantidad, destacar]) =>
+        <div key={etiqueta} className={`flex min-w-0 flex-col gap-1 px-2 py-2.5 sm:px-4 ${destacar ? 'bg-emerald-500/10 text-[color:var(--accent-success-ui)]' : ''}`}>
+          <dt className={`order-last text-xs font-medium leading-tight sm:text-sm ${destacar ? '' : 'text-[color:var(--text-secondary)]'}`}>{etiqueta}</dt>
           <dd className="text-xl font-semibold tabular-nums sm:text-2xl">{cantidad}</dd>
         </div>)}
     </dl>}
@@ -281,17 +292,18 @@ export default function PendientesCierre({ filas, seleccionarPendiente, abrirCla
     </div>}
     {completa && consulta === 'lista' && !alDia && !visibles.length && <p className="rounded-xl border border-[var(--surface-border)] p-4 text-sm">No encontramos sesiones que coincidan con tu búsqueda</p>}
     {completa && consulta === 'lista' && !alDia && [...jornadas].map(([fecha, sesiones]) => <section key={fecha} aria-label={fechaJornada.format(new Date(fecha))}>
-      <h2 className="mb-2 flex flex-wrap items-baseline gap-x-2 text-base font-semibold capitalize sm:text-lg">
-        <time dateTime={fecha}>{fechaJornada.format(new Date(fecha))}</time>
+      <h2 className="mb-2 flex flex-wrap items-baseline gap-x-2 text-base font-semibold sm:text-lg">
+        <time dateTime={fecha}>{fechaJornada.format(new Date(fecha)).replace(/^./u, letra => letra.toLocaleUpperCase('es-MX'))}</time>
         <span className="text-sm font-medium normal-case text-[color:var(--text-secondary)]">· {totalesPorFecha.get(fecha)} {totalesPorFecha.get(fecha) === 1 ? 'sesión' : 'sesiones'}</span>
       </h2>
       <ul className="space-y-2">
-        {sesiones.map(item => <li key={item.id} className="grid items-start gap-3 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+        {sesiones.map(item => <li key={item.id} className="grid items-start gap-2.5 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)] px-3 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-4 sm:px-4 2xl:py-3">
         <div className="min-w-0 space-y-1 break-words text-sm">
           <h3 className="text-base font-semibold sm:text-lg">{item.materia}{item.grupo && ` · ${item.grupo}`}</h3>
           {item.hora_inicio && <p className="font-medium tabular-nums">{item.hora_inicio}{item.hora_fin && `–${item.hora_fin}`}</p>}
-          {item.programa && <p className="text-[color:var(--text-secondary)]">{item.programa}</p>}
-          {item.estado && <p className="inline-flex rounded-full bg-[var(--surface-panel-soft)] px-2.5 py-1 text-xs font-semibold">{item.estado}</p>}
+          {item.programa && <p className="text-[color:var(--text-secondary)]">{programaVisible(item.programa)}</p>}
+          {item.estado && <p className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${item.estado === 'Sin registro'
+            ? 'bg-amber-500/10 text-[color:var(--accent-warning-ui)]' : 'bg-[var(--surface-panel-soft)]'}`}>{item.estado}</p>}
           {item.revision?.estado === 'AUTORIZACION_PROGRAMADA' && <p className="text-xs">Disponible desde {new Date(item.revision.autorizada_desde).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' })}</p>}
           {!resuelta(item) && plazoVisible(item, ahora)}
         </div>
