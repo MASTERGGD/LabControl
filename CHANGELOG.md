@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Mejora visual de Mis pendientes — 2026-12-03
+
+La bandeja docente usa un encabezado con ruta, tres indicadores compactos, filtros proporcionados y tarjetas agrupadas por jornada. Los horarios se ordenan cronológicamente. Los plazos visibles se presentan a partir del vencimiento informado por la API. Un error de consulta muestra un aviso y permite reintentar.
+
+Pasaron seis pruebas de frontend y la compilación Vite. Chrome verificó filtros, apertura del diálogo de resolución por teclado, reintento ante un 503 y ausencia de desplazamiento horizontal en cuatro tamaños y ambos temas. Se conservan los flujos académicos y sus contratos. Pendiente verificar el despliegue en Railway.
+
+---
+
 ## [Preparado] — Impresión PDF bajo CSP y contraste del botón — 2026-12-02
 
 La CSP de Nginx permite marcos PDF con URL blob mediante `frame-src 'self' blob:`. Las demás directivas se conservan. Imprimir mantiene la vista previa y abre el visor directamente si el marco o la llamada de impresión fallan. El botón usa el estilo institucional con texto e icono blancos en ambos temas. Descargar sigue siendo una acción independiente.

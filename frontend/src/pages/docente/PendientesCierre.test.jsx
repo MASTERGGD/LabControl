@@ -2,6 +2,33 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import PendientesCierre, { reunirPendientesCierre } from './PendientesCierre';
 
+test('agrupa por jornada y distingue una consulta fallida de una bandeja vacía', async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const reintentar = jest.fn();
+  const captura = { vence_en: '2026-12-03T18:00:00-06:00' };
+  const filas = [
+    { id: '3', materia: 'Tercera', fecha: '2026-12-02', hora_inicio: '12:00', captura },
+    { id: '1', materia: 'Primera', fecha: '2026-12-01', hora_inicio: '18:00', captura },
+    { id: '2', materia: 'Segunda', fecha: '2026-12-02', hora_inicio: '08:00', captura },
+  ];
+  try {
+    await act(async () => root.render(<PendientesCierre completa filas={[]} consulta="error" reintentar={reintentar} />));
+    expect(host.querySelector('[role="alert"]').textContent).toContain('No se pudieron consultar');
+    expect(host.textContent).not.toContain('Estás al día');
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Reintentar').click());
+    expect(reintentar).toHaveBeenCalledTimes(1);
+    await act(async () => root.render(<PendientesCierre completa filas={filas} ahora={Date.parse('2026-12-03T12:00:00-06:00')} />));
+    expect([...host.querySelectorAll('h2 time')].map(el => el.dateTime)).toEqual(['2026-12-01', '2026-12-02']);
+    expect([...host.querySelectorAll('h3')].map(el => el.textContent)).toEqual(['Primera', 'Segunda', 'Tercera']);
+    expect(host.querySelector('[role="status"]').textContent).toBe('3 resultados');
+    expect(host.textContent).toContain('Vence hoy');
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 test('ordena sesiones, evita duplicar clases abiertas y abre el flujo correspondiente', async () => {
   const captura = { carga_id: 1, fecha: '2026-11-24', hora_inicio: '09:00' };
   const filas = reunirPendientesCierre([{

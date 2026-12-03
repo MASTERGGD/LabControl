@@ -1,5 +1,5 @@
 import DatosSolicitud from '../../components/DatosSolicitud';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export function reunirPendientesCierre(cargas, capturas) {
   const clave = (cargaId, fecha) => `${cargaId}/${fecha}`;
@@ -63,7 +63,23 @@ const puedeResponder = item => ['ESPERA_DOCENTE', 'AUTORIZACION_VENCIDA'].includ
 
 const puedeAtender = item => Boolean(item.captura || puedeResponder(item) || ['ABIERTA', 'CORRECCION'].includes(item.sesion?.estado));
 const PAGINA = 15;
-const venceEn = item => Date.parse(item.captura?.vence_en) || Number.MAX_SAFE_INTEGER;
+const enSeguimiento = item => ['EN_REVISION', 'ESPERA_DOCENTE', 'AUTORIZADA', 'AUTORIZACION_PROGRAMADA', 'AUTORIZACION_VENCIDA'].includes(item.revision?.estado);
+const diaLocal = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Mexico_City' });
+const fechaJornada = new Intl.DateTimeFormat('es-MX', { dateStyle: 'full', timeZone: 'UTC' });
+const horaLocal = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Mexico_City' });
+
+function plazoVisible(item, ahora) {
+  const vence = Date.parse(item.captura?.vence_en);
+  if ((!item.captura && (item.vencida || item.revision?.estado === 'AUTORIZACION_VENCIDA')) || (Number.isFinite(vence) && vence <= ahora)) {
+    return <p className="font-medium text-red-300 [.theme-day_&]:text-red-800">Plazo vencido · Requiere revisión</p>;
+  }
+  if (!Number.isFinite(vence)) return null;
+  const dias = (Date.parse(diaLocal.format(vence)) - Date.parse(diaLocal.format(ahora))) / 86400000;
+  return <p className={dias <= 2 ? 'font-medium text-[color:var(--accent-warning-ui)]' : 'text-[color:var(--text-secondary)]'}>
+    {dias === 0 ? 'Vence hoy' : dias === 1 ? '1 día disponible' : `${dias} días disponibles`}
+    {' · '}<time dateTime={item.captura.vence_en}>{horaLocal.format(vence)}</time>
+  </p>;
+}
 const ESTILO_ACCION = 'min-h-11 rounded-full px-4 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--accent-success-ui)]';
 
 function RegularizarSesion({ item, solicitarRevision }) {
@@ -154,23 +170,29 @@ function RegularizarSesion({ item, solicitarRevision }) {
   </details>;
 }
 
-export default function PendientesCierre({ filas, seleccionarPendiente, abrirClase, completa = false, verTodos, volver, solicitarRevision }) {
+export default function PendientesCierre({ filas, seleccionarPendiente, abrirClase, completa = false, verTodos, volver, solicitarRevision,
+  consulta = 'lista', reintentar, ahora = Date.now(), ocupado = false }) {
   const [filtro, setFiltro] = useState('');
   const [materia, setMateria] = useState('');
   const [pagina, setPagina] = useState(0);
+  const tituloRef = useRef(null);
   const pendientes = filas.filter(item => !resuelta(item));
-  const atendibles = pendientes.filter(puedeAtender).sort((a, b) =>
-    venceEn(a) - venceEn(b) || a.fecha.localeCompare(b.fecha));
-  const enRevision = pendientes.filter(item => item.revision?.estado === 'EN_REVISION').length;
-  const ordenadas = [...atendibles, ...filas.filter(item => resuelta(item) || !puedeAtender(item))];
+  const atendibles = pendientes.filter(puedeAtender);
+  const requierenRevision = pendientes.filter(item => (item.vencida && !item.captura) || enSeguimiento(item));
+  const ordenadas = [...filas].sort((a, b) =>
+    a.fecha.localeCompare(b.fecha) || (a.hora_inicio || '').localeCompare(b.hora_inicio || ''));
   const totalResueltas = filas.length - pendientes.length;
-  const estado = filtro || (atendibles.length ? 'accionables' : 'todas');
-  const alDia = pendientes.length === 0 && estado !== 'resueltas';
+  const estadoInicial = atendibles.length ? 'accionables' : 'todas';
+  const estado = filtro || estadoInicial;
+  const alDia = consulta === 'lista' && pendientes.length === 0 && estado !== 'resueltas';
   const historial = estado === 'resueltas';
+  useEffect(() => {
+    if (completa) tituloRef.current?.focus();
+  }, [completa, historial]);
   const coincidencias = ordenadas.filter(item => {
     if (estado === 'accionables' && !puedeAtender(item)) return false;
     if (estado === 'vencidas' && ((!item.vencida && item.revision?.estado !== 'AUTORIZACION_VENCIDA') || item.captura || resuelta(item))) return false;
-    if (estado === 'en-revision' && !['EN_REVISION', 'ESPERA_DOCENTE', 'AUTORIZADA', 'AUTORIZACION_PROGRAMADA', 'AUTORIZACION_VENCIDA'].includes(item.revision?.estado)) return false;
+    if (estado === 'en-revision' && !enSeguimiento(item)) return false;
     if (estado === 'resueltas' && !resuelta(item)) return false;
     if (estado === 'todas' && resuelta(item)) return false;
     return `${item.materia} ${item.grupo || ''} ${item.programa || ''}`.toLocaleLowerCase('es-MX').includes(materia.trim().toLocaleLowerCase('es-MX'));
@@ -178,65 +200,108 @@ export default function PendientesCierre({ filas, seleccionarPendiente, abrirCla
   const paginaActual = Math.min(pagina, Math.max(0, Math.ceil(coincidencias.length / PAGINA) - 1));
   const desde = paginaActual * PAGINA;
   const visibles = coincidencias.slice(desde, desde + PAGINA);
-  const titulo = completa ? <h1 className="text-xl font-bold">{historial ? 'Revisiones resueltas' : 'Mis pendientes'}</h1> : <h2 className="font-semibold">Mis pendientes</h2>;
+  const jornadas = new Map();
+  const totalesPorFecha = new Map();
+  for (const item of coincidencias) totalesPorFecha.set(item.fecha, (totalesPorFecha.get(item.fecha) || 0) + 1);
+  for (const item of visibles) {
+    if (!jornadas.has(item.fecha)) jornadas.set(item.fecha, []);
+    jornadas.get(item.fecha).push(item);
+  }
+  const titulo = completa ? <h1 ref={tituloRef} tabIndex={-1} className="text-3xl font-bold tracking-tight outline-none">
+    {historial ? 'Revisiones resueltas' : 'Mis pendientes'}
+  </h1> : <h2 className="font-semibold">Mis pendientes</h2>;
   const cambiarVista = vista => {
     setFiltro(vista);
     setMateria('');
     setPagina(0);
   };
 
-  return <section className={`mt-4 rounded-2xl ${completa ? '' : 'border border-amber-500/20'}`}>
-    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+  return <section className={completa ? 'mx-auto w-full max-w-5xl space-y-5' : 'mt-4 rounded-2xl border border-amber-500/20'}>
+    {completa && <nav aria-label="Ruta de navegación" className="flex flex-wrap items-center gap-2 text-sm text-[color:var(--text-secondary)]">
+      <button type="button" onClick={volver} className="rounded font-medium underline-offset-4 hover:underline focus-visible:outline-2">Mi horario docente</button>
+      <span aria-hidden="true">/</span><span aria-current="page">{historial ? 'Revisiones resueltas' : 'Mis pendientes'}</span>
+    </nav>}
+    <header className={`flex flex-wrap items-center justify-between gap-3 ${completa ? '' : 'px-4 py-3'}`}>
       <div>
         {titulo}
-        {!alDia && !historial && <p className="text-sm text-slate-500">{pendientes.length} {pendientes.length === 1 ? 'sesión' : 'sesiones'} por atender · {atendibles.length} para resolver ahora{enRevision > 0 && ` · ${enRevision} en revisión por División`}</p>}
+        {completa && !historial && <p className="mt-1 text-[color:var(--text-secondary)]">Consulta y regulariza tus sesiones de clase</p>}
+        {!completa && !alDia && <p className="text-sm text-[color:var(--text-secondary)]">{pendientes.length} {pendientes.length === 1 ? 'sesión' : 'sesiones'} por atender · {atendibles.length} para resolver ahora</p>}
       </div>
       {completa
-        ? <button type="button" className={`${ESTILO_ACCION} border hover:bg-[var(--surface-panel-soft)]`} onClick={historial ? () => cambiarVista('') : volver}>{historial ? 'Volver a Mis pendientes' : 'Volver a Mi horario'}</button>
+        ? <button type="button" className={`${ESTILO_ACCION} inline-flex items-center gap-2 border border-[var(--surface-border)] hover:bg-[var(--surface-panel-soft)]`}
+          onClick={historial ? () => cambiarVista('') : volver}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-4"><path d="m12 5-7 7 7 7M5 12h14" /></svg>{historial ? 'Volver a Mis pendientes' : 'Volver a Mi horario'}
+        </button>
         : <button type="button" className="rounded-lg border px-3 py-2 text-sm font-semibold" onClick={verTodos}>Ver pendientes</button>}
-    </div>
-    {completa && !alDia && <div className="grid gap-3 px-4 pb-4 sm:grid-cols-2">
-      <label className="text-sm">Buscar materia, grupo o programa
-        <input type="search" className="input-dark mt-1 h-11 w-full focus:ring-2 focus:ring-emerald-500/30" value={materia} onChange={e => { setMateria(e.target.value); setPagina(0); }} />
-      </label>
-      {!historial && <label className="text-sm">Estado del pendiente
-        <select className="input-dark mt-1 h-11 w-full focus:ring-2 focus:ring-emerald-500/30" value={estado} onChange={e => { setFiltro(e.target.value); setPagina(0); }}>
-          <option value="accionables">Puedo resolver ahora</option>
-          <option value="vencidas">Plazo vencido</option>
-          <option value="en-revision">Solicitudes en seguimiento</option>
-          <option value="todas">Todos los pendientes</option>
-          <option value="resueltas">Revisiones resueltas</option>
-        </select>
-      </label>}
+    </header>
+    {completa && consulta === 'cargando' && <p role="status" className="rounded-xl bg-[var(--surface-panel-soft)] p-4">Cargando pendientes…</p>}
+    {completa && consulta === 'error' && <div className="rounded-xl border border-[var(--surface-border)] p-4">
+      <p role="alert">No se pudieron consultar los pendientes. Comprueba tu conexión e inténtalo de nuevo.</p>
+      <button type="button" className={`${ESTILO_ACCION} mt-2 border border-[var(--surface-border)]`} onClick={reintentar}>Reintentar</button>
+    </div>}
+    {completa && consulta === 'lista' && !historial && <dl className="grid grid-cols-3 divide-x divide-[var(--surface-border)] rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)]">
+      {[['Por atender', pendientes.length], ['Puedo resolver ahora', atendibles.length], ['Requieren revisión', requierenRevision.length]].map(([etiqueta, cantidad]) =>
+        <div key={etiqueta} className="flex min-w-0 flex-col gap-1 px-2 py-3 sm:px-4">
+          <dt className="order-last text-xs font-medium leading-tight text-[color:var(--text-secondary)] sm:text-sm">{etiqueta}</dt>
+          <dd className="text-xl font-semibold tabular-nums sm:text-2xl">{cantidad}</dd>
+        </div>)}
+    </dl>}
+    {completa && consulta === 'lista' && !alDia && <div className="space-y-3 border-b border-[var(--surface-border)] pb-4">
+      <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-end">
+        <label className="w-full text-sm font-medium md:max-w-sm">Buscar materia, grupo o programa
+          <span className="relative mt-1 block">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="pointer-events-none absolute left-3 top-3 size-5 text-[color:var(--text-secondary)]"><circle cx="10.5" cy="10.5" r="5.5" /><path d="m15 15 5 5" /></svg>
+            <input type="search" className="input-dark h-11 w-full !pl-10 focus-visible:outline-2 focus-visible:outline-[color:var(--accent-success-ui)]"
+              value={materia} onChange={e => { setMateria(e.target.value); setPagina(0); }} />
+          </span>
+        </label>
+        {!historial && <label className="w-full text-sm font-medium md:max-w-60">Estado del pendiente
+          <select className="input-dark mt-1 h-11 w-full focus-visible:outline-2 focus-visible:outline-[color:var(--accent-success-ui)]" value={estado} onChange={e => { setFiltro(e.target.value); setPagina(0); }}>
+            <option value="accionables">Puedo resolver ahora</option>
+            <option value="vencidas">Plazo vencido</option>
+            <option value="en-revision">Solicitudes en seguimiento</option>
+            <option value="todas">Todos los pendientes</option>
+            <option value="resueltas">Revisiones resueltas</option>
+          </select>
+        </label>}
+        {(materia || estado !== estadoInicial) && !historial && <button type="button" className={`${ESTILO_ACCION} self-start border border-[var(--surface-border)] md:self-auto`}
+          onClick={() => cambiarVista('')}>Limpiar filtros</button>}
+        {historial && materia && <button type="button" className={ESTILO_ACCION} onClick={() => cambiarVista('resueltas')}>Limpiar búsqueda</button>}
+      </div>
+      <p role="status" className="text-sm text-[color:var(--text-secondary)]">{coincidencias.length} {coincidencias.length === 1 ? 'resultado' : 'resultados'}</p>
     </div>}
     {completa && alDia && <div className="mx-4 mt-3 flex flex-wrap items-center gap-x-5 gap-y-4 rounded-2xl bg-emerald-500/10 p-5 sm:p-7">
       <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-full bg-emerald-500/20 text-xl font-semibold">✓</span>
       <div className="min-w-0 flex-1 basis-52">
         <h2 className="text-lg font-semibold">Estás al día</h2>
-        <p className="mt-1 text-sm">No tienes sesiones por atender en este cuatrimestre.</p>
+        <p className="mt-1 text-sm">No tienes sesiones pendientes por atender.</p>
       </div>
       {totalResueltas > 0 && <button type="button" className={`${ESTILO_ACCION} bg-emerald-500/20 text-[color:var(--text-primary)] hover:bg-emerald-500/30`}
         onClick={() => cambiarVista('resueltas')}>Ver revisiones resueltas ({totalResueltas})</button>}
     </div>}
-    {completa && !alDia && !visibles.length && <p className="px-4 pb-3 text-sm text-slate-500">No hay sesiones con estos filtros.</p>}
-    {completa && !alDia && <ul className="space-y-3 px-4 pb-4">
-      {visibles.map(item => <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border p-4">
-        <div className="text-sm">
-          <p className="font-semibold">{item.materia}{item.grupo && ` · ${item.grupo}`}</p>
-          {item.programa && <p className="text-xs font-normal text-slate-500">{item.programa}</p>}
-          <p className="text-xs text-slate-500">{new Date(`${item.fecha}T12:00:00`).toLocaleDateString('es-MX', { dateStyle: 'long' })}
-            {item.hora_inicio && ` · ${item.hora_inicio}–${item.hora_fin}`}</p>
-          <p className={`mt-2 inline-flex rounded-full px-2 py-1 text-xs font-semibold ${resuelta(item) ? 'bg-emerald-500/15' : item.revision?.estado === 'EN_REVISION' ? 'bg-blue-500/10 text-blue-600' : 'bg-amber-500/10 text-amber-600'}`}>{item.estado}</p>
+    {completa && consulta === 'lista' && !alDia && !visibles.length && <p className="rounded-xl border border-[var(--surface-border)] p-4 text-sm">No encontramos sesiones que coincidan con tu búsqueda</p>}
+    {completa && consulta === 'lista' && !alDia && [...jornadas].map(([fecha, sesiones]) => <section key={fecha} aria-label={fechaJornada.format(new Date(fecha))}>
+      <h2 className="mb-2 flex flex-wrap items-baseline gap-x-2 text-base font-semibold capitalize sm:text-lg">
+        <time dateTime={fecha}>{fechaJornada.format(new Date(fecha))}</time>
+        <span className="text-sm font-medium normal-case text-[color:var(--text-secondary)]">· {totalesPorFecha.get(fecha)} {totalesPorFecha.get(fecha) === 1 ? 'sesión' : 'sesiones'}</span>
+      </h2>
+      <ul className="space-y-2">
+        {sesiones.map(item => <li key={item.id} className="grid items-start gap-3 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="min-w-0 space-y-1 break-words text-sm">
+          <h3 className="text-base font-semibold sm:text-lg">{item.materia}{item.grupo && ` · ${item.grupo}`}</h3>
+          {item.hora_inicio && <p className="font-medium tabular-nums">{item.hora_inicio}{item.hora_fin && `–${item.hora_fin}`}</p>}
+          {item.programa && <p className="text-[color:var(--text-secondary)]">{item.programa}</p>}
+          {item.estado && <p className="inline-flex rounded-full bg-[var(--surface-panel-soft)] px-2.5 py-1 text-xs font-semibold">{item.estado}</p>}
           {item.revision?.estado === 'AUTORIZACION_PROGRAMADA' && <p className="text-xs">Disponible desde {new Date(item.revision.autorizada_desde).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' })}</p>}
-          {item.captura?.autorizada && <p className="text-xs">Disponible hasta {new Date(item.captura.vence_en).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' })}</p>}
+          {!resuelta(item) && plazoVisible(item, ahora)}
         </div>
         {item.captura
-          ? <button type="button" className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white" onClick={() => seleccionarPendiente(item.captura)}>{item.captura.autorizada ? 'Regularizar sesión' : 'Resolver sesión'}</button>
-          : item.sesion ? <button type="button" className="rounded-lg border border-amber-500/40 px-3 py-2 text-xs font-semibold" onClick={() => abrirClase(item.sesion.id)}>
+          ? <button type="button" aria-haspopup="dialog" disabled={ocupado} className={`${ESTILO_ACCION} justify-self-start bg-emerald-700 text-[#fff] enabled:hover:bg-emerald-800 enabled:active:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50`} onClick={() => seleccionarPendiente(item.captura)}>{item.captura.autorizada ? 'Regularizar sesión' : 'Resolver sesión'}</button>
+          : item.sesion ? <button type="button" className={`${ESTILO_ACCION} justify-self-start border border-[var(--surface-border)]`} onClick={() => abrirClase(item.sesion.id)}>
             {item.sesion.estado === 'ABIERTA' ? 'Continuar clase' : item.sesion.estado === 'CORRECCION' ? 'Ir a corregir' : 'Ver registro'}
           </button> : (puedeResponder(item) || (item.vencida && !item.revision)) && <RegularizarSesion item={item}
               solicitarRevision={solicitarRevision} />}
-        {item.revision && <details className="w-full rounded-lg border px-3 py-2 text-sm sm:w-auto sm:max-w-lg">
+        {item.revision && <details className="w-full rounded-lg border border-[var(--surface-border)] px-3 py-2 text-sm sm:col-span-full">
           <summary className="cursor-pointer font-semibold">Ver solicitud #{item.revision.id}</summary>
           <ol className="mt-2 space-y-2 border-l pl-3">
             {(item.revision.historial || []).map((evento, indice) => <li key={indice}>
@@ -246,8 +311,9 @@ export default function PendientesCierre({ filas, seleccionarPendiente, abrirCla
           </ol>
         </details>}
       </li>)}
-    </ul>}
-    {completa && coincidencias.length > PAGINA && <div className="flex flex-wrap items-center gap-3 border-t px-4 py-3 text-sm">
+      </ul>
+    </section>)}
+    {completa && consulta === 'lista' && coincidencias.length > PAGINA && <div className="flex flex-wrap items-center gap-3 border-t px-4 py-3 text-sm">
       <span>{desde + 1}–{Math.min(desde + PAGINA, coincidencias.length)} de {coincidencias.length}</span>
       <button type="button" disabled={!paginaActual} className="rounded border px-2 py-1 disabled:opacity-50" onClick={() => setPagina(paginaActual - 1)}>Anterior</button>
       <button type="button" disabled={desde + PAGINA >= coincidencias.length} className="rounded border px-2 py-1 disabled:opacity-50" onClick={() => setPagina(paginaActual + 1)}>Siguiente</button>

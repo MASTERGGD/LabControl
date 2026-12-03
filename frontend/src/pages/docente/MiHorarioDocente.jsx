@@ -559,6 +559,7 @@ export default function MiHorarioDocente() {
   const [cerrandoPendiente, setCerrandoPendiente] = useState(false);
   const [mensaje, setMensaje] = useState('');
   const [cargando, setCargando] = useState(true);
+  const [errorPendientes, setErrorPendientes] = useState(false);
   const [ahora, setAhora] = useState(() => new Date());
   const [diaMovil, setDiaMovil] = useState(() => {
     const dia = (new Date().getDay() + 6) % 7;
@@ -567,6 +568,7 @@ export default function MiHorarioDocente() {
 
   const cargar = useCallback(async (idPeriodo) => {
     setCargando(true);
+    setErrorPendientes(false);
     try {
       const { data: cats } = await api.get('/docencia/catalogos', { params: idPeriodo ? { periodo_id: idPeriodo } : {} });
       const elegido = idPeriodo || cats.periodo_sugerido_id;
@@ -612,6 +614,7 @@ export default function MiHorarioDocente() {
       Object.values(seguimientosAbiertos).forEach((items) => items.sort((a, b) => b.fecha.localeCompare(a.fecha)));
       setRecordatorios(seguimientosAbiertos);
     } catch {
+      setErrorPendientes(true);
       const local = await getOfflineSnapshot(`paquete-docente:${usuario?.id || 'anon'}`).catch(() => null);
       if (local?.data?.horario) {
         setHorario(local.data.horario);
@@ -927,8 +930,10 @@ export default function MiHorarioDocente() {
     <AdminLayout>
       {vistaPendientes ? <>
         {mensaje && <p role="status" className="rounded-xl border px-4 py-3 text-sm">{mensaje}</p>}
-        {cargando ? <p className="p-4 text-sm">Cargando pendientes…</p> : <PendientesCierre completa filas={pendientesCierre}
-          seleccionarPendiente={seleccionarPendiente} abrirClase={abrirClasePendiente} solicitarRevision={solicitarRevision} volver={() => cambiarVistaPendientes(false)} />}
+        <PendientesCierre completa filas={pendientesCierre} ahora={ahora.getTime()} ocupado={creandoExtemporanea}
+          consulta={cargando ? 'cargando' : errorPendientes ? 'error' : 'lista'}
+          reintentar={() => cargar(periodoId || periodoGlobal?.id)}
+          seleccionarPendiente={seleccionarPendiente} abrirClase={abrirClasePendiente} solicitarRevision={solicitarRevision} volver={() => cambiarVistaPendientes(false)} />
       </> : <div className="space-y-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
