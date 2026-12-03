@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Ficha digital de tutoría F-DC-07 — 2026-12-03
+
+La consulta de una tutoría registrada ahora muestra una ficha de lectura con indicadores, fechas realizada y programada, desarrollo, participantes e historial. El formulario se abre al solicitar edición y conserva las validaciones, el permiso del servidor y el control separado de corrección de participantes. Cancelar una edición vuelve a la ficha y advierte si hay cambios sin guardar.
+
+Pasaron 258 pruebas de frontend, cinco pruebas de horario y edición de Tutoría y la compilación Vite. Chrome validó la ficha grupal e individual, la consulta de participantes, la edición permitida y bloqueada, la cancelación y el guardado en cuatro tamaños y ambos temas. Respaldo previo del componente y punto de restauración `ed115fc`. Pendiente de aprobación visual y publicación.
+
+---
+
 ## [Preparado] — Tutorías en Mis tutorados — 2026-12-03
 
 Las sesiones se consultaban en tarjetas extensas y las próximas programadas se contaban sin mostrarse. La pestaña ahora tiene indicadores compactos, filtros por estado, fecha y tipo, búsqueda de temas y objetivos grupales y un listado expandible. La consulta de un registro abre el formulario existente, que conserva el bloqueo de edición. Las observaciones y los temas individuales quedan fuera del listado y la búsqueda.

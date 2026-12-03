@@ -1,14 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import FichaSesionTutoria from "./FichaSesionTutoria";
 import api from "../../hooks/useApi";
 import { useToast } from "../../context/ToastContext";
-import { todayISOInMexico, formatDateInMexico, formatDateTimeInMexico } from "../../utils/timezone";
+import { todayISOInMexico, formatDateInMexico } from "../../utils/timezone";
 import { formatCarrera, formatNombre } from "../../utils/presentacion";
 
-
-const camposHistorial = { fecha: 'Fecha realizada', hora_inicio: 'Hora', duracion_minutos: 'Duración', lugar: 'Lugar', tipo_sesion: 'Tipo de sesión', categoria: 'Categoría', categoria_otro: 'Otra categoría', tema: 'Tema', acciones_preventivas: 'Acuerdos y acciones', observaciones_generales: 'Observaciones', motivo_extraordinaria: 'Motivo extraordinario', registros: 'Participantes y seguimiento' };
-const valorHistorial = (campo, valor) => campo === 'registros'
-  ? (valor || []).map(r => `${formatNombre(r.nombre)}: ${r.asistio ? 'asistió' : 'faltó'}${r.comentarios ? ` · ${r.comentarios}` : ''}${r.requiere_canalizacion ? ' · con canalización' : ''}`).join('; ')
-  : campo === 'fecha' ? formatDateInMexico(valor) : String(valor || 'Sin dato');
 
 const emptyRecord = alumno => ({
   alumno_id: alumno.id,
@@ -21,9 +17,28 @@ const emptyRecord = alumno => ({
   canalizacion: { area: "ASESORIA_ACADEMICA", motivo: "" },
 });
 
-export default function RegistroSesionTutoria({ grupo, alumnos, onClose, onGuardado, sesion = null, origen = null }) {
+export default function RegistroSesionTutoria(props) {
+  const [editando, setEditando] = useState(false);
+  const titulo = useRef(null);
+  const enfocar = useRef(false);
+  const { grupo, sesion, onClose } = props;
+  const cambiarModo = modo => { enfocar.current = true; setEditando(modo); };
+
+  useEffect(() => {
+    if (!enfocar.current) return;
+    enfocar.current = false;
+    titulo.current?.focus();
+  }, [editando]);
+
+  if (sesion && (!editando || sesion.bloqueo_edicion)) return (
+    <FichaSesionTutoria grupo={grupo} sesion={sesion} onClose={onClose} tituloRef={titulo}
+      onEditar={() => cambiarModo(true)} />
+  );
+  return <FormularioSesionTutoria {...props} tituloRef={titulo} onCancelar={sesion ? () => cambiarModo(false) : onClose} />;
+}
+
+function FormularioSesionTutoria({ grupo, alumnos, onClose, onCancelar, onGuardado, sesion = null, origen = null, tituloRef }) {
   const { toast } = useToast();
-  const [editando, setEditando] = useState(!sesion);
   const draftKey = `siga:tutoria:f-dc-07:${grupo.id}:${sesion?.id || (origen ? `${origen.carga_docente_id}:${origen.fecha}` : 'nueva')}`;
   const draft = useMemo(() => {
     try { return JSON.parse(localStorage.getItem(draftKey) || "null"); } catch { return null; }
@@ -45,7 +60,7 @@ export default function RegistroSesionTutoria({ grupo, alumnos, onClose, onGuard
   const [guardadoEn, setGuardadoEn] = useState(draft?.guardadoEn || null);
   const [dirty, setDirty] = useState(Boolean(draft));
   const [loading, setLoading] = useState(false);
-  const [confirmarSalida, setConfirmarSalida] = useState(false);
+  const [confirmarSalida, setConfirmarSalida] = useState(null);
 
   const updateForm = patch => { setForm(current => ({ ...current, ...patch })); setDirty(true); };
   const updateRecord = (index, patch) => {
@@ -105,12 +120,13 @@ export default function RegistroSesionTutoria({ grupo, alumnos, onClose, onGuard
   const withReferral = selectedRecords.filter(record => record.requiere_canalizacion).length;
   const selectedSchedule = programaciones.find(item => String(item.id) === String(form.programacion_id));
 
-  const leave = () => {
+  const leave = accion => {
+    if (loading) return;
     if (dirty) {
-      setConfirmarSalida(true);
+      setConfirmarSalida({ accion });
       return;
     }
-    onClose();
+    accion();
   };
 
   const selectSchedule = id => {
@@ -154,10 +170,10 @@ export default function RegistroSesionTutoria({ grupo, alumnos, onClose, onGuard
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 pb-8 text-white">
-      <section className="overflow-hidden rounded-2xl border border-slate-700 bg-slate-900/70">
+      <section className="rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)]">
         <header className="border-b border-slate-700 p-5 md:p-6">
-          <button type="button" onClick={leave} className="mb-3 text-sm font-medium text-emerald-400 hover:text-emerald-300">← Volver a Mis Tutorados</button>
-          <h1 className="text-2xl font-bold">{sesion ? "Tutoría registrada" : "Registro de sesión tutorial"}</h1>
+          <button type="button" onClick={() => leave(onClose)} className="mb-3 text-sm font-medium text-emerald-400 hover:text-emerald-300">← Volver a Mis Tutorados</button>
+          <h1 ref={tituloRef} tabIndex={-1} className="text-2xl font-bold">{sesion ? "Editar tutoría" : "Registro de sesión tutorial"}</h1>
           <p className="mt-1 text-sm text-slate-400" title={grupo.carrera}>F-DC-07 · {formatCarrera(grupo.carrera)} · {grupo.cuatrimestre}° {grupo.grupo} · {alumnos.length} alumnos</p>
           {form.tipo_sesion === "GRUPAL" ? (
             <p className="mt-3 inline-flex rounded-lg border-l-2 border-emerald-400 bg-slate-800 px-3 py-2 text-xs text-slate-300">
@@ -166,11 +182,9 @@ export default function RegistroSesionTutoria({ grupo, alumnos, onClose, onGuard
           ) : <p className="mt-3 inline-flex rounded-lg border-l-2 border-sky-300 bg-slate-800 px-3 py-2 text-xs text-slate-300">Sesión individual · no completa una programación grupal</p>}
         </header>
 
-        {sesion && <div className="px-5 pt-4 text-sm">
-          {sesion.bloqueo_edicion ? <p className="text-amber-300">{sesion.bloqueo_edicion}</p> : !editando && <button onClick={() => setEditando(true)} className="rounded-lg bg-emerald-600 px-4 py-2 text-white">Editar tutoría</button>}
-          <details className="mt-3"><summary>Historial de cambios ({sesion.historial?.length || 0})</summary>{sesion.historial?.map((h, i) => <div key={i} className="mt-2 rounded-lg border border-slate-700 p-3"><p>{h.usuario} · {formatDateTimeInMexico(h.fecha)} · {h.motivo}</p><dl className="mt-2 space-y-2 text-xs">{Object.entries(camposHistorial).filter(([campo]) => JSON.stringify(h.antes?.[campo]) !== JSON.stringify(h.despues?.[campo])).map(([campo, etiqueta]) => <div key={campo}><dt className="font-semibold">{etiqueta}</dt><dd>Antes: {valorHistorial(campo, h.antes?.[campo])}</dd><dd>Después: {valorHistorial(campo, h.despues?.[campo])}</dd></div>)}</dl></div>)}</details>
-        </div>}
-        <fieldset disabled={!editando || Boolean(sesion?.bloqueo_edicion)} className="space-y-6 p-5 md:p-6">
+        <fieldset disabled={Boolean(sesion?.bloqueo_edicion)} className="space-y-6 p-4 md:p-6">
+          <section aria-labelledby="tutoria-informacion-general" className="space-y-3">
+          <h2 id="tutoria-informacion-general" className="font-semibold">Información general</h2>
           <div className="inline-flex rounded-xl border border-slate-700 bg-slate-800 p-1">
             {["GRUPAL", "INDIVIDUAL"].map(type => <button key={type} type="button" disabled={Boolean(sesion?.carga_docente_id || sesion?.programacion_id)} onClick={() => updateForm({ tipo_sesion: type, programacion_id: "", carga_docente_id: "", fecha_programada: null, extraordinaria: type === "INDIVIDUAL" })} className={`rounded-lg px-4 py-2 text-sm font-semibold ${form.tipo_sesion === type ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"}`}>{type === "GRUPAL" ? "Grupal" : "Individual"}</button>)}
           </div>
@@ -184,7 +198,7 @@ export default function RegistroSesionTutoria({ grupo, alumnos, onClose, onGuard
             }} className="input-dark w-full"><option value="">Seleccionar programación</option>{form.tipo_sesion === 'GRUPAL' && bloques.map(b => <option key={b.id} value={b.id}>Horario {b.hora_inicio}{b.sesion_id ? ' · Ya registrada' : ''}</option>)}<option value="extra">Extraordinaria (fuera del horario)</option></select></Field>}
             {errorHorario && <p role="alert">No se pudo consultar el horario. Vuelve a abrir el registro.</p>}
             {form.extraordinaria && <Field label="Motivo de la sesión extraordinaria" wide><textarea value={form.motivo_extraordinaria || ''} onChange={e => updateForm({ motivo_extraordinaria: e.target.value })} className="input-dark w-full" /></Field>}
-            {sesion && editando && <Field label="Motivo de la corrección *" wide><textarea value={form.motivo_cambio || ''} onChange={e => updateForm({ motivo_cambio: e.target.value })} className="input-dark w-full" /></Field>}
+            {sesion && <Field label="Motivo de la corrección *" wide><textarea value={form.motivo_cambio || ''} onChange={e => updateForm({ motivo_cambio: e.target.value })} className="input-dark w-full" /></Field>}
             <Field label={form.carga_docente_id ? "Fecha realizada *" : "Fecha *"}><input type="date" value={form.fecha} onChange={event => updateForm({ fecha: event.target.value, ...(sesion || form.carga_docente_id ? {} : { programacion_id: "", fecha_programada: null }) })} className="input-dark w-full" /></Field>
             {form.carga_docente_id && <Field label="Fecha programada original"><input type="date" disabled={Boolean(sesion)} value={form.fecha_programada || form.fecha} onChange={e => updateForm({ fecha_programada: e.target.value, carga_docente_id: '' })} className="input-dark w-full" /><span className="text-xs text-slate-400">Si se atendió otro día, cambia la fecha realizada; se conserva esta programación.</span></Field>}
             <Field label="Hora de inicio *"><input type="time" value={form.hora_inicio} onChange={event => updateForm({ hora_inicio: event.target.value })} className="input-dark w-full" /></Field>
@@ -192,20 +206,22 @@ export default function RegistroSesionTutoria({ grupo, alumnos, onClose, onGuard
             {form.tipo_sesion === "GRUPAL" && <Field label="Lugar"><input value={form.lugar || ""} onChange={event => updateForm({ lugar: event.target.value })} className="input-dark w-full" placeholder="Salón o espacio" /></Field>}
           </div>
 
-          <section className="overflow-hidden rounded-xl border border-slate-700 bg-slate-800/35">
-            <div className="border-b border-slate-700 px-5 py-3 text-xs font-bold uppercase tracking-widest text-slate-400">{form.tipo_sesion === "GRUPAL" ? "Tema de la sesión" : "Registro de la sesión"}</div>
-            <div className="space-y-4 p-5">
               <fieldset><legend className="mb-2 text-xs font-medium text-slate-400">Categoría *</legend><div className="flex flex-wrap gap-2">{[["ACADEMICO","Académico"],["PERSONAL","Personal"],["OTRO","Otro…"]].map(([value,label]) => <button key={value} type="button" onClick={() => updateForm({ categoria: value })} className={`rounded-full border px-4 py-2 text-sm ${form.categoria === value ? "border-emerald-400 bg-emerald-500/10 text-emerald-300" : "border-slate-700 text-slate-400"}`}>{label}</button>)}</div></fieldset>
               {form.categoria === "OTRO" && <Field label="Especifica la categoría *"><input value={form.categoria_otro} onChange={event => updateForm({ categoria_otro: event.target.value })} className="input-dark w-full" /></Field>}
+          </section>
+
+          <section className="overflow-hidden rounded-xl border border-slate-700 bg-slate-800/35">
+            <h2 className="border-b border-slate-700 px-4 py-3 text-sm font-semibold">Desarrollo de la tutoría</h2>
+            <div className="space-y-4 p-5">
               <Field label="Tema tratado *"><textarea rows={3} value={form.tema || ""} onChange={event => updateForm({ tema: event.target.value })} className="input-dark w-full" /></Field>
               <Field label="Acciones preventivas acordadas"><textarea rows={3} value={form.acciones_preventivas || ""} onChange={event => updateForm({ acciones_preventivas: event.target.value })} className="input-dark w-full" /></Field>
               <Field label="Observaciones generales"><textarea rows={2} value={form.observaciones_generales || ""} onChange={event => updateForm({ observaciones_generales: event.target.value })} className="input-dark w-full" /></Field>
             </div>
           </section>
 
-          {sesion && form.tipo_sesion === 'GRUPAL' && <details><summary>Corregir participantes</summary>{registros.map(r => <label key={r.alumno_id} className="block py-1"><input type="checkbox" checked={participantes.includes(String(r.alumno_id))} disabled={r.canalizacion_existente} onChange={e => { setParticipantes(ids => e.target.checked ? [...ids, String(r.alumno_id)] : ids.filter(id => id !== String(r.alumno_id))); setDirty(true); }} /> {formatNombre(r.nombre)}</label>)}</details>}
+          {sesion && form.tipo_sesion === 'GRUPAL' && <details className="rounded-lg border border-[var(--surface-border)] px-4 py-2"><summary className="cursor-pointer rounded font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600">Corregir participantes</summary>{registros.map(r => <label key={r.alumno_id} className="block py-1"><input type="checkbox" checked={participantes.includes(String(r.alumno_id))} disabled={r.canalizacion_existente} onChange={e => { setParticipantes(ids => e.target.checked ? [...ids, String(r.alumno_id)] : ids.filter(id => id !== String(r.alumno_id))); setDirty(true); }} /> {formatNombre(r.nombre)}</label>)}</details>}
           <section className="overflow-hidden rounded-xl border border-slate-700 bg-slate-800/20">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 px-5 py-3"><span className="text-xs font-bold uppercase tracking-widest text-slate-400">{form.tipo_sesion === "GRUPAL" ? "Asistencia" : `Registro individual${selectedRecords[0] ? ` · ${formatNombre(selectedRecords[0].nombre)}` : ""}`}</span><span className="text-xs text-slate-400">{form.tipo_sesion === "INDIVIDUAL" ? `${present ? "Asistió" : "No asistió"} · ${withNote ? "Con nota" : "Sin nota"} · ${withReferral ? "Con canalización" : "Sin canalización"}` : `${selectedRecords.length} ${selectedRecords.length === 1 ? "alumno" : "alumnos"} · ${present} asistieron · ${withNote} con nota · ${withReferral} canalización`}</span></div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 px-5 py-3"><h2 className="text-sm font-semibold">Participantes y asistencia</h2><span className="text-xs text-slate-400">{form.tipo_sesion === "INDIVIDUAL" ? `${present ? "Asistió" : "No asistió"} · ${withNote ? "Con nota" : "Sin nota"} · ${withReferral ? "Con canalización" : "Sin canalización"}` : `${selectedRecords.length} ${selectedRecords.length === 1 ? "alumno" : "alumnos"} · ${present} asistieron · ${withNote} con nota · ${withReferral} canalización`}</span></div>
             <div className="divide-y divide-slate-700/70">
               {registros.map((record, index) => {
                 if (form.tipo_sesion === "INDIVIDUAL" && String(record.alumno_id) !== String(form.alumno_id)) return null;
@@ -224,15 +240,16 @@ export default function RegistroSesionTutoria({ grupo, alumnos, onClose, onGuard
           </section>
         </fieldset>
 
-        <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-slate-700 bg-slate-900 px-5 py-4 md:px-6">
+        <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t border-[var(--surface-border)] bg-[var(--dropdown-bg)] px-4 py-3 md:px-6">
           <p className="text-xs text-slate-400"><span className="font-semibold text-emerald-400">{sesion ? "La edición conserva el historial" : "Borrador local"}</span>{guardadoEn ? ` · ${new Date(guardadoEn).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })} · se conserva en este equipo` : ""}</p>
-          <div className="flex gap-2"><button type="button" onClick={leave} className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300">Cancelar</button><button type="button" onClick={save} disabled={loading || !editando || Boolean(sesion?.bloqueo_edicion)} className="rounded-xl bg-emerald-500 px-5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50">{loading ? "Guardando…" : sesion ? "Guardar cambios" : "Guardar sesión"}</button></div>
+          <div className="flex gap-2"><button type="button" onClick={() => leave(onCancelar)} disabled={loading} className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300">Cancelar</button><button type="button" onClick={save} disabled={loading || Boolean(sesion?.bloqueo_edicion)} className="rounded-xl bg-emerald-700 px-5 py-2 text-sm font-semibold text-[#fff] hover:bg-emerald-800 disabled:opacity-50">{loading ? "Guardando…" : sesion ? "Guardar cambios" : "Guardar sesión"}</button></div>
         </footer>
       </section>
       <p className="px-2 text-xs text-slate-500">Trazabilidad digital: el registro conserva usuario autenticado, fecha y hora de creación y versión vigente del F-DC-07.</p>
       {confirmarSalida && <ModalSalida
-        onContinuar={() => setConfirmarSalida(false)}
-        onSalir={() => { setConfirmarSalida(false); onClose(); }}
+        esEdicion={Boolean(sesion)}
+        onContinuar={() => setConfirmarSalida(null)}
+        onSalir={() => { confirmarSalida.accion(); setConfirmarSalida(null); }}
       />}
     </div>
   );
@@ -242,20 +259,30 @@ function Field({ label, children, wide = false }) {
   return <label className={wide ? "md:col-span-2" : ""}><span className="mb-1 block text-xs font-medium text-slate-400">{label}</span>{children}</label>;
 }
 
-function ModalSalida({ onContinuar, onSalir }) {
-  return <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="titulo-salir-tutoria" onMouseDown={event => { if (event.target === event.currentTarget) onContinuar(); }}>
-    <div className="w-full max-w-md overflow-hidden rounded-2xl border shadow-2xl" style={{ background: 'var(--main-bg)', borderColor: 'var(--topbar-border)', color: 'var(--main-text)' }}>
+function ModalSalida({ esEdicion, onContinuar, onSalir }) {
+  const dialogo = useRef(null);
+  useEffect(() => {
+    const elemento = dialogo.current;
+    elemento.showModal();
+    return () => { if (elemento.open) elemento.close(); };
+  }, []);
+
+  return <dialog ref={dialogo} aria-labelledby="titulo-salir-tutoria"
+    className="fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-md rounded-xl border border-[var(--surface-border)] bg-[var(--dropdown-bg)] p-0 text-[color:var(--text-primary)] shadow-xl backdrop:bg-slate-950/65"
+    onCancel={event => { event.preventDefault(); onContinuar(); }}
+    onClick={event => { if (event.target === event.currentTarget) onContinuar(); }}>
+    <div>
       <div className="p-6">
         <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-500">
           <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v4m0 4h.01M10.3 3.7 2.8 17a2 2 0 0 0 1.74 3h14.92a2 2 0 0 0 1.74-3L13.7 3.7a2 2 0 0 0-3.4 0Z"/></svg>
         </div>
-        <h2 id="titulo-salir-tutoria" className="mt-4 text-lg font-bold">¿Salir del registro?</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-500">Tus cambios están guardados como borrador en este equipo. Puedes volver y continuar el registro después.</p>
+        <h2 id="titulo-salir-tutoria" className="mt-4 text-lg font-bold">{esEdicion ? "¿Descartar los cambios?" : "¿Salir del registro?"}</h2>
+        <p className="mt-2 text-sm leading-6 text-slate-500">{esEdicion ? "Las correcciones sin guardar se perderán." : "El borrador se guarda en este equipo para continuar el registro después."}</p>
       </div>
       <div className="flex flex-col-reverse gap-2 border-t p-4 sm:flex-row sm:justify-end" style={{ borderColor: 'var(--topbar-border)' }}>
-        <button type="button" onClick={onSalir} className="rounded-xl border px-4 py-2.5 text-sm font-semibold text-slate-500 hover:bg-slate-500/10" style={{ borderColor: 'var(--topbar-border)' }}>Salir del registro</button>
+        <button type="button" onClick={onSalir} className="rounded-xl border px-4 py-2.5 text-sm font-semibold text-slate-500 hover:bg-slate-500/10" style={{ borderColor: 'var(--topbar-border)' }}>{esEdicion ? "Descartar cambios" : "Salir del registro"}</button>
         <button type="button" autoFocus onClick={onContinuar} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500">Seguir editando</button>
       </div>
     </div>
-  </div>;
+  </dialog>;
 }

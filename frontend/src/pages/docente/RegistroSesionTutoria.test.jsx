@@ -26,7 +26,8 @@ test('consulta una sesión y permite editar el mismo registro con motivo', async
   const container = document.createElement('div'); const root = createRoot(container); const onGuardado = jest.fn();
   try {
     await act(async () => root.render(<RegistroSesionTutoria grupo={grupo} alumnos={alumnos} sesion={sesion} onClose={() => {}} onGuardado={onGuardado} />));
-    expect(container.querySelector('fieldset').disabled).toBe(true);
+    expect(container.querySelector('fieldset, textarea, input[type=checkbox]')).toBeNull();
+    expect(container.textContent).toContain('Tutoría grupal');
     await act(async () => [...container.querySelectorAll('button')].find(b => b.textContent === 'Editar tutoría').click());
     expect(container.querySelector('fieldset').disabled).toBe(false);
     const motivo = [...container.querySelectorAll('label')].find(l => l.textContent.includes('Motivo de la corrección')).querySelector('textarea');
@@ -38,5 +39,28 @@ test('consulta una sesión y permite editar el mismo registro con motivo', async
     expect(api.put).toHaveBeenCalledWith('/tutoria/sesiones/9', expect.objectContaining({ revision: 1, motivo_cambio: 'Corregir descripción', carga_docente_id: 7 }));
     expect(api.post).not.toHaveBeenCalled();
     expect(onGuardado).toHaveBeenCalled();
+  } finally { act(() => root.unmount()); }
+});
+
+test('la ficha individual bloqueada muestra notas, canalizaciones e historial en lectura', async () => {
+  const sesion = { id: 9, revision: 2, documento_version: '08', fecha: '2026-09-28', tipo_sesion: 'INDIVIDUAL',
+    bloqueo_edicion: 'El periodo está cerrado', registros: [
+      { alumno_id: 3, nombre: 'Alumno Prueba', matricula: '123', asistio: false, comentarios: 'Nota autorizada',
+        requiere_canalizacion: true, canalizacion_existente: true, canalizacion: { motivo: 'Motivo privado' } },
+    ], historial: [{ usuario: 'Tutor responsable', fecha: '2026-09-29T16:00:00Z', antes: { tema: 'Original' }, despues: { tema: 'Actualizado' } }] };
+  const container = document.createElement('div'); const root = createRoot(container);
+  try {
+    await act(async () => root.render(<RegistroSesionTutoria grupo={grupo} alumnos={alumnos} sesion={sesion} onClose={() => {}} />));
+    expect(container.textContent).toContain('Tutoría individual');
+    expect(container.textContent).toContain('No asistió');
+    expect(container.textContent).toContain('Canalización vinculada');
+    expect(container.textContent).not.toContain('Motivo privado');
+    expect(container.textContent).not.toContain('Editar tutoría');
+    expect(container.querySelector('textarea, input[type=checkbox]')).toBeNull();
+    expect(container.querySelector('tbody details').open).toBe(false);
+    expect(container.textContent).toContain('Tutor responsable');
+    expect(container.textContent).toContain('Revisión 2');
+    expect(api.put).not.toHaveBeenCalled();
+    expect(api.get).not.toHaveBeenCalled();
   } finally { act(() => root.unmount()); }
 });
