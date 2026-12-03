@@ -1,10 +1,12 @@
 import { formatDateInMexico, todayISOInMexico } from "../../utils/timezone";
-import { useState, useEffect, useCallback, useMemo } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import api from "../../hooks/useApi";
 import { useToast } from "../../context/ToastContext";
 import { useTheme } from "../../context/ThemeContext";
 import AdminLayout from "../../components/AdminLayout";
+import { IconoSiga } from "../../components/IconoSiga";
+import MiGrupoTutorados from "./MiGrupoTutorados";
 import SelectDark from "../../components/SelectDark";
 import RegistroSesionTutoria from "./RegistroSesionTutoria";
 import { formatCarrera, formatNombre } from "../../utils/presentacion";
@@ -29,15 +31,6 @@ function formatoTextoReporte(valor) {
 }
 
 const necesitaExpandirTexto = valor => String(valor || "").length > 180 || String(valor || "").split(/\r?\n/).length > 3;
-
-const ESTADO_SEG = {
-  SIN_SEGUIMIENTO: { label: "Sin seguimiento", cls: "bg-transparent text-slate-500 border-slate-600/60" },
-  EN_OBSERVACION:  { label: "En observación",  cls: "bg-amber-500/20 text-amber-300 border-amber-500/40" },
-  CANALIZADO:      { label: "Canalizado",      cls: "bg-purple-500/20 text-purple-300 border-purple-500/40" },
-  ATENDIDO:        { label: "Atendido",        cls: "bg-blue-500/20 text-blue-300 border-blue-500/40" },
-  CERRADO:         { label: "Cerrado",         cls: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" },
-  CERRADO_ADMINISTRATIVO: { label: "Cierre administrativo", cls: "bg-slate-500/20 text-slate-400 border-slate-500/40" },
-};
 
 const ESTADO_CAN = {
   PENDIENTE:      { label: "Pendiente de atención",      cls: "text-red-400" },
@@ -616,9 +609,14 @@ function TabSesiones({ grupoId, onVer }) {
 // ═══════════════════════════════════════════════════════════════════════════════
 //  PÁGINA PRINCIPAL
 // ═══════════════════════════════════════════════════════════════════════════════
+const panelGrupo = "rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)]";
+const textoSecundario = "text-[color:var(--text-secondary)]";
+const focoGrupo = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--accent-success-ui)]";
+
 export default function MisTutorados() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { state } = useLocation();
   const { toast: showToast } = useToast();
   const [grupos, setGrupos] = useState([]);
   const [grupoSel, setGrupoSel] = useState(null);
@@ -634,8 +632,13 @@ export default function MisTutorados() {
   const [sesionEditar, setSesionEditar] = useState(null);
   const [origenHorario, setOrigenHorario] = useState(null);
   const [modal, setModal] = useState(null); // null | "sesion" | "canalizar"
-  const [busquedaAlumno, setBusquedaAlumno] = useState("");
-  const [filtroAlumnos, setFiltroAlumnos] = useState("TODOS");
+  const [estadoGrupos, setEstadoGrupos] = useState("cargando");
+  const [estadoAlumnos, setEstadoAlumnos] = useState("cargando");
+  const [intentoGrupos, setIntentoGrupos] = useState(0);
+  const [intentoAlumnos, setIntentoAlumnos] = useState(0);
+  const consultasGrupo = useRef(new Map(state?.consultaTutorados ? [[state.consultaTutorados.grupoId, state.consultaTutorados]] : []));
+  const consultaGrupo = consultasGrupo.current.get(grupoSel?.id);
+  const totalAtencion = alumnos.filter(a => a.requiere_atencion).length;
   const [mostrarAvisoCriterios, setMostrarAvisoCriterios] = useState(
     () => localStorage.getItem("siga_aviso_criterios_riesgo_v1") !== "cerrado"
   );
@@ -664,23 +667,35 @@ export default function MisTutorados() {
   }, []);
 
   useEffect(() => {
+    let vigente = true;
+    setEstadoGrupos("cargando");
     api.get("/tutoria/grupos").then(({ data }) => {
+      if (!vigente) return;
       setGrupos(data);
+      setEstadoGrupos("lista");
       if (data.length > 0) {
         const solicitado = Number(searchParams.get("grupo"));
         const seleccionado = data.find((grupo) => grupo.id === solicitado) || data[0];
         setGrupoSel(seleccionado);
       }
-    }).catch(() => showToast("Error al cargar grupos", "error"));
+    }).catch(() => { if (vigente) setEstadoGrupos("error"); });
+    return () => { vigente = false; };
+  }, [intentoGrupos]);
+
+  useEffect(() => {
     cargarPendientes();
     cargarReportesTutor();
-  }, []);
+  }, [cargarPendientes, cargarReportesTutor]);
 
   useEffect(() => {
     if (!grupoSel) return;
+    let vigente = true;
+    setEstadoAlumnos("cargando");
     api.get(`/tutoria/grupos/${grupoSel.id}/alumnos`)
       .then(({ data }) => {
+        if (!vigente) return;
         setAlumnos(data);
+        setEstadoAlumnos("lista");
         if (searchParams.get('sesion')) {
           abrirSesion(Number(searchParams.get('sesion')));
           navigate(`/docente/mis-tutorados?grupo=${grupoSel.id}&tab=sesiones`, { replace: true });
@@ -694,11 +709,12 @@ export default function MisTutorados() {
           navigate(`/docente/mis-tutorados?grupo=${grupoSel.id}&tab=sesiones`, { replace: true });
         }
       })
-      .catch(() => showToast("Error al cargar alumnos", "error"));
+      .catch(() => { if (vigente) setEstadoAlumnos("error"); });
     api.get("/tutoria/canalizaciones")
       .then(({ data }) => setCanalizaciones(data))
       .catch(() => {});
-  }, [grupoSel, registrarGrupoId]);
+    return () => { vigente = false; };
+  }, [grupoSel, registrarGrupoId, intentoAlumnos]);
 
   const abrirSesion = async id => {
     try {
@@ -710,27 +726,13 @@ export default function MisTutorados() {
   const urgentes = pendientes?.resumen?.urgente || 0;
   const canPend  = canalizaciones.filter(c => c.estado === "PENDIENTE").length;
   const reportesPend = reportesTutor.filter(r => ["ENVIADO", "RECIBIDO", "REUNION_SOLICITADA", "EN_SEGUIMIENTO"].includes(r.estado)).length;
-  const alumnosFiltrados = useMemo(() => {
-    const termino = busquedaAlumno.trim().toLocaleLowerCase("es-MX");
-    return alumnos
-      .filter(a => !termino || `${a.nombre} ${a.matricula}`.toLocaleLowerCase("es-MX").includes(termino))
-      .filter(a => filtroAlumnos === "TODOS"
-        || (filtroAlumnos === "ATENCION" && a.requiere_atencion)
-        || (filtroAlumnos === "SIN_SESION" && !a.ultima_sesion)
-        || (filtroAlumnos === "CANALIZADOS" && a.canalizaciones_abiertas > 0))
-      .sort((a, b) => Number(b.requiere_atencion) - Number(a.requiere_atencion)
-        || Number(b.materias_riesgo || 0) - Number(a.materias_riesgo || 0)
-        || a.nombre.localeCompare(b.nombre, "es-MX"));
-  }, [alumnos, busquedaAlumno, filtroAlumnos]);
-
   if (grupos.length === 0) return (
     <AdminLayout>
-      <div className="flex items-center justify-center h-64">
-        <div className="text-center">
-          <p className="text-4xl mb-3">🧑‍🏫</p>
-          <p className="text-slate-400">No tienes grupos tutorados asignados.</p>
-          <p className="text-slate-500 text-sm mt-1">Contacta al Responsable de Tutoría.</p>
-        </div>
+      <div className={`mx-auto max-w-[1500px] p-4 ${panelGrupo}`}>
+        {estadoGrupos === "cargando" ? <p role="status">Cargando grupos tutorados…</p>
+          : estadoGrupos === "error" ? <p role="alert">No se pudieron consultar los grupos tutorados. <button type="button"
+            className={`ml-2 font-semibold underline ${focoGrupo}`} onClick={() => setIntentoGrupos(n => n + 1)}>Reintentar</button></p>
+          : <p>No tienes grupos tutorados asignados. Contacta al Responsable de Tutoría.</p>}
       </div>
     </AdminLayout>
   );
@@ -811,18 +813,19 @@ export default function MisTutorados() {
 
   return (
     <AdminLayout>
-      <div className="text-white">
+      <div className={`mx-auto w-full min-w-0 text-[color:var(--text-primary)] ${tab === "alumnos" ? "max-w-[1500px]" : ""}`}>
         {/* Encabezado */}
         <div className="flex items-start justify-between mb-4 flex-wrap gap-3">
           <div>
-            <h1 className="text-2xl font-bold">Mis Tutorados</h1>
-            <p className="text-sm text-slate-400">Programa Institucional de Tutorías · P-DC-02 v08</p>
+            <h1 className="text-2xl font-bold">Mis tutorados</h1>
+            <p className={`text-sm ${textoSecundario}`}>Gestiona el seguimiento y acompañamiento académico de tu grupo.</p>
+            <p className={`mt-1 text-xs ${textoSecundario}`}>Programa Institucional de Tutorías · P-DC-02 v08</p>
           </div>
           {grupoSel && (
             <div className="flex gap-2 flex-wrap">
               <button onClick={() => setModal("sesion")}
-                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium">
-                Registrar sesión
+                className={`inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-[#fff] hover:bg-emerald-800 ${focoGrupo}`}>
+                <span aria-hidden="true" className="text-lg leading-none">+</span> Registrar sesión
               </button>
             </div>
           )}
@@ -844,64 +847,55 @@ export default function MisTutorados() {
           </div>
         )}
 
-        {/* Info del grupo */}
-        {grupoSel && (
-          <div className="bg-slate-800/50 border border-slate-700/50 rounded-xl p-4 mb-5">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <p className="font-semibold text-white">Grupo {grupoSel.cuatrimestre}° {grupoSel.grupo}</p>
-                <p className="text-xs text-slate-400"><span title={grupoSel.carrera}>{formatCarrera(grupoSel.carrera)}</span> · {grupoSel.periodo}</p>
-              </div>
-              <div className="flex flex-wrap justify-end gap-4 text-center">
-                <div>
-                  <p className="text-xl font-bold text-white">{grupoSel.total_alumnos}</p>
-                  <p className="text-xs text-slate-400">Alumnos</p>
-                </div>
-                <div>
-                  {grupoSel.horarios_tutoria?.length ? (
-                    <>
-                      <p className="text-sm font-bold text-emerald-400">
-                        {grupoSel.horarios_tutoria.map((horario) => `${horario.dia} ${horario.hora_inicio}–${horario.hora_fin}`).join(' · ')}
-                      </p>
-                      <p className="text-xs text-slate-400">Tutoría semanal en carga docente</p>
-                    </>
-                  ) : grupoSel.sesiones_programadas ? (
-                    <>
-                      <p className="text-xl font-bold text-blue-400">{grupoSel.sesiones_programadas}</p>
-                      <p className="text-xs text-slate-400">Sesiones programadas</p>
-                    </>
-                  ) : (
-                    <>
-                      <p className="text-sm font-bold text-slate-400">Sin horario de tutoría</p>
-                      <p className="text-xs text-slate-500">Agrégalo en tu carga docente</p>
-                    </>
-                  )}
-                </div>
-                <div>
-                  <p className={`text-xl font-bold ${grupoSel.sesiones_realizadas ? 'text-emerald-400' : 'text-slate-400'}`}>{grupoSel.sesiones_realizadas || 0}</p>
-                  <p className="text-xs text-slate-400">Sesiones realizadas</p>
-                </div>
-              </div>
-            </div>
+        <div className={`mb-3 grid gap-2 ${tab === "alumnos" ? "xl:grid-cols-2" : ""}`}>
+        {grupoSel && <div className={`${panelGrupo} grid items-start gap-3 px-4 py-3 sm:grid-cols-2`}>
+          <div>
+            <p className="font-semibold">Grupo {grupoSel.cuatrimestre}° {grupoSel.grupo}</p>
+            <p className={`text-xs ${textoSecundario}`}><span title={grupoSel.carrera}>{formatCarrera(grupoSel.carrera)}</span> · {grupoSel.periodo}</p>
           </div>
-        )}
-
-        {/* Tabs */}
-        <div className="flex gap-1 mb-5 bg-slate-800/50 rounded-xl p-1 flex-wrap">
-          {TABS.map(t => (
-            <button key={t.id} onClick={() => setTab(t.id)}
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5 ${
-                tab === t.id ? "bg-blue-600 text-white shadow" : "text-slate-300 hover:text-white"
-              }`}>
-              {t.label}
-              {t.badge && (
-                <span className={`${t.badgeColor} text-white text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center leading-none`}>
-                  {t.badge}
-                </span>
-              )}
-            </button>
-          ))}
+          <div>
+            <p className="flex items-center gap-1.5 text-sm font-semibold"><IconoSiga tipo="calendario" />Tutoría semanal</p>
+            <p className={`mt-0.5 text-xs ${textoSecundario}`}>{grupoSel.horarios_tutoria?.length
+              ? grupoSel.horarios_tutoria.map(h => `${h.dia} ${h.hora_inicio}–${h.hora_fin}`).join(' · ')
+              : grupoSel.sesiones_programadas ? `${grupoSel.sesiones_programadas} sesiones programadas · Sin horario semanal en carga docente` : 'Sin horario de tutoría en la carga docente'}</p>
+          </div>
+        </div>}
+        {grupoSel && tab === "alumnos" && <section aria-label="Indicadores del grupo" className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-[var(--surface-border)] bg-[var(--surface-border)] sm:grid-cols-3">
+          {[
+            ["Estudiantes asignados", grupoSel.total_alumnos, "alumno"],
+            ["Sesiones de tutoría realizadas", grupoSel.sesiones_realizadas || 0, "calendario"],
+            ["Requieren atención", estadoAlumnos === "lista" ? totalAtencion : null, "incidente"],
+          ].map(([etiqueta, valor, icono]) => <div key={etiqueta} className="flex items-center justify-between gap-3 bg-[var(--surface-panel)] px-4 py-2.5 sm:block">
+            <p className={`flex items-center gap-1.5 text-xs font-medium ${textoSecundario}`}><IconoSiga tipo={icono} />{etiqueta}</p>
+            <p className={`text-xl font-bold tabular-nums sm:mt-0.5 ${icono === "incidente" && valor > 0 ? "text-[color:var(--accent-warning-ui)]" : ""}`}>{valor ?? "—"}</p>
+          </div>)}
+        </section>}
         </div>
+
+        <div className={`${panelGrupo} mb-4 overflow-x-auto px-2`}>
+          <div role="tablist" aria-label="Secciones de Mis tutorados" className="flex min-w-max">
+            {TABS.map((t, indice) => (
+              <button key={t.id} type="button" role="tab" id={`tutorados-tab-${t.id}`}
+                aria-selected={tab === t.id} aria-controls={`tutorados-panel-${t.id}`} tabIndex={tab === t.id ? 0 : -1}
+                onClick={() => setTab(t.id)} onKeyDown={e => {
+                  const n = TABS.length;
+                  const posicion = { ArrowRight: (indice + 1) % n, ArrowLeft: (indice + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+                  if (posicion === undefined) return;
+                  e.preventDefault();
+                  const destino = TABS[posicion].id;
+                  setTab(destino);
+                  document.getElementById(`tutorados-tab-${destino}`)?.focus();
+                }}
+                className={`flex min-h-11 items-center gap-1.5 border-b-2 px-3 text-sm focus-visible:outline-offset-[-3px] ${focoGrupo} ${tab === t.id
+                  ? "border-[var(--accent-success-ui)] font-semibold text-[color:var(--accent-success-ui)]"
+                  : `border-transparent font-medium ${textoSecundario} hover:bg-[var(--surface-panel-soft)]`}`}>
+                {t.label}{t.badge && <span className="rounded-full border border-[var(--surface-border)] px-1.5 text-xs tabular-nums">{t.badge}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+        {TABS.filter(t => t.id !== tab).map(t => <div key={t.id} hidden role="tabpanel" id={`tutorados-panel-${t.id}`} aria-labelledby={`tutorados-tab-${t.id}`} />)}
+        <div role="tabpanel" tabIndex={0} id={`tutorados-panel-${tab}`} aria-labelledby={`tutorados-tab-${tab}`}>
 
         {/* ── AGENDA ── */}
         {tab === "agenda" && (
@@ -913,63 +907,15 @@ export default function MisTutorados() {
           />
         )}
 
-        {/* ── MI GRUPO ── */}
-        {tab === "alumnos" && (
-          <div className="space-y-3">
-          {mostrarAvisoCriterios && <div className="flex items-start justify-between gap-4 rounded-xl border border-blue-500/25 bg-blue-500/10 p-4 text-sm text-blue-200"><div><b>Actualizamos los criterios de seguimiento.</b><p className="mt-1 text-xs text-slate-400">Este panel utiliza los mismos indicadores que Dirección de División e incorpora la cobertura de captura.</p></div><button type="button" onClick={() => { localStorage.setItem("siga_aviso_criterios_riesgo_v1", "cerrado"); setMostrarAvisoCriterios(false); }} aria-label="Cerrar aviso" className="text-lg text-slate-400 hover:text-white">×</button></div>}
-          {alumnos[0]?.sesiones_esperadas > 0 && <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"><b>{alumnos[0].sesiones_registradas} de {alumnos[0].sesiones_esperadas} sesiones capturadas.</b> <span className="text-slate-400">Los porcentajes reflejan únicamente las clases con lista registrada.{alumnos[0].semana_academica ? ` Semana académica ${alumnos[0].semana_academica}.` : ''}</span></div>}
-          <div className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900/45">
-            <div className="flex flex-col gap-3 border-b border-white/10 p-4 lg:flex-row lg:items-end lg:justify-between">
-              <div>
-                <h2 className="font-semibold">Seguimiento de alumnos</h2>
-                <p className="mt-1 text-xs text-slate-400">{alumnos.length} alumnos · {alumnos.filter(a => a.requiere_atencion).length} requieren atención · asistencia consolidada de todas sus materias</p>
-              </div>
-              <div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
-                <label className="sr-only" htmlFor="buscar-tutorado">Buscar alumno</label>
-                <input id="buscar-tutorado" value={busquedaAlumno} onChange={e => setBusquedaAlumno(e.target.value)} className="input-dark min-w-[260px]" placeholder="Buscar nombre o matrícula…" />
-                <label className="sr-only" htmlFor="filtrar-tutorados">Filtrar alumnos</label>
-                <select id="filtrar-tutorados" value={filtroAlumnos} onChange={e => setFiltroAlumnos(e.target.value)} className="input-dark sm:w-52">
-                  <option value="TODOS">Todos los alumnos</option>
-                  <option value="ATENCION">Requieren atención</option>
-                  <option value="SIN_SESION">Sin tutoría registrada</option>
-                  <option value="CANALIZADOS">Con canalización abierta</option>
-                </select>
-              </div>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[980px] text-left text-sm">
-                <thead className="bg-white/[0.035] text-xs uppercase tracking-wide text-slate-400"><tr><th className="px-5 py-3">Alumno</th><th className="px-4 py-3">Matrícula</th><th className="px-4 py-3">Asistencia observada</th><th className="px-4 py-3">Materias en riesgo</th><th className="px-4 py-3">Última tutoría</th><th className="px-4 py-3">Alertas abiertas</th><th className="px-5 py-3 text-right">Acción</th></tr></thead>
-                <tbody className="divide-y divide-white/5">
-                  {alumnosFiltrados.map(a => {
-                    const est = a.estado_seguimiento || "SIN_SEGUIMIENTO";
-                    const pendientesAlumno = Number(a.canalizaciones_abiertas || 0) + Number(a.reportes_abiertos || 0);
-                    const registrosAsistencia = Number(a.registros_asistencia || 0);
-                    const coberturaCapturaIncompleta = a.cobertura_sesiones != null
-                      && a.umbral_cobertura != null
-                      && Number(a.cobertura_sesiones) < Number(a.umbral_cobertura);
-                    return <tr key={a.id} className={`transition hover:bg-white/[0.035] ${a.requiere_atencion ? 'bg-amber-500/[0.025]' : ''}`}>
-                      <td className="px-5 py-3.5"><p className="font-medium text-white">{toTitleCase(a.nombre)}</p>{est !== "SIN_SEGUIMIENTO" && <span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] ${ESTADO_SEG[est]?.cls}`}>{ESTADO_SEG[est]?.label}</span>}</td>
-                      <td className="px-4 py-3.5 text-slate-400">{a.matricula}</td>
-                      <td className="px-4 py-3.5">{a.estado_riesgo === 'SIN_DATOS' ? <div><span className="text-slate-400">Sin listas capturadas</span><p className="text-[11px] text-slate-500">Aún no se puede observar su asistencia</p></div> : <div><span className={`font-semibold ${a.asistencia_global == null ? 'text-slate-400' : a.asistencia_global < 80 ? 'text-red-300' : a.asistencia_global < 90 ? 'text-amber-300' : 'text-emerald-300'}`}>{a.asistencia_global == null ? '—' : `${a.asistencia_global}%`}</span><p className="text-[11px] text-slate-500">Observada en {registrosAsistencia} {registrosAsistencia === 1 ? 'lista' : 'listas'} capturadas</p>{coberturaCapturaIncompleta && <p className="text-[11px] text-amber-300" title="La cobertura incompleta corresponde a listas pendientes de captura, no a faltas del alumno.">Cobertura parcial · revisar en División</p>}{a.estado_riesgo === 'BASE_INSUFICIENT' && !coberturaCapturaIncompleta && <p className="text-[11px] text-slate-500">Muestra inicial; aún no es indicador definitivo</p>}</div>}</td>
-                      <td className="px-4 py-3.5">{a.materias_riesgo ? <button type="button" onClick={() => navigate(`/expediente-academico?alumno=${a.id}&tab=asistencia`)} title={(a.detalle_materias_riesgo || []).map(m => `${m.materia}: ${m.asistencia != null ? `${m.asistencia}%` : 'sin porcentaje'}, ${m.faltas} ${m.faltas === 1 ? 'falta' : 'faltas'}${m.docente ? ` · ${m.docente}` : ''}`).join('\n')} aria-label={`${a.materias_riesgo} ${a.materias_riesgo === 1 ? 'materia con señal' : 'materias con señal'}. Abrir detalle de asistencia.`} className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-700 transition hover:border-amber-500/40 hover:bg-amber-500/15 focus:outline-none focus:ring-2 focus:ring-amber-500/40"><span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />{a.materias_riesgo} {a.materias_riesgo === 1 ? 'materia' : 'materias'}<span aria-hidden="true">›</span></button> : <span className="text-slate-600">—</span>}</td>
-                      <td className="px-4 py-3.5 text-slate-300">{a.ultima_sesion ? new Date(`${a.ultima_sesion}T12:00:00`).toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" }) : <span className="text-slate-500">Sin tutorías</span>}</td>
-                      <td className="px-4 py-3.5">{pendientesAlumno ? <span className="rounded-full bg-amber-500/15 px-2 py-1 text-xs font-semibold text-amber-300">{pendientesAlumno} pendiente{pendientesAlumno === 1 ? '' : 's'}</span> : <span className="text-slate-600">—</span>}</td>
-                      <td className="px-5 py-3.5 text-right"><button type="button" onClick={() => navigate(`/expediente-academico?alumno=${a.id}`)} className="rounded-lg border border-emerald-500/30 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/10">Ver expediente ›</button></td>
-                    </tr>;
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {alumnos.length > 0 && alumnosFiltrados.length === 0 && <p className="p-10 text-center text-sm text-slate-500">No hay alumnos que coincidan con la búsqueda o el filtro.</p>}
-            {alumnos.length === 0 && (
-              <p className="text-slate-500 text-sm text-center py-8">
-                No hay alumnos asignados a este grupo.<br />
-                <span className="text-xs">Pide al Responsable de Tutoría que asigne los alumnos.</span>
-              </p>
-            )}
-          </div>
-          </div>
-        )}
+        {tab === "alumnos" && grupoSel && <MiGrupoTutorados key={grupoSel.id}
+          alumnos={alumnos} carga={estadoAlumnos} consulta={consultaGrupo} aviso={mostrarAvisoCriterios}
+          guardarConsulta={consulta => consultasGrupo.current.set(grupoSel.id, consulta)}
+          reintentar={() => setIntentoAlumnos(n => n + 1)}
+          cerrarAviso={() => { localStorage.setItem("siga_aviso_criterios_riesgo_v1", "cerrado"); setMostrarAvisoCriterios(false); }}
+          abrirExpediente={(alumnoId, asistencia, consulta) => navigate(
+            `/expediente-academico?alumno=${alumnoId}${asistencia ? '&tab=asistencia' : ''}`,
+            { state: { consultaTutorados: { ...consulta, grupoId: grupoSel.id } } },
+          )} />}
 
         {/* ── SESIONES ── */}
         {tab === "sesiones" && grupoSel && (
@@ -1119,6 +1065,8 @@ export default function MisTutorados() {
         )}
 
         {/* Modales */}
+        </div>
+
         {modal === "canalizar" && grupoSel && (
           <ModalCanalizar alumnos={alumnos} grupoId={grupoSel.id} alumnoInicial={canalizarAlumnoId}
             onClose={() => { setModal(null); setCanalizarAlumnoId(null); }}

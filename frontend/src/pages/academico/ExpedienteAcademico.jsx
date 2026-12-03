@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import api from '../../hooks/useApi';
 import { useTheme } from '../../context/ThemeContext';
@@ -815,6 +815,7 @@ function PanoramaGrupo({ grupoId, seleccionarAlumno, materiaInicial = '', estado
 
 export default function ExpedienteAcademico() {
   const navigate = useNavigate();
+  const { state } = useLocation();
   const { usuario } = useAuth();
   const { periodo } = usePeriodo();
   const { themeKey } = useTheme();
@@ -921,7 +922,9 @@ export default function ExpedienteAcademico() {
   };
   const volverPanorama = () => {
     if (usuario?.rol === 'DOCENTE') {
-      navigate('/docente/mis-tutorados?tab=alumnos');
+      const consulta = state?.consultaTutorados;
+      navigate(consulta ? `/docente/mis-tutorados?tab=alumnos&grupo=${encodeURIComponent(consulta.grupoId)}` : '/docente/mis-tutorados?tab=alumnos',
+        { state: { consultaTutorados: consulta } });
       return;
     }
     setAlumnoId(null);

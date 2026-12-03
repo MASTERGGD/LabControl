@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Mi grupo en Mis tutorados — 2026-12-03
+
+La consulta tenía una tabla ancha, cobertura repetida y un detalle de materias que dependía del cursor. Ahora presenta el contexto y los indicadores en una franja compacta, conserva la prioridad original y permite combinar búsqueda, filtros y orden sobre el grupo completo. La cobertura común se muestra una vez y las diferencias aparecen por estudiante. El detalle usa un diálogo accesible y el regreso desde Expediente recupera la consulta y el foco.
+
+Pasaron 254 pruebas de frontend, la compilación Vite y tres pruebas existentes del contrato de Tutoría. Chrome validó seis resoluciones en ambos temas, navegación por teclado, cierre del diálogo con Escape y clic exterior, regreso desde Expediente, acceso a las pestañas existentes y estados de carga, error y cobertura. Pendiente de aprobación visual y publicación.
+
+---
+
 ## [Preparado] — Reporte individual de asistencia — 2026-12-03
 
 El PDF filtrado confundía las filas incluidas con el total de sesiones. El resumen ahora abarca el periodo o rango de fechas consultado y el filtro de estado solo selecciona el detalle. El PDF utiliza el cálculo del expediente, muestra los ceros y conserva los textos académicos como fueron capturados. Mantiene el alcance autorizado del reporte para compartir con el estudiante.

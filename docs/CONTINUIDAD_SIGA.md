@@ -30,6 +30,12 @@ El expediente separa la consulta histórica de los acuerdos y reportes abiertos.
 
 El regreso a Seguimiento de grupos recupera búsqueda, filtro y orden mediante el estado de navegación y devuelve el foco al acceso del estudiante si sigue visible. La mejora es frontend y está preparada localmente para revisión.
 
+## Mi grupo en Mis tutorados (3 de diciembre de 2026)
+
+Mi grupo consulta la lista completa autorizada de `/tutoria/grupos/{id}/alumnos`. El orden predeterminado mantiene primero a quienes requieren atención y luego ordena por materias en riesgo y nombre. Alertas abiertas conserva la suma de canalizaciones y reportes abiertos. La cobertura común solo se muestra como tal si coinciden los datos de todos los estudiantes. El detalle de materias usa la respuesta ya cargada, que no trae cobertura por asignatura.
+
+La consulta se recupera al regresar desde Expediente mediante el estado de navegación. El cambio es de frontend y está listo para revisión local. Si se publica, preparar un commit exclusivo y revertir ese commit si fuera necesario. La reversión no requiere migraciones ni restaurar datos.
+
 ## Límites conocidos
 
 Durante la remediación de seguridad se encontraron 12 fallos en la suite general del backend que también se reprodujeron sobre la versión original aislada; no presentarlos como corregidos. La auditoría npm de ese momento dejó cinco avisos bajos en herramientas Jest/deepmerge. Estos resultados son históricos y deben verificarse de nuevo cuando se cambien esas áreas.
