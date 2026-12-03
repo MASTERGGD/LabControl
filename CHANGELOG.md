@@ -4,6 +4,16 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Edición de tutorías F-DC-07 — 2026-12-03
+
+La edición separa el motivo, la información general y el desarrollo. Usa una tabla con filtros para asistencia, notas y canalizaciones. Corregir participantes ahora abre un diálogo con cambios temporales; protege los registros guardados y permite ajustar las incorporaciones aún sin guardar. La barra de acciones queda fuera del área desplazable y, tras guardar, se vuelve a la ficha actualizada.
+
+El backend rechaza retirar participantes con canalización vinculada, pero puede eliminar otros registros de asistencia o notas. El formulario protegido no permite ese retiro. Queda pendiente definir el tratamiento de bajas históricas y sus referencias antes de modificar el backend. No se cambiaron contratos, permisos ni persistencia.
+
+Pasaron 258 pruebas de frontend, cinco pruebas de Tutoría y la compilación Vite. Chrome verificó cuatro tamaños, dos temas, edición grupal e individual, un diálogo con 42 estudiantes, manejo de errores, ausencia de guardado duplicado y acceso a la última fila. Respaldo local y punto de restauración `fe59ff0`. Pendiente de aprobación visual y publicación.
+
+---
+
 ## [Preparado] — Ficha digital de tutoría F-DC-07 — 2026-12-03
 
 La consulta de una tutoría registrada ahora muestra una ficha de lectura con indicadores, fechas realizada y programada, desarrollo, participantes e historial. El formulario se abre al solicitar edición y conserva las validaciones, el permiso del servidor y el control separado de corrección de participantes. Cancelar una edición vuelve a la ficha y advierte si hay cambios sin guardar.

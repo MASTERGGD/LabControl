@@ -21,8 +21,9 @@ test('abre el horario con fecha y hora precargadas', async () => {
 });
 
 test('consulta una sesión y permite editar el mismo registro con motivo', async () => {
-  api.get.mockResolvedValue({ data: [] }); api.put.mockResolvedValue({ data: { id: 9 } });
   const sesion = { id: 9, revision: 1, fecha: '2026-09-28', hora_inicio: '11:00', duracion_minutos: 60, tipo_sesion: 'GRUPAL', categoria: 'ACADEMICO', tema: 'Tema original', carga_docente_id: 7, fecha_programada: '2026-09-28', registros: [{ alumno_id: 3, nombre: 'Alumno Prueba', matricula: '123', asistio: true, comentarios: '' }], historial: [] };
+  api.get.mockImplementation(url => Promise.resolve({ data: url.endsWith('/9') ? { ...sesion, revision: 2 } : [] }));
+  api.put.mockResolvedValue({ data: { id: 9 } });
   const container = document.createElement('div'); const root = createRoot(container); const onGuardado = jest.fn();
   try {
     await act(async () => root.render(<RegistroSesionTutoria grupo={grupo} alumnos={alumnos} sesion={sesion} onClose={() => {}} onGuardado={onGuardado} />));
@@ -31,14 +32,25 @@ test('consulta una sesión y permite editar el mismo registro con motivo', async
     await act(async () => [...container.querySelectorAll('button')].find(b => b.textContent === 'Editar tutoría').click());
     expect(container.querySelector('fieldset').disabled).toBe(false);
     const motivo = [...container.querySelectorAll('label')].find(l => l.textContent.includes('Motivo de la corrección')).querySelector('textarea');
+    const guardar = [...container.querySelectorAll('button')].find(b => b.textContent === 'Guardar cambios');
+    expect(guardar.disabled).toBe(true);
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(motivo, 'Corregir descripción');
       motivo.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await act(async () => [...container.querySelectorAll('button')].find(b => b.textContent === 'Guardar cambios').click());
-    expect(api.put).toHaveBeenCalledWith('/tutoria/sesiones/9', expect.objectContaining({ revision: 1, motivo_cambio: 'Corregir descripción', carga_docente_id: 7 }));
+    expect(guardar.disabled).toBe(true);
+    await act(async () => container.querySelector('input[aria-label^=Asistencia]').click());
+    const promesa = Promise.withResolvers();
+    api.put.mockReturnValueOnce(promesa.promise);
+    await act(async () => { guardar.click(); guardar.click(); });
+    expect(api.put).toHaveBeenCalledTimes(1);
+    expect(api.put).toHaveBeenCalledWith('/tutoria/sesiones/9', expect.objectContaining({ revision: 1, motivo_cambio: 'Corregir descripción', carga_docente_id: 7,
+      registros: [expect.objectContaining({ alumno_id: 3, asistio: false })] }));
+    await act(async () => promesa.resolve({ data: { id: 9 } }));
     expect(api.post).not.toHaveBeenCalled();
-    expect(onGuardado).toHaveBeenCalled();
+    expect(onGuardado).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('Cambios guardados');
+    expect(container.querySelector('h1').textContent).toBe('Tutoría grupal');
   } finally { act(() => root.unmount()); }
 });
 
