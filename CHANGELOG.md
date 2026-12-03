@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Detalle de sesión en Historial por materia y grupo — 2026-12-03
+
+La tabla agrupada muestra Espacio en lugar de repetir materia y grupo. El detalle separa datos académicos, asistencia, condiciones históricas, correcciones y acciones. Los ceros se muestran en tono neutro. Se conserva el tema completo cuando el resumen queda recortado. Las sesiones agrupadas usan el desplazamiento de la página y la vista cronológica conserva el anterior.
+
+Pasaron siete pruebas de frontend y la compilación Vite. Chrome comparó los conteos y porcentajes con la versión anterior y verificó expansión por teclado, posición de lectura y ausencia de desbordamiento general en cinco tamaños y dos temas con datos ficticios. Se prepararon capturas comparativas. Pendiente de revisión visual y publicación.
+
+---
+
 ## [Preparado] — Comparación en Historial por materia y grupo — 2026-12-03
 
 Se alinean las cifras de sesiones registradas, impartidas y asistencia. La aclaración del cálculo se muestra una vez y se oculta el periodo repetido cuando todas las agrupaciones corresponden al periodo global. Se conserva el detalle de sesiones y se distingue la falta de grupo con un aviso ámbar.

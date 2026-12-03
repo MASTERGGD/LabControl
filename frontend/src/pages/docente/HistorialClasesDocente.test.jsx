@@ -72,10 +72,10 @@ test('conserva una observación distinta y reconoce la reposición vinculada', a
 test('conserva tema, asistencia y avance de una clase impartida', async () => {
   const fila = await abrirHistorial([{
     ...base, estado: 'CERRADA', motivo_no_impartida: null,
-    resumen: { total: 10, presente: 9 }, bitacora: { tema_impartido: 'Evaluación', avance_planeacion: 80 },
+    resumen: { total: 10, presente: 10 }, bitacora: { tema_impartido: 'Evaluación', avance_planeacion: 80 },
   }]);
   expect(filaDe(fila).textContent).toContain('Evaluación');
-  expect(filaDe(fila).textContent).toContain('90%');
+  expect(filaDe(fila).textContent).toContain('100%');
   await act(async () => fila.click());
   expect(detalleDe(fila).textContent).toContain('80%');
 });
@@ -128,4 +128,38 @@ test('compara grupos y conserva el acceso a una agrupación sin grupo asignado',
   grupos = [...host.querySelectorAll('button')].filter(el => el.textContent.includes('Ver sesiones'));
   expect(grupos.some(el => el.textContent.includes('SEP-DIC 2026'))).toBe(true);
   expect(grupos.some(el => el.textContent.includes('MAY-AGO 2026'))).toBe(true);
+});
+
+test('presenta los datos y acciones de la sesión agrupada sin repetir el tema visible', async () => {
+  await abrirHistorial([
+    { ...base, id: 4, estado: 'CERRADA', motivo_no_impartida: null, es_extemporanea: true,
+      motivo_extemporaneo: 'Captura registrada después del horario',
+      resumen: { total: 10, presente: 7, falta: 1, retardo: 1, justificada: 1 },
+      bitacora: { tema_impartido: 'Tema breve', avance_planeacion: 75, actividades_realizadas: 'Ejercicio grupal' },
+      correcciones_asistencia: [{ id: 1, motivo: 'Ajuste validado' }] },
+    { ...base, id: 5, observacion_general: 'Observación adicional de prueba' },
+  ]);
+  const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent.trim() === texto);
+  await act(async () => boton('Por materia y grupo').click());
+  await act(async () => [...host.querySelectorAll('button')].find(el => el.textContent.includes('Ver sesiones')).click());
+  expect([...host.querySelectorAll('th')].map(el => el.textContent)).toEqual([
+    'Fecha y horario', 'Espacio', 'Tema o motivo', 'Asistencia', 'Estado', 'Detalle',
+  ]);
+  const filas = host.querySelectorAll('button[aria-label^="Expandir sesión"]');
+  expect(filaDe(filas[0]).textContent).toContain('90%');
+  expect(filaDe(filas[0]).textContent).toContain('Sin espacio');
+  await act(async () => filas[0].click());
+  const detalle = detalleDe(filas[0]);
+  expect(detalle.textContent).not.toContain('Tema breve');
+  for (const texto of ['Detalle de la sesión', '75%', 'Ejercicio grupal', 'Captura extemporánea',
+    'Captura registrada después del horario', 'Ajuste validado', 'Descargar lista PDF', 'Ver registro completo']) {
+    expect(detalle.textContent).toContain(texto);
+  }
+  expect([...detalle.querySelectorAll('[aria-label="Resumen de asistencia"] dd')].map(el => el.textContent)).toEqual(['7', '1', '1', '1']);
+  await act(async () => filas[1].click());
+  const noImpartida = detalleDe(filas[1]);
+  expect(noImpartida.textContent).toContain(motivo);
+  expect(noImpartida.textContent).toContain('Sin reposición');
+  expect(noImpartida.textContent).toContain('Observación adicional de prueba');
+  expect(noImpartida.querySelector('button')).toBeNull();
 });
