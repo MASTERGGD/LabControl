@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Paginación del registro de asistencia — 2026-12-03
+
+Un registro de 16 estudiantes dejaba la firma docente sola en una segunda hoja. Se compactaron los márgenes, el encabezado y las filas manteniendo los tamaños de letra. La sección de sesión omite campos opcionales vacíos y la firma acompaña el cierre del documento. El formato oficial preparado conserva la firma individual. La variante sin esa columna queda para revisión.
+
+La descarga autenticada pasó. El caso real pasó de dos hojas a una en ambas variantes. Las muestras de 5, 20, 30 y 45 estudiantes ocuparon 1, 1, 2 y 3 páginas, respectivamente. Se revisaron encabezados, firmas, paginación y observaciones extensas. Pendiente de aprobación visual e impresión física. Cambio local sobre `d333da0`.
+
+---
+
 ## [Preparado] — PDF de registro de asistencia — 2026-12-03
 
 La lista exportada tenía poca jerarquía visual. El nuevo registro usa Carta vertical, encabezado institucional, resumen de asistencia, tabla con encabezados repetidos, observaciones y firmas. Conserva el origen de los datos y los permisos de la descarga de Historial de clases.
