@@ -8,7 +8,6 @@ jest.mock('react-router-dom', () => ({
   useSearchParams: () => [new URLSearchParams()],
 }));
 jest.mock('../../components/AdminLayout', () => ({ children }) => <div>{children}</div>);
-jest.mock('../../components/AgendaPracticasDocente', () => () => null);
 jest.mock('../../hooks/useApi', () => ({ get: jest.fn() }));
 
 const motivo = 'Desfile del 20 de noviembre';
@@ -34,18 +33,22 @@ afterEach(() => {
 async function abrirHistorial(clases) {
   api.get.mockResolvedValue({ data: clases });
   await act(async () => root.render(<HistorialClasesDocente />));
-  return host.querySelector('button[aria-expanded="false"].grid');
+  return host.querySelector('button[aria-label^="Expandir sesión"]');
 }
+
+const filaDe = boton => boton.closest('tr');
+const detalleDe = boton => host.querySelector('#' + boton.getAttribute('aria-controls'));
 
 test('prioriza motivo y reposición y omite la nota automática repetida', async () => {
   const fila = await abrirHistorial([{
     ...base, observacion_general: `Clase no impartida\nReposicion no requerida: ${motivo}`,
   }]);
-  expect(fila.textContent).toContain(motivo);
-  expect(fila.textContent).toContain('Sin reposición');
-  expect(fila.textContent).not.toMatch(/Sin tema registrado|0 alumnos|Nota/);
+  expect(filaDe(fila).textContent).toContain(motivo);
+  expect(filaDe(fila).textContent).toContain('Sin reposición');
+  expect(filaDe(fila).textContent).toContain('No aplica');
+  expect(filaDe(fila).textContent).not.toMatch(/Sin tema registrado|0 alumnos|Nota/);
   await act(async () => fila.click());
-  const detalle = fila.parentElement.querySelector('dl');
+  const detalle = detalleDe(fila).querySelector('dl');
   expect(detalle.textContent).toContain('SEP-DIC 2026');
   expect(detalle.textContent).not.toMatch(/Cumplimiento|Observación adicional/);
   expect(detalle.textContent.split(motivo)).toHaveLength(2);
@@ -60,9 +63,9 @@ test('conserva una observación distinta y reconoce la reposición vinculada', a
     ...base, estado_reposicion: 'PENDIENTE',
     observacion_general: `Clase no impartida: ${motivo}\nSe avisó al grupo por el canal institucional.`,
   }, reposicion]);
-  expect(fila.textContent).toContain('Reposición programada');
+  expect(filaDe(fila).textContent).toContain('Reposición programada');
   await act(async () => fila.click());
-  expect(fila.parentElement.querySelector('dl').textContent).toContain('Se avisó al grupo por el canal institucional.');
+  expect(detalleDe(fila).querySelector('dl').textContent).toContain('Se avisó al grupo por el canal institucional.');
 });
 
 test('conserva tema, asistencia y avance de una clase impartida', async () => {
@@ -70,8 +73,33 @@ test('conserva tema, asistencia y avance de una clase impartida', async () => {
     ...base, estado: 'CERRADA', motivo_no_impartida: null,
     resumen: { total: 10, presente: 9 }, bitacora: { tema_impartido: 'Evaluación', avance_planeacion: 80 },
   }]);
-  expect(fila.textContent).toContain('Evaluación');
-  expect(fila.textContent).toContain('90%');
+  expect(filaDe(fila).textContent).toContain('Evaluación');
+  expect(filaDe(fila).textContent).toContain('90%');
   await act(async () => fila.click());
-  expect(fila.parentElement.textContent).toContain('80%');
+  expect(detalleDe(fila).textContent).toContain('80%');
+});
+
+test('busca antes de paginar y distingue resultados filtrados del historial disponible', async () => {
+  await abrirHistorial(Array.from({ length: 25 }, (_, i) => ({
+    ...base, id: i + 1, estado: 'CERRADA', motivo_no_impartida: null,
+    bitacora: { tema_impartido: i === 24 ? 'Tema fuera de primera página' : 'Tema general' },
+  })));
+  expect(host.querySelectorAll('button[aria-label^="Expandir sesión"]')).toHaveLength(20);
+  const buscar = host.querySelector('input[type="search"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(buscar, 'fuera de primera');
+    buscar.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(host.querySelectorAll('button[aria-label^="Expandir sesión"]')).toHaveLength(1);
+  expect(host.textContent).toContain('1 de 25 sesiones en el historial disponible');
+});
+
+test('un error ofrece reintentar sin mostrar un historial vacío', async () => {
+  api.get.mockRejectedValueOnce(new Error('Sin conexión')).mockResolvedValueOnce({ data: [] });
+  await act(async () => root.render(<HistorialClasesDocente />));
+  expect(host.querySelector('[role="alert"]').textContent).toContain('No se pudo cargar');
+  expect(host.textContent).not.toContain('Aún no tienes sesiones registradas');
+  await act(async () => [...host.querySelectorAll('button')].find(el => el.textContent === 'Reintentar').click());
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.textContent).toContain('Aún no tienes sesiones registradas');
 });

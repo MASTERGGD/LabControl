@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Presentación de Historial de clases — 2026-12-03
+
+El historial docente reúne indicadores, búsqueda, filtros y paginación en una vista más compacta. Las dos vistas conservan la agrupación y los cálculos existentes. La tabla presenta fechas compactas, distingue asistencia no aplicable de 0 % y separa el estado principal de las correcciones y reposiciones. El detalle conserva la bitácora completa y sus acciones. Los errores de consulta ofrecen reintento.
+
+Pasaron cinco pruebas de frontend y la compilación Vite. Chrome verificó 16 combinaciones con 43 sesiones ficticias, ambas vistas, búsqueda antes de paginar, filtros, expansión por teclado y recuperación de un 503. Se conserva el límite de 500 registros recientes del endpoint actual. Pendiente verificar el despliegue.
+
+---
+
 ## [Preparado] — Consulta de alumnos en Seguimiento de grupos — 2026-12-03
 
 Se compactaron el contexto del grupo y los cuatro indicadores. La tabla conserva sus columnas y ofrece encabezado fijo dentro de su área de desplazamiento. En móvil se conservan las tarjetas y las acciones. Búsqueda, filtros y ordenamiento usan todos los alumnos del grupo, con el orden original como punto de partida. El denominador común se muestra en la cabecera. La exportación y las acciones conservan sus rutas y condiciones.
