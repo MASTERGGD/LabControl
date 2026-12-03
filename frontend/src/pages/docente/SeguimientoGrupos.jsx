@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import SelectDark from '../../components/SelectDark';
 import { IconoSiga } from '../../components/IconoSiga';
@@ -74,6 +74,10 @@ function AlertasAlumno({ alertas }) {
 export default function SeguimientoGrupos() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
+  const seleccion = params.get('carga') || '';
+  const consulta = state?.consultaGrupo?.carga === seleccion ? state.consultaGrupo : null;
+  const restaurarAlumno = useRef(consulta?.alumnoId);
   const { periodo: periodoSeleccionado, periodoActual, esCerrado, seleccionarPeriodo } = usePeriodo();
   const [cargas, setCargas] = useState([]);
   const [cargandoCargas, setCargandoCargas] = useState(true);
@@ -83,14 +87,23 @@ export default function SeguimientoGrupos() {
   const [errorExportacion, setErrorExportacion] = useState('');
   const [reintentoCargas, setReintentoCargas] = useState(0);
   const [reintentoDatos, setReintentoDatos] = useState(0);
-  const [texto, setTexto] = useState('');
-  const [filtro, setFiltro] = useState('todos');
-  const [orden, setOrden] = useState('original');
+  const [texto, setTexto] = useState(consulta?.texto ?? '');
+  const [filtro, setFiltro] = useState(consulta?.filtro ?? 'todos');
+  const [orden, setOrden] = useState(consulta?.orden ?? 'original');
   const [justificacion, setJustificacion] = useState(null);
-  const seleccion = params.get('carga') || '';
   const periodoId = periodoSeleccionado?.id ? String(periodoSeleccionado.id) : '';
   const esPeriodoActual = periodoSeleccionado?.estado_periodo === 'ACTUAL';
   const cargaActual = useMemo(() => cargas.find((c) => String(c.id) === seleccion), [cargas, seleccion]);
+
+  useEffect(() => {
+    if (!datos || restaurarAlumno.current == null) return;
+    const filas = document.querySelectorAll(`[data-expediente-alumno="${CSS.escape(String(restaurarAlumno.current))}"]`);
+    const acceso = [...filas].find(fila => fila.getClientRects().length > 0);
+    if (!acceso) return;
+    restaurarAlumno.current = null;
+    acceso.scrollIntoView({ block: 'center' });
+    acceso.focus({ preventScroll: true });
+  }, [datos]);
 
   useEffect(() => {
     if (!periodoId) return;
@@ -247,7 +260,9 @@ export default function SeguimientoGrupos() {
         className={`${boton} bg-emerald-700 !text-xs text-[#fff] hover:bg-emerald-800`}>
         <IconoSiga tipo="servicio" />Justificar faltas
       </button>}
-    <button type="button" onClick={() => navigate(`/docente/seguimiento/${seleccion}/alumno/${alumno.alumno_id}`)}
+    <button type="button" data-expediente-alumno={alumno.alumno_id} onClick={() => navigate(`/docente/seguimiento/${seleccion}/alumno/${alumno.alumno_id}`, {
+      state: { consultaGrupo: { carga: seleccion, texto, filtro, orden, alumnoId: alumno.alumno_id } },
+    })}
       aria-label={`Ver expediente de ${formatNombre(alumno.nombre)}`} className={`${boton} !text-xs ${secundario}`}>
       <IconoSiga tipo="alumno" />Ver expediente
     </button>

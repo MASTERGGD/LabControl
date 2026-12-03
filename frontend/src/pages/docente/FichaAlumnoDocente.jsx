@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import AdminLayout from '../../components/AdminLayout';
 import ContextoAlumnoDocente from '../../components/ContextoAlumnoDocente';
+import { IconoSiga } from '../../components/IconoSiga';
 import api from '../../hooks/useApi';
 
 const FORM_INICIAL = {
@@ -17,6 +18,16 @@ const PESTANAS = [
   ['TUTORIA', 'Tutoría'],
   ['ASISTENCIA', 'Asistencia'],
 ];
+const foco = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--accent-success-ui)]';
+const botonPrimario = `inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-[#fff] hover:bg-emerald-800 disabled:opacity-50 ${foco}`;
+const tipos = { OBSERVACION: 'Observación', ACUERDO: 'Acuerdo', TUTORIA: 'Tutoría', CALIFICACION: 'Calificación' };
+const etiquetaEstado = estado => estado && estado.toLocaleLowerCase('es-MX').replaceAll('_', ' ');
+const mensajeError = (error, alternativo) => {
+  const detalle = error.response?.data?.detail;
+  if (typeof detalle === 'string') return detalle;
+  if (Array.isArray(detalle)) return detalle.map(item => item.msg).filter(Boolean).join('. ') || alternativo;
+  return alternativo;
+};
 
 const fechaTexto = (valor, incluirHora = true) => {
   if (!valor) return '—';
@@ -29,11 +40,15 @@ const fechaTexto = (valor, incluirHora = true) => {
 export default function FichaAlumnoDocente() {
   const { cargaId, alumnoId } = useParams();
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const dialogoRegistro = useRef(null);
   const [datos, setDatos] = useState(null);
   const [contexto, setContexto] = useState(null);
   const [form, setForm] = useState(FORM_INICIAL);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
+  const [errorCarga, setErrorCarga] = useState('');
+  const [errorRegistro, setErrorRegistro] = useState('');
   const [mensaje, setMensaje] = useState('');
   const [pestana, setPestana] = useState('RESUMEN');
   const [modalRegistro, setModalRegistro] = useState(false);
@@ -47,6 +62,7 @@ export default function FichaAlumnoDocente() {
   const [exportandoAsistencia, setExportandoAsistencia] = useState(false);
 
   const cargar = useCallback(async () => {
+    setErrorCarga('');
     try {
       const [fichaRes, contextoRes] = await Promise.all([
         api.get(`/docencia/seguimiento/${cargaId}/alumnos/${alumnoId}`),
@@ -56,14 +72,28 @@ export default function FichaAlumnoDocente() {
       setContexto(contextoRes.data);
       setError('');
     } catch (err) {
-      setError(err.response?.data?.detail || 'No se pudo cargar la ficha del alumno.');
+      setErrorCarga(mensajeError(err, 'No se pudo cargar el expediente.'));
     }
   }, [cargaId, alumnoId]);
 
   useEffect(() => { cargar(); }, [cargar]);
+  useEffect(() => {
+    if (modalRegistro) dialogoRegistro.current?.showModal();
+  }, [modalRegistro]);
+
+  const cambiarPestanaConTeclado = (e, indice) => {
+    const ultimo = PESTANAS.length - 1;
+    const destino = { ArrowRight: (indice + 1) % PESTANAS.length, ArrowLeft: (indice + ultimo) % PESTANAS.length, Home: 0, End: ultimo }[e.key];
+    if (destino === undefined) return;
+    e.preventDefault();
+    const [valor] = PESTANAS[destino];
+    setPestana(valor);
+    document.getElementById(`expediente-tab-${valor}`)?.focus();
+  };
 
   const guardar = async (e) => {
     e.preventDefault();
+    setErrorRegistro('');
     setGuardando(true);
     try {
       const { data } = await api.post(`/docencia/seguimiento/${cargaId}/alumnos/${alumnoId}/registros`, {
@@ -75,12 +105,13 @@ export default function FichaAlumnoDocente() {
         estado: ['ACUERDO', 'TUTORIA'].includes(form.tipo) ? 'PENDIENTE' : 'REGISTRADO',
       });
       setForm(FORM_INICIAL);
+      dialogoRegistro.current?.close();
       setModalRegistro(false);
-      setPestana(form.tipo);
+      setPestana(form.tipo === 'CALIFICACION' ? 'RESUMEN' : form.tipo);
       setMensaje(data.mensaje || 'Seguimiento registrado.');
       cargar();
     } catch (err) {
-      setError(err.response?.data?.detail || 'No se pudo guardar el seguimiento.');
+      setErrorRegistro(mensajeError(err, 'No se pudo guardar el seguimiento.'));
     } finally {
       setGuardando(false);
     }
@@ -114,7 +145,7 @@ export default function FichaAlumnoDocente() {
         {
           responseType: 'blob',
           params: {
-            periodo_fecha: periodoFecha,
+            periodo_fecha: periodoFecha === 'PERSONALIZADO' ? 'TODOS' : periodoFecha,
             fecha_desde: fechaDesde || undefined,
             fecha_hasta: fechaHasta || undefined,
             estado: estadoAsistencia,
@@ -181,6 +212,8 @@ export default function FichaAlumnoDocente() {
     .map(({ hora_inicio, hora_fin }) => hora_inicio && hora_fin ? `${hora_inicio}–${hora_fin}` : null)
     .filter(Boolean));
   const mostrarHorarioAsistencia = horariosAsistencia.size > 1;
+  const horarioComun = horariosAsistencia.size === 1 && asistenciasFiltradas.every(a => a.hora_inicio && a.hora_fin)
+    ? [...horariosAsistencia][0] : null;
 
   const calificaciones = datos?.registros.filter((r) => r.tipo === 'CALIFICACION' && r.calificacion != null) || [];
   const promedio = calificaciones.length
@@ -190,29 +223,25 @@ export default function FichaAlumnoDocente() {
   const pendientes = datos?.registros.filter((r) => ['ACUERDO', 'TUTORIA'].includes(r.tipo) && estadosActivos.includes(r.estado)) || [];
   const acuerdosPorRevisar = pendientes.filter((r) => r.tipo === 'ACUERDO');
   const reportesEnTutoria = pendientes.filter((r) => r.tipo === 'TUTORIA');
-  const pendientesFiltrados = registrosFiltrados.filter((r) => (
-    ['ACUERDO', 'TUTORIA'].includes(r.tipo) && estadosActivos.includes(r.estado)
-  ));
-  const registrosPestana = pestana === 'RESUMEN'
-    ? registrosFiltrados
-    : pestana === 'PENDIENTES'
-      ? pendientesFiltrados
-      : registrosFiltrados.filter((r) => r.tipo === pestana);
   const hoyISO = new Date().toISOString().slice(0, 10);
-  const pendientesOrdenados = [...pendientesFiltrados].sort((a, b) => {
-    if (!a.fecha_revision) return 1;
-    if (!b.fecha_revision) return -1;
-    return a.fecha_revision.localeCompare(b.fecha_revision);
-  });
+  const pendientesOrdenados = [...pendientes].sort((a, b) =>
+    (a.tipo === 'ACUERDO' ? 0 : 1) - (b.tipo === 'ACUERDO' ? 0 : 1)
+    || (a.fecha_revision || '9999').localeCompare(b.fecha_revision || '9999'));
+  const registrosPestana = pestana === 'PENDIENTES'
+    ? pendientesOrdenados
+    : registrosFiltrados.filter((r) => r.tipo === pestana && !pendientes.includes(r));
+  const abiertosPestana = pendientesOrdenados.filter(r => r.tipo === pestana);
+  const tieneFiltroTemporal = periodoFecha === '30_DIAS' || Boolean(fechaDesde || fechaHasta);
+  const tieneMovimientos = datos?.registros.some(r => !estadosActivos.includes(r.estado));
   const pendientesVencidos = pendientes.filter((r) => r.fecha_revision && r.fecha_revision < hoyISO);
   const pendientesHoy = pendientes.filter((r) => r.fecha_revision === hoyISO);
   const actividadReciente = registrosFiltrados.filter((r) => !estadosActivos.includes(r.estado)).slice(0, 4);
 
   const tarjetaRegistro = (r) => (
-    <article key={r.id} className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+    <article key={r.id} className="rounded-lg border border-[var(--surface-border)] p-3 sm:p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <span className="text-xs font-bold text-emerald-400">{r.tipo}</span>
+          <span className="text-xs font-semibold text-[color:var(--accent-success-ui)]">{tipos[r.tipo] || r.tipo}</span>
           {r.tipo === 'OBSERVACION' && <span className="ml-2 rounded-full border border-slate-500/30 px-2 py-0.5 text-[10px] text-slate-400" title="Solo tú puedes consultar esta nota; no fue enviada a Tutoría.">Solo para ti</span>}
           <h3 className="font-semibold text-white">{r.titulo}</h3>
         </div>
@@ -221,7 +250,7 @@ export default function FichaAlumnoDocente() {
           <p className="text-xs text-slate-500">{fechaTexto(r.creado_en)}</p>
         </div>
       </div>
-      {r.detalle && <p className="mt-2 text-sm text-slate-400">{r.detalle}</p>}
+      {r.detalle && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-400">{r.detalle}</p>}
       {r.resultado_atencion && <p className="mt-3 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"><b>Resultado:</b> {r.resultado_atencion}</p>}
       {r.fecha_limite && <p className="mt-2 text-xs text-slate-400">Compromiso del alumno: {fechaTexto(`${r.fecha_limite}T12:00:00`, false)}</p>}
       {r.fecha_revision && (
@@ -241,17 +270,18 @@ export default function FichaAlumnoDocente() {
     const vencido = r.fecha_revision && r.fecha_revision < hoyISO;
     const paraHoy = r.fecha_revision === hoyISO;
     return (
-      <article key={r.id} className={`rounded-xl border p-4 ${vencido ? 'border-red-500/30 bg-red-500/[0.07]' : 'border-amber-500/20 bg-amber-500/[0.06]'}`}>
+      <article key={r.id} className="rounded-lg border border-[var(--surface-border)] p-3 sm:p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold text-amber-300">{r.tipo}</span>
+              <span className="text-xs font-semibold text-[color:var(--text-secondary)]">{tipos[r.tipo] || r.tipo}</span>
               <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${vencido ? 'bg-red-500/15 text-red-300' : paraHoy ? 'bg-amber-500/15 text-amber-200' : 'bg-white/5 text-slate-400'}`}>
                 {vencido ? 'VENCIDO' : paraHoy ? 'PARA HOY' : 'PENDIENTE'}
               </span>
             </div>
             <h3 className="mt-1 font-semibold text-white">{r.titulo}</h3>
-            {r.detalle && <p className="mt-1 line-clamp-2 text-sm text-slate-400">{r.detalle}</p>}
+            {r.detalle && <p className="mt-1 whitespace-pre-wrap text-sm text-slate-400">{r.detalle}</p>}
+            <time className="mt-1 block text-xs text-slate-500" dateTime={r.creado_en}>{fechaTexto(r.creado_en)}</time>
           </div>
           <div className="shrink-0 text-right text-xs">
             {r.fecha_limite && <p className="text-slate-500">Límite: {fechaTexto(`${r.fecha_limite}T12:00:00`, false)}</p>}
@@ -267,39 +297,48 @@ export default function FichaAlumnoDocente() {
 
   return (
     <AdminLayout>
-      <div className="space-y-5">
+      <div className="mx-auto w-full min-w-0 max-w-[1300px] space-y-4 [overflow-wrap:anywhere]">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <button onClick={() => navigate(`/docente/seguimiento?carga=${cargaId}`)} className="mb-2 text-sm text-slate-400 hover:text-white">← Volver al grupo</button>
-            <h1 className="text-2xl font-bold text-white">{datos?.alumno.nombre || 'Ficha individual'}</h1>
+          <div className="min-w-0">
+            <button onClick={() => navigate(`/docente/seguimiento?carga=${cargaId}`, { state: { consultaGrupo: state?.consultaGrupo } })} className={`mb-3 rounded text-sm text-[color:var(--text-secondary)] hover:underline ${foco}`}>← Volver a Seguimiento de grupos</button>
+            {datos && <p className="mb-1 text-xs font-semibold text-[color:var(--accent-success-ui)]">Expediente académico</p>}
+            <h1 className="text-2xl font-bold leading-tight text-[color:var(--text-primary)] sm:text-3xl">{datos?.alumno.nombre || 'Expediente académico'}</h1>
             {datos && <p className="text-sm text-slate-400">{datos.alumno.matricula} · {datos.carga.actividad_nombre} · {datos.carga.grupo}</p>}
           </div>
-          <button onClick={() => setModalRegistro(true)} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white">+ Registrar seguimiento</button>
+          {datos && <button type="button" aria-haspopup="dialog" onClick={() => { setErrorRegistro(''); setModalRegistro(true); }} className={`${botonPrimario} shrink-0 self-start sm:self-end`}><span aria-hidden="true" className="text-lg leading-none">+</span> Registrar seguimiento</button>}
         </div>
 
-        {error && <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{error}</div>}
-        {mensaje && <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">{mensaje}</div>}
+        {errorCarga && <div role="alert" className="rounded-lg border border-red-500/40 p-3 text-sm text-red-300">
+          {errorCarga} <button type="button" onClick={cargar} className={`ml-1 font-semibold underline ${foco}`}>Reintentar</button>
+        </div>}
+        {!datos && !errorCarga && <p role="status" className="text-sm text-slate-400">Cargando expediente…</p>}
+        {error && <div role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{error}</div>}
+        {mensaje && <div role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">{mensaje}</div>}
         {datos && (
           <>
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <section aria-label="Indicadores académicos" className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-[var(--surface-border)] bg-[var(--surface-border)] sm:grid-cols-5">
               {[
-                ['Asistencia', `${datos.resumen.porcentaje_asistencia}%`],
-                ['Faltas', datos.resumen.falta],
-                ['Retardos', datos.resumen.retardo],
-                ['Promedio', promedio],
-              ].map(([label, value]) => <div key={label} className="glass rounded-xl p-4"><p className="text-2xl font-bold text-white">{value}</p><p className="text-xs text-slate-400">{label}</p></div>)}
-              <button type="button" onClick={() => setPestana('PENDIENTES')} className="glass rounded-xl p-4 text-left transition hover:border-emerald-500/30 hover:bg-emerald-500/[0.04]">
-                <p className="text-2xl font-bold text-white">{pendientes.length}</p>
-                <p className="text-xs text-slate-400">Seguimientos abiertos</p>
+                ['Asistencia', datos.resumen.porcentaje_asistencia == null ? '—' : `${datos.resumen.porcentaje_asistencia}%`, 'activo'],
+                ['Faltas', datos.resumen.falta, 'calendario'],
+                ['Retardos', datos.resumen.retardo, 'sesion'],
+                ['Promedio', promedio, 'total'],
+              ].map(([label, value, icono]) => <div key={label} className="bg-[var(--surface-panel)] p-3">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--text-secondary)]"><IconoSiga tipo={icono} />{label}</p>
+                <p className={`mt-1 text-xl font-semibold tabular-nums ${label === 'Asistencia' && datos.resumen.porcentaje_asistencia === 100 ? 'text-[color:var(--accent-success-ui)]' : 'text-[color:var(--text-primary)]'}`}>{value}</p>
+                {label === 'Promedio' && promedio === '—' && <p className="text-xs text-[color:var(--text-secondary)]">Sin calificaciones registradas</p>}
+              </div>)}
+              <button type="button" onClick={() => setPestana('PENDIENTES')} className={`col-span-2 bg-[var(--surface-panel)] p-3 text-left hover:bg-[var(--surface-panel-soft)] focus-visible:outline-offset-[-3px] sm:col-span-1 ${foco}`}>
+                <p className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--text-secondary)]"><IconoSiga tipo="servicio" />Seguimientos abiertos</p>
+                <p className="mt-1 text-xl font-semibold tabular-nums text-[color:var(--text-primary)]">{pendientes.length}</p>
                 <p className="mt-1 text-[11px] text-slate-500">{acuerdosPorRevisar.length} acuerdo{acuerdosPorRevisar.length === 1 ? '' : 's'} · {reportesEnTutoria.length} en Tutoría</p>
               </button>
-            </div>
+            </section>
 
-            <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+            <section className="rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)] px-4 py-3">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h2 className="font-semibold text-white">Vista contextual institucional</h2>
-                  <p className="mt-1 text-xs text-slate-400">Solo muestra señales necesarias para colaborar; no incluye diagnósticos, notas privadas ni información de otras materias.</p>
+                  <h2 className="text-sm font-semibold text-[color:var(--text-primary)]">Contexto y acompañamiento institucional</h2>
+                  <p className="mt-1 text-xs text-[color:var(--text-secondary)]">Consulta limitada a la información autorizada para el seguimiento docente.</p>
                 </div>
                 <ContextoAlumnoDocente
                   cargaId={cargaId}
@@ -310,7 +349,7 @@ export default function FichaAlumnoDocente() {
                   onEnviada={(data) => { setMensaje(data.mensaje); cargar(); }}
                 />
               </div>
-              {contexto?.tutor_asignado && <p className="mt-3 text-xs text-slate-500">Tutor asignado: {contexto.tutor_asignado}</p>}
+              <p className="mt-2 text-xs text-[color:var(--text-secondary)]"><strong>Tutor asignado</strong> · {contexto?.tutor_asignado || 'Sin tutor asignado'}</p>
             </section>
 
             {datos.alertas?.length > 0 && (
@@ -322,10 +361,10 @@ export default function FichaAlumnoDocente() {
               </section>
             )}
 
-            <section className="glass overflow-hidden rounded-2xl">
-              <div className="overflow-x-auto border-b border-white/10 px-3 pt-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <div className="flex min-w-max gap-1">
-                  {PESTANAS.map(([valor, label]) => {
+            <section className="min-w-0 overflow-hidden rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)]">
+              <div className="overflow-x-auto border-b border-[var(--surface-border)] px-2">
+                <div role="tablist" aria-label="Secciones del expediente" className="flex min-w-max">
+                  {PESTANAS.map(([valor, label], indice) => {
                     const cantidad = valor === 'ASISTENCIA'
                       ? datos.asistencias.length
                       : valor === 'RESUMEN'
@@ -334,27 +373,35 @@ export default function FichaAlumnoDocente() {
                           ? pendientes.length
                         : datos.registros.filter((r) => r.tipo === valor).length;
                     return (
-                      <button key={valor} onClick={() => setPestana(valor)} className={`rounded-t-xl px-4 py-3 text-sm font-semibold ${pestana === valor ? 'border-b-2 border-emerald-500 bg-emerald-500/10 text-emerald-400' : 'text-slate-400 hover:bg-white/5'}`}>
+                      <button key={valor} type="button" role="tab" id={`expediente-tab-${valor}`} aria-controls={`expediente-panel-${valor}`}
+                        aria-selected={pestana === valor} tabIndex={pestana === valor ? 0 : -1}
+                        onClick={() => setPestana(valor)} onKeyDown={e => cambiarPestanaConTeclado(e, indice)}
+                        className={`border-b-2 px-3 py-3 text-sm font-medium focus-visible:outline-offset-[-3px] ${foco} ${pestana === valor ? 'border-[var(--accent-success-ui)] !font-semibold text-[color:var(--accent-success-ui)]' : 'border-transparent text-[color:var(--text-secondary)] hover:bg-[var(--surface-panel-soft)]'}`}>
                         {label}{cantidad != null && <span className="ml-1.5 rounded-full bg-white/10 px-1.5 py-0.5 text-[10px]">{cantidad}</span>}
                       </button>
                     );
                   })}
                 </div>
               </div>
+              {PESTANAS.filter(([valor]) => valor !== pestana).map(([valor]) => (
+                <div key={valor} hidden role="tabpanel" id={`expediente-panel-${valor}`} aria-labelledby={`expediente-tab-${valor}`} />
+              ))}
 
-              <div className="flex flex-col gap-3 border-b border-white/10 p-4 sm:flex-row sm:items-end">
+              <div role="tabpanel" id={`expediente-panel-${pestana}`} aria-labelledby={`expediente-tab-${pestana}`} tabIndex={0}>
+              {pestana !== 'PENDIENTES' && <div className="flex flex-wrap items-end gap-3 border-b border-[var(--surface-border)] px-4 py-2.5">
                 <label className="text-xs font-semibold text-slate-400">Periodo
-                  <select value={periodoFecha} onChange={(e) => setPeriodoFecha(e.target.value)} className="input-dark mt-1">
+                  <select value={periodoFecha} onChange={(e) => { setPeriodoFecha(e.target.value); setFechaDesde(''); setFechaHasta(''); }} className="input-dark mt-1">
                     <option value="TODOS">Todo el periodo</option>
                     <option value="30_DIAS">Últimos 30 días</option>
+                    <option value="PERSONALIZADO">Rango personalizado</option>
                   </select>
                 </label>
-                <label className="text-xs font-semibold text-slate-400">Desde
+                {periodoFecha === 'PERSONALIZADO' && <><label className="text-xs font-semibold text-slate-400">Desde
                   <input type="date" value={fechaDesde} onChange={(e) => setFechaDesde(e.target.value)} className="input-dark mt-1" />
                 </label>
                 <label className="text-xs font-semibold text-slate-400">Hasta
                   <input type="date" value={fechaHasta} onChange={(e) => setFechaHasta(e.target.value)} className="input-dark mt-1" />
-                </label>
+                </label></>}
                 {pestana === 'ASISTENCIA' && <label className="text-xs font-semibold text-slate-400">Estado
                   <select value={estadoAsistencia} onChange={(e) => setEstadoAsistencia(e.target.value)} className="input-dark mt-1">
                     <option value="TODOS">Todos los estados</option>
@@ -364,8 +411,8 @@ export default function FichaAlumnoDocente() {
                     <option value="JUSTIFICADA">Justificadas</option>
                   </select>
                 </label>}
-                {(fechaDesde || fechaHasta || periodoFecha !== 'TODOS' || estadoAsistencia !== 'TODOS') && <button onClick={() => { setFechaDesde(''); setFechaHasta(''); setPeriodoFecha('TODOS'); setEstadoAsistencia('TODOS'); }} className="pb-2 text-xs font-semibold text-emerald-400">Limpiar filtros</button>}
-              </div>
+                {(periodoFecha !== 'TODOS' || (pestana === 'ASISTENCIA' && estadoAsistencia !== 'TODOS')) && <button type="button" onClick={() => { setFechaDesde(''); setFechaHasta(''); setPeriodoFecha('TODOS'); if (pestana === 'ASISTENCIA') setEstadoAsistencia('TODOS'); }} className={`mb-1 rounded text-xs font-semibold text-[color:var(--accent-success-ui)] ${foco}`}>Limpiar filtros</button>}
+              </div>}
 
               <div className="p-4 sm:p-5">
                 {pestana === 'RESUMEN' && (
@@ -388,26 +435,28 @@ export default function FichaAlumnoDocente() {
                       )}
                       <div className="grid gap-3 lg:grid-cols-3">
                         {pendientesOrdenados.slice(0, 3).map(tarjetaPendiente)}
-                        {!pendientes.length && <p className="rounded-xl bg-emerald-500/10 p-4 text-sm text-emerald-400 lg:col-span-3">No hay seguimientos abiertos: no tienes acuerdos por revisar ni reportes esperando atención de Tutoría.</p>}
+                        {!pendientes.length && <div className="flex items-start gap-2 rounded-lg border border-[var(--surface-border)] p-3 text-sm text-[color:var(--text-secondary)] lg:col-span-3">
+                          <IconoSiga tipo="activo" /><div><p className="font-semibold text-[color:var(--text-primary)]">Sin seguimientos pendientes</p><p className="mt-0.5 text-xs">No tienes acuerdos por revisar ni reportes pendientes de atención por Tutoría.</p></div>
+                        </div>}
                       </div>
                     </section>
 
                     <section className="border-t border-white/10 pt-5">
                       <div className="mb-3">
                         <h2 className="font-semibold text-white">Últimos movimientos</h2>
-                        <p className="mt-0.5 text-xs text-slate-500">Registros realizados; no repite los casos pendientes.</p>
                       </div>
                       <ol className="divide-y divide-white/10 rounded-xl border border-white/10 bg-white/[0.02]">
                         {actividadReciente.map((r) => (
                           <li key={r.id} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                             <div className="min-w-0">
-                              <p className="text-sm text-slate-300"><span className="mr-2 text-[11px] font-bold text-emerald-400">{r.tipo}</span>{r.titulo}</p>
-                              {r.detalle && <p className="mt-0.5 truncate text-xs text-slate-500">{r.detalle}</p>}
+                              <p className="text-xs text-[color:var(--text-secondary)]">{tipos[r.tipo] || r.tipo}{r.estado && <> · <span className="capitalize">{etiquetaEstado(r.estado)}</span></>}</p>
+                              <p className="text-sm font-semibold text-[color:var(--text-primary)]">{r.titulo}</p>
+                              {r.detalle && <p className="mt-0.5 whitespace-pre-wrap text-xs text-slate-500">{r.detalle}</p>}
                             </div>
                             <time className="shrink-0 text-xs text-slate-500">{fechaTexto(r.creado_en)}</time>
                           </li>
                         ))}
-                        {!actividadReciente.length && <li className="px-4 py-8 text-center text-sm text-slate-400">Todavía no hay movimientos concluidos en estas fechas.</li>}
+                        {!actividadReciente.length && <li className="px-4 py-3 text-sm text-slate-400">{tieneFiltroTemporal && tieneMovimientos ? 'No hay movimientos en el rango seleccionado.' : 'Aún no hay movimientos registrados.'}</li>}
                       </ol>
                     </section>
                   </div>
@@ -415,11 +464,11 @@ export default function FichaAlumnoDocente() {
                 {pestana === 'ASISTENCIA' && (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-                      <p className="text-xs text-slate-400">{asistenciasFiltradas.length} sesiones coinciden con los filtros.</p>
+                      <p className="text-xs text-slate-400">{asistenciasFiltradas.length} sesiones{horarioComun && <> · Horario {horarioComun}</>}</p>
                       <div className="flex flex-wrap items-center gap-2">
                         <button type="button" onClick={() => setEstadoAsistencia('FALTA')} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${estadoAsistencia === 'FALTA' ? 'border-red-500/40 bg-red-500/10 text-red-300' : 'border-white/10 text-slate-300'}`}>Ver faltas</button>
                         <button type="button" onClick={() => setEstadoAsistencia('TODOS')} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${estadoAsistencia === 'TODOS' ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-white/10 text-slate-300'}`}>Todas</button>
-                        <button type="button" onClick={descargarResumenAsistencia} disabled={!asistenciasFiltradas.length || exportandoAsistencia} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">{exportandoAsistencia ? 'Generando PDF…' : 'Descargar reporte PDF'}</button>
+                        <button type="button" onClick={descargarResumenAsistencia} disabled={!asistenciasFiltradas.length || exportandoAsistencia} className={botonPrimario}><IconoSiga tipo="descarga" />{exportandoAsistencia ? 'Generando PDF…' : 'Descargar reporte PDF'}</button>
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-2 text-xs">
@@ -430,7 +479,7 @@ export default function FichaAlumnoDocente() {
                       <span className="rounded-full bg-white/5 px-3 py-1.5 text-slate-400">{asistenciasFiltradas.length} sesiones</span>
                     </div>
 
-                    <div className="hidden overflow-hidden rounded-xl border border-white/10 md:block">
+                    <div className="hidden overflow-hidden rounded-xl border border-white/10 lg:block">
                       <div className={`grid ${mostrarHorarioAsistencia ? 'grid-cols-[150px_120px_120px_minmax(0,1fr)]' : 'grid-cols-[170px_130px_minmax(0,1fr)]'} bg-white/[0.035] px-4 py-3 text-[11px] font-bold uppercase tracking-wide text-slate-500`}>
                         <span>Fecha</span>{mostrarHorarioAsistencia && <span>Horario</span>}<span>Estado</span><span>Registro de la sesión</span>
                       </div>
@@ -452,7 +501,7 @@ export default function FichaAlumnoDocente() {
                       </div>
                     </div>
 
-                    <div className="space-y-2 md:hidden">
+                    <div className="space-y-2 lg:hidden">
                       {asistenciasVisibles.map((asistencia) => (
                         <article key={asistencia.clase_id || `${asistencia.fecha}-${asistencia.hora_inicio}`} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
                           <div className="flex items-start justify-between gap-3">
@@ -465,7 +514,7 @@ export default function FichaAlumnoDocente() {
                       ))}
                     </div>
 
-                    {!asistenciasFiltradas.length && <div className="rounded-xl border border-dashed border-white/10 py-10 text-center text-sm text-slate-400">No hay sesiones con los filtros seleccionados.</div>}
+                    {!asistenciasFiltradas.length && <div className="rounded-lg border border-[var(--surface-border)] p-3 text-sm text-slate-400">{datos.asistencias.length ? 'No hay sesiones con los filtros seleccionados.' : 'Aún no hay sesiones de asistencia registradas.'}</div>}
                     {asistenciasFiltradas.length > asistenciasPorPagina && (
                       <div className="flex flex-col gap-2 border-t border-white/10 pt-4 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
                         <span>Mostrando {(paginaAsistencia - 1) * asistenciasPorPagina + 1}–{Math.min(paginaAsistencia * asistenciasPorPagina, asistenciasFiltradas.length)} de {asistenciasFiltradas.length}</span>
@@ -492,10 +541,16 @@ export default function FichaAlumnoDocente() {
                         </div>
                       </div>
                     )}
+                    {abiertosPestana.length > 0 && <section aria-label="Registros abiertos" className="space-y-2">
+                      <h2 className="text-sm font-semibold">Abiertos · {abiertosPestana.length}</h2>
+                      {abiertosPestana.map(tarjetaPendiente)}
+                    </section>}
+                    {abiertosPestana.length > 0 && registrosPestana.length > 0 && <h2 className="pt-2 text-sm font-semibold">Historial</h2>}
                     {pestana === 'PENDIENTES' ? registrosPestana.map(tarjetaPendiente) : registrosPestana.map(tarjetaRegistro)}
-                    {!registrosPestana.length && <p className="py-10 text-center text-sm text-slate-400">{pestana === 'PENDIENTES' ? 'No hay seguimientos abiertos en este rango de fechas.' : 'No hay registros en esta categoría y rango de fechas.'}</p>}
+                    {!registrosPestana.length && !abiertosPestana.length && <p className="rounded-lg border border-[var(--surface-border)] p-3 text-sm text-slate-400">{pestana === 'PENDIENTES' ? 'Sin seguimientos pendientes.' : tieneFiltroTemporal && datos.registros.some(r => r.tipo === pestana) ? 'No hay registros de esta sección en el rango seleccionado.' : 'Aún no hay registros en esta sección.'}</p>}
                   </div>
                 )}
+              </div>
               </div>
             </section>
           </>
@@ -563,14 +618,17 @@ export default function FichaAlumnoDocente() {
       )}
 
       {modalRegistro && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onMouseDown={() => setModalRegistro(false)}>
-          <form onSubmit={guardar} onMouseDown={(e) => e.stopPropagation()} className="glass max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl shadow-2xl">
-            <header className="flex items-start justify-between border-b border-white/10 px-5 py-4">
-              <div><h2 className="font-semibold text-white">Nota y seguimiento del alumno</h2><p className="mt-1 text-xs text-slate-400">Una nota personal y un reporte a Tutoría son flujos distintos.</p></div>
-              <button type="button" onClick={() => setModalRegistro(false)} className="text-2xl text-slate-400">×</button>
+        <dialog ref={dialogoRegistro} aria-labelledby="expediente-registro-titulo"
+          onCancel={e => { e.preventDefault(); if (!guardando) { dialogoRegistro.current.close(); setModalRegistro(false); } }}
+          className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)] text-[color:var(--text-primary)] shadow-xl backdrop:bg-slate-950/65">
+          <form onSubmit={guardar}>
+            <header className="flex items-start justify-between gap-3 border-b border-[var(--surface-border)] px-4 py-3 sm:px-5">
+              <div className="min-w-0"><h2 id="expediente-registro-titulo" className="font-semibold">Registrar seguimiento</h2><p className="mt-1 break-words text-xs text-[color:var(--text-secondary)]">{datos.alumno.nombre}</p></div>
+              <button type="button" aria-label="Cerrar formulario" disabled={guardando} onClick={() => { dialogoRegistro.current.close(); setModalRegistro(false); }} className={`size-9 shrink-0 rounded-lg text-2xl ${foco}`}>×</button>
             </header>
-            <div className="p-5">
-              <label className="block text-sm text-slate-300">Tipo
+            <div className="p-4 sm:p-5">
+              {errorRegistro && <p role="alert" className="mb-3 rounded-lg border border-red-500/40 p-2 text-sm text-red-300">{errorRegistro}</p>}
+              <label className="block text-sm text-slate-300">Tipo de seguimiento
                 <select value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value, calificacion: '', fecha_limite: '', fecha_revision: '' })} className="input-dark mt-1">
                   <option value="OBSERVACION">Nota personal de clase</option>
                   <option value="CALIFICACION">Evaluación / calificación</option>
@@ -579,17 +637,17 @@ export default function FichaAlumnoDocente() {
                 </select>
               </label>
               {form.tipo === 'OBSERVACION' && <div className="mt-3 rounded-xl border border-slate-500/20 bg-slate-500/[0.06] p-3 text-xs text-slate-400"><b>Visibilidad: solo para ti.</b> Se guardará en el historial de esta materia, sin alertar ni enviar información al tutor.</div>}
-              <label className="mt-3 block text-sm text-slate-300">Título
+              <label className="mt-3 block text-sm text-slate-300">Título (obligatorio)
                 <input required value={form.titulo} onChange={(e) => setForm({ ...form, titulo: e.target.value })} className="input-dark mt-1" placeholder={form.tipo === 'CALIFICACION' ? 'Ej. Primer parcial' : 'Resumen breve'} />
               </label>
-              {form.tipo === 'CALIFICACION' && <label className="mt-3 block text-sm text-slate-300">Calificación
+              {form.tipo === 'CALIFICACION' && <label className="mt-3 block text-sm text-slate-300">Calificación (obligatoria)
                 <input required type="number" min="0" max="10" step="0.1" value={form.calificacion} onChange={(e) => setForm({ ...form, calificacion: e.target.value })} className="input-dark mt-1" />
                 <span className="mt-1 block text-xs text-slate-500">Esta evaluación se mostrará en el expediente como evidencia académica interna; no es necesario adjuntar fotos ni documentos.</span>
               </label>}
               {form.tipo === 'TUTORIA' && (
                 <div className="mt-3 space-y-3 rounded-xl border border-blue-500/20 bg-blue-500/[0.06] p-3">
                   <p className="text-xs text-blue-200"><b>Reporte formal y trazable.</b> Se enviará al tutor asignado al grupo. Si aún no existe tutor, llegará al Responsable de Tutoría.</p>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <label className="text-sm text-slate-300">Categoría
                       <select value={form.categoria_reporte} onChange={(e) => setForm({ ...form, categoria_reporte: e.target.value })} className="input-dark mt-1">
                         <option value="ACADEMICO">Académico</option>
@@ -613,22 +671,22 @@ export default function FichaAlumnoDocente() {
                   </label>
                 </div>
               )}
-              {form.tipo === 'ACUERDO' && <label className="mt-3 block text-sm text-slate-300">Fecha límite del compromiso
+              {form.tipo === 'ACUERDO' && <label className="mt-3 block text-sm text-slate-300">Fecha límite del compromiso (obligatoria)
                 <input required type="date" value={form.fecha_limite} onChange={(e) => setForm({ ...form, fecha_limite: e.target.value })} className="input-dark mt-1" />
               </label>}
-              {['ACUERDO', 'TUTORIA'].includes(form.tipo) && <label className="mt-3 block text-sm text-slate-300">Fecha de revisión
+              {['ACUERDO', 'TUTORIA'].includes(form.tipo) && <label className="mt-3 block text-sm text-slate-300">Fecha de revisión (obligatoria)
                 <input required type="date" min={form.tipo === 'ACUERDO' ? form.fecha_limite : undefined} value={form.fecha_revision} onChange={(e) => setForm({ ...form, fecha_revision: e.target.value })} className="input-dark mt-1" />
               </label>}
-              <label className="mt-3 block text-sm text-slate-300">Detalle
+              <label className="mt-3 block text-sm text-slate-300">Detalle (opcional)
                 <textarea value={form.detalle} onChange={(e) => setForm({ ...form, detalle: e.target.value })} rows={4} className="input-dark mt-1" placeholder="Evidencia, acción acordada o contexto académico" />
               </label>
             </div>
-            <footer className="flex gap-3 border-t border-white/10 px-5 py-4">
-              <button type="button" onClick={() => setModalRegistro(false)} className="flex-1 rounded-xl bg-white/5 px-4 py-2.5 text-sm text-slate-300">Cancelar</button>
-              <button disabled={guardando} className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{guardando ? 'Guardando...' : form.tipo === 'TUTORIA' ? 'Crear y enviar reporte' : form.tipo === 'OBSERVACION' ? 'Guardar nota privada' : 'Guardar'}</button>
+            <footer className="flex flex-col-reverse gap-2 border-t border-[var(--surface-border)] px-4 py-3 sm:flex-row sm:justify-end sm:px-5">
+              <button type="button" disabled={guardando} onClick={() => { dialogoRegistro.current.close(); setModalRegistro(false); }} className={`rounded-lg border border-[var(--surface-border)] px-4 py-2 text-sm ${foco}`}>Cancelar</button>
+              <button disabled={guardando} className={botonPrimario}>{guardando ? 'Guardando…' : form.tipo === 'TUTORIA' ? 'Crear y enviar reporte' : form.tipo === 'OBSERVACION' ? 'Guardar nota privada' : 'Guardar'}</button>
             </footer>
           </form>
-        </div>
+        </dialog>
       )}
     </AdminLayout>
   );

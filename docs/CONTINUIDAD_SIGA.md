@@ -24,6 +24,12 @@ Las sesiones de autenticación persistentes se introdujeron con la migración `c
 
 Fecha y módulo; problema observado; decisión y motivo; comportamiento nuevo; pruebas y sus resultados; estado de publicación y limitaciones. El código y sus diferencias quedan en Git; aquí se conserva la explicación. No reconstruir fechas o resultados que no estén documentados: marcar cualquier reconstrucción como tal.
 
+## Expediente académico en modo Docente (3 de diciembre de 2026)
+
+El expediente separa la consulta histórica de los acuerdos y reportes abiertos. El rango personalizado reutiliza las fechas del contrato de exportación vigente y el selector ofrece Todo el periodo y Últimos 30 días. Los contadores muestran el total de su sección. El promedio usa las calificaciones registradas para la asignatura y se explica su ausencia cuando la lista está vacía. La API del expediente no entrega un nombre de autor por registro. La interfaz conserva la visibilidad de notas y reportes que ya aplica Docencia.
+
+El regreso a Seguimiento de grupos recupera búsqueda, filtro y orden mediante el estado de navegación y devuelve el foco al acceso del estudiante si sigue visible. La mejora es frontend y está preparada localmente para revisión.
+
 ## Límites conocidos
 
 Durante la remediación de seguridad se encontraron 12 fallos en la suite general del backend que también se reprodujeron sobre la versión original aislada; no presentarlos como corregidos. La auditoría npm de ese momento dejó cinco avisos bajos en herramientas Jest/deepmerge. Estos resultados son históricos y deben verificarse de nuevo cuando se cambien esas áreas.

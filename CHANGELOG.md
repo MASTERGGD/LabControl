@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Expediente académico docente — 2026-12-03
+
+La ficha usaba todo el ancho y mostraba siempre el rango de fechas. Ahora tiene encabezado y métricas compactos, contexto institucional, pestañas accesibles y estados vacíos diferenciados. Los seguimientos abiertos permanecen visibles con filtros históricos. El regreso al grupo recupera la consulta y enfoca el acceso al estudiante. El diálogo de registro muestra los campos del tipo elegido y los errores de guardado en el formulario.
+
+Pasaron 247 pruebas de frontend y la compilación Vite. Chrome validó las seis pestañas con datos ficticios en cinco anchos y dos temas, navegación con teclado, rango personalizado, regreso al grupo, formularios y estados de error y vacío. Se prepararon capturas comparativas. Pendiente de revisión visual y publicación.
+
+---
+
 ## [Preparado] — Paginación del registro de asistencia — 2026-12-03
 
 Un registro de 16 estudiantes dejaba la firma docente sola en una segunda hoja. Se compactaron los márgenes, el encabezado y las filas manteniendo los tamaños de letra. La sección de sesión omite campos opcionales vacíos y la firma acompaña el cierre del documento. El formato oficial preparado conserva la firma individual. La variante sin esa columna queda para revisión.
