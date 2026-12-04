@@ -86,6 +86,22 @@ def test_docente_envia_reporte_y_tutor_lo_cierra(client, db):
     assert recibidos.json()[0]["materia"] == "Programación"
     assert recibidos.json()[0]["reportado_por"] == reportante.nombre
 
+    recibidos_del_reportante = client.get(
+        "/tutoria/reportes-tutor?bandeja=RECIBIDOS", headers=reportante_headers,
+    )
+    assert recibidos_del_reportante.status_code == 200
+    assert recibidos_del_reportante.json() == []
+    assert client.put(
+        f"/tutoria/reportes-tutor/{reporte.id}/estado",
+        headers=reportante_headers,
+        json={"estado": "RECIBIDO"},
+    ).status_code == 403
+    assert client.post(
+        f"/tutoria/reportes-tutor/{reporte.id}/canalizar",
+        headers=reportante_headers,
+        json={"tipo_pedagogico": True, "modalidad": "INDIVIDUAL"},
+    ).status_code == 403
+
     cerrado = client.put(
         f"/tutoria/reportes-tutor/{reporte.id}/estado",
         headers=tutor_headers,

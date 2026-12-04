@@ -4,6 +4,16 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado localmente] — Bandeja de Reportes recibidos de Mis tutorados — 2026-12-04
+
+El listado estrecho y su control de expansión se sustituyeron por una bandeja de ancho completo con indicadores, búsqueda, filtros combinables y paginación local. Los indicadores se calculan antes de filtrar o paginar, sobre los reportes recibidos del periodo institucional seleccionado. Los registros sin periodo identificado quedan fuera del recuento y se informa su cantidad. En seguimiento forma parte de Requieren atención según el criterio vigente. Canalizados y Concluidos se muestran por separado.
+
+Las tarjetas distinguen reportes individuales y grupales, conservan la descripción original y muestran las actuaciones que devuelve la API. Se mantienen los endpoints de recepción, seguimiento, cierre y canalización F-DC-08. Un fallo de consulta permite reintentar. Tras canalizar, la vista continúa en la bandeja con la consulta activa.
+
+Pasaron la compilación Vite, 257 pruebas de frontend y 16 pruebas de backend de reportes y expediente, incluida la denegación al docente reportante en la bandeja recibida y en las operaciones del tutor. Chrome verificó seis combinaciones de tamaño y tema, la navegación por teclado y los formularios con datos ficticios. Pendiente comprobar con una sesión docente institucional y definir el tratamiento de los registros históricos sin periodo identificado. Candidata para publicar desde la revisión activa f4e2add.
+
+---
+
 ## [Preparado] — Edición de tutorías F-DC-07 — 2026-12-03
 
 La edición separa el motivo, la información general y el desarrollo. Usa una tabla con filtros para asistencia, notas y canalizaciones. Corregir participantes ahora abre un diálogo con cambios temporales; protege los registros guardados y permite ajustar las incorporaciones aún sin guardar. La barra de acciones queda fuera del área desplazable y, tras guardar, se vuelve a la ficha actualizada.

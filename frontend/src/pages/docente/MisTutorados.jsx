@@ -1,9 +1,11 @@
 import { formatDateInMexico, todayISOInMexico } from "../../utils/timezone";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import api from "../../hooks/useApi";
 import { useToast } from "../../context/ToastContext";
 import { useTheme } from "../../context/ThemeContext";
+import { usePeriodo } from "../../context/PeriodoContext";
+import ReportesRecibidos, { reportesDelPeriodo, requiereAtencion } from "./ReportesRecibidos";
 import AdminLayout from "../../components/AdminLayout";
 import { IconoSiga } from "../../components/IconoSiga";
 import MiGrupoTutorados from "./MiGrupoTutorados";
@@ -31,20 +33,11 @@ function formatoTextoReporte(valor) {
   return legible;
 }
 
-const necesitaExpandirTexto = valor => String(valor || "").length > 180 || String(valor || "").split(/\r?\n/).length > 3;
-
 const ESTADO_CAN = {
   PENDIENTE:      { label: "Pendiente de atención",      cls: "text-red-400" },
   EN_SEGUIMIENTO: { label: "Seguimiento abierto", cls: "text-amber-400" },
   ATENDIDA:       { label: "Atendida · sin pendientes",       cls: "text-emerald-400" },
 };
-const ESTADO_REPORTE = {
-  SIN_TUTOR: "Sin tutor", ENVIADO: "Enviado", RECIBIDO: "Visto por el tutor",
-  REUNION_SOLICITADA: "Reunión solicitada",
-  EN_SEGUIMIENTO: "En seguimiento", CANALIZADO: "Canalizado a Tutoría", ATENDIDO: "Atendido",
-  CERRADO: "Cerrado", CERRADO_ADMINISTRATIVO: "Cierre administrativo",
-};
-
 function seccionesResultado(texto) {
   const valor = String(texto || '').replace(/^\s*Resultado\s*:\s*/i, '').trim();
   const patron = /\b(Objetivo(?: de (?:la )?intervención)?|Seguimiento)\s*:/gi;
@@ -522,7 +515,8 @@ export default function MisTutorados() {
   const [alumnos, setAlumnos] = useState([]);
   const [canalizaciones, setCanalizaciones] = useState([]);
   const [reportesTutor, setReportesTutor] = useState([]);
-  const [reportesExpandidos, setReportesExpandidos] = useState(() => new Set());
+  const [estadoReportes, setEstadoReportes] = useState("cargando");
+  const { periodo, cargando: cargandoPeriodo } = usePeriodo();
   const [pendientes, setPendientes] = useState(null);
   const [tab, setTab] = useState(() => {
     const solicitado = searchParams.get("tab");
@@ -552,10 +546,15 @@ export default function MisTutorados() {
   });
 
   const cargarReportesTutor = useCallback(async () => {
+    setEstadoReportes("cargando");
     try {
       const { data } = await api.get("/tutoria/reportes-tutor?bandeja=RECIBIDOS");
+      if (!Array.isArray(data)) throw new Error("Respuesta de reportes inválida");
       setReportesTutor(data);
-    } catch { setReportesTutor([]); }
+      setEstadoReportes("listo");
+    } catch {
+      setEstadoReportes("error");
+    }
   }, []);
 
   const cargarPendientes = useCallback(async () => {
@@ -624,7 +623,12 @@ export default function MisTutorados() {
 
   const urgentes = pendientes?.resumen?.urgente || 0;
   const canPend  = canalizaciones.filter(c => c.estado === "PENDIENTE").length;
-  const reportesPend = reportesTutor.filter(r => ["ENVIADO", "RECIBIDO", "REUNION_SOLICITADA", "EN_SEGUIMIENTO"].includes(r.estado)).length;
+  const { reportes: reportesPeriodo, sinPeriodo } = useMemo(
+    () => reportesDelPeriodo(reportesTutor, periodo?.clave),
+    [reportesTutor, periodo?.clave]
+  );
+  const reportesPend = !cargandoPeriodo && estadoReportes === "listo"
+    ? reportesPeriodo.filter(requiereAtencion).length : 0;
   if (grupos.length === 0) return (
     <AdminLayout>
       <div className={`mx-auto max-w-[1500px] p-4 ${panelGrupo}`}>
@@ -688,7 +692,9 @@ export default function MisTutorados() {
       showToast("Reporte convertido en canalización F-DC-08", "success");
       setCanalizarReporte(null);
       setFormCanalizarReporte({ tipo_psicologico: false, tipo_pedagogico: true, tipo_personal: false, modalidad: "INDIVIDUAL", motivo: "" });
-      recargarTodo();
+      cargarPendientes();
+      cargarReportesTutor();
+      api.get("/tutoria/canalizaciones").then(({ data }) => setCanalizaciones(data)).catch(() => {});
     } catch (err) {
       showToast(err.response?.data?.detail || "No se pudo canalizar el reporte", "error");
     }
@@ -827,86 +833,20 @@ export default function MisTutorados() {
         )}
 
         {tab === "reportes" && (
-          <div className="space-y-3">
-            {reportesTutor.length > 0 && (
-              <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/60 bg-slate-800/40 px-4 py-3">
-                <p className="text-sm text-slate-300">
-                  <span className="font-semibold text-white">{reportesTutor.length}</span>{' '}
-                  {reportesTutor.length === 1 ? 'reporte recibido' : 'reportes recibidos'}
-                  <span className="ml-2 text-xs text-slate-500">Abre cada reporte para consultar el detalle y el seguimiento.</span>
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setReportesExpandidos(actuales => (
-                    reportesTutor.every(reporte => actuales.has(reporte.id))
-                      ? new Set()
-                      : new Set(reportesTutor.map(reporte => reporte.id))
-                  ))}
-                  className="rounded-lg border border-emerald-500/30 px-3 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/10"
-                >
-                  {reportesTutor.every(reporte => reportesExpandidos.has(reporte.id)) ? 'Contraer todos' : 'Expandir todos'}
-                </button>
-              </div>
-            )}
-            {reportesTutor.length === 0 && (
-              <p className="py-8 text-center text-sm text-slate-500">No tienes reportes de docentes pendientes o históricos.</p>
-            )}
-            {reportesTutor.map(r => (
-              <article key={r.id} className={`mx-auto w-full max-w-6xl rounded-xl border p-4 shadow-sm transition-colors ${r.prioridad === "ALTA" ? "border-red-500/30 bg-red-500/[0.07]" : "border-slate-700/60 bg-slate-800/60 hover:border-slate-500/70"}`}>
-                <button
-                  type="button"
-                  aria-expanded={reportesExpandidos.has(r.id)}
-                  aria-controls={`detalle-reporte-tutoria-${r.id}`}
-                  onClick={() => setReportesExpandidos(actuales => {
-                    const siguientes = new Set(actuales);
-                    if (siguientes.has(r.id)) siguientes.delete(r.id);
-                    else siguientes.add(r.id);
-                    return siguientes;
-                  })}
-                  className="flex w-full flex-wrap items-start justify-between gap-4 rounded-lg text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400 focus-visible:outline-offset-4"
-                >
-                  <span className="min-w-0 flex-1 space-y-1.5">
-                    <span className="flex flex-wrap gap-2 text-[11px] font-semibold">
-                      <span className="rounded-full bg-blue-500/15 px-2 py-0.5 text-blue-300">{r.categoria}</span>
-                      <span className={`rounded-full px-2 py-0.5 ${r.prioridad_confirmada && r.prioridad === "ALTA" ? "bg-red-500/20 text-red-300" : "bg-white/5 text-slate-400"}`}>{r.prioridad_confirmada ? `Prioridad ${toTitleCase(r.prioridad)}` : "Prioridad no confirmada"}</span>
-                      {r.confidencial && <span className="rounded-full bg-purple-500/15 px-2 py-0.5 text-purple-300">Confidencial</span>}
-                    </span>
-                    <span className="mt-2 block text-base font-semibold leading-snug text-white">{formatoTextoReporte(r.titulo)}</span>
-                    <span className="block text-sm font-medium text-slate-200">{formatoTextoReporte(r.alumno_nombre)}{r.es_reporte_grupal ? ` · Grupo ${r.grupo || 'sin identificar'}` : ` · ${r.matricula}`}</span>
-                    <span className="block text-xs text-slate-400">{formatoTextoReporte(r.materia || "Materia no especificada")} · Reportó: {formatoTextoReporte(r.reportado_por)}</span>
-                    {!reportesExpandidos.has(r.id) && r.detalle && <span className="block max-w-[80ch] text-sm leading-relaxed text-slate-300"><span className="line-clamp-3 whitespace-pre-wrap">{formatoTextoReporte(r.detalle)}</span>{necesitaExpandirTexto(r.detalle) && <span className="mt-1 inline-block text-xs font-semibold text-emerald-300">Leer más</span>}</span>}
-                    {reportesExpandidos.has(r.id) && r.detalle && necesitaExpandirTexto(r.detalle) && <span className="block max-w-[80ch] text-xs font-semibold text-emerald-300">Leer menos</span>}
-                  </span>
-                  <span className="flex shrink-0 items-center gap-3 self-start sm:pl-3">
-                    <span className="text-right">
-                      <span className="block text-xs font-semibold text-amber-300">{ESTADO_REPORTE[r.estado] || toTitleCase(r.estado)}</span>
-                      <span className="mt-1 block text-xs text-slate-500">{r.creado_en ? new Date(r.creado_en).toLocaleString("es-MX") : ""}</span>
-                    </span>
-                    <span className={`grid h-8 w-8 place-items-center rounded-full border border-white/10 text-slate-300 transition-transform ${reportesExpandidos.has(r.id) ? 'rotate-180 bg-white/10' : ''}`} aria-hidden="true">⌄</span>
-                  </span>
-                </button>
-                <div id={`detalle-reporte-tutoria-${r.id}`} hidden={!reportesExpandidos.has(r.id)} className="mt-4 border-t border-white/10 pt-4">
-                  {reportesExpandidos.has(r.id) && <>
-                    {r.detalle && <p className="max-w-[80ch] whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-300">{formatoTextoReporte(r.detalle)}</p>}
-                    {r.resultado && <ResultadoAtencion texto={r.resultado} />}
-                  </>}
-                </div>
-                {reportesExpandidos.has(r.id) && <>
-                <div className="mt-4 grid grid-cols-4 gap-1 text-center text-[10px]">
-                  {[["Enviado", true], ["Visto", Boolean(r.recibido_en)], ["Seguimiento", ["REUNION_SOLICITADA", "EN_SEGUIMIENTO", "CANALIZADO", "ATENDIDO", "CERRADO"].includes(r.estado)], ["Resuelto", ["ATENDIDO", "CERRADO", "CERRADO_ADMINISTRATIVO"].includes(r.estado)]].map(([etiqueta, completo]) => <div key={etiqueta}><div className={"mb-1 h-1 rounded-full " + (completo ? "bg-emerald-500" : "bg-slate-700")} /><span className={completo ? "text-emerald-400" : "text-slate-600"}>{etiqueta}</span></div>)}
-                </div>
-                {!["ATENDIDO", "CERRADO", "CERRADO_ADMINISTRATIVO", "CANALIZADO"].includes(r.estado) && (
-                  <div className="mt-4 flex flex-wrap gap-2 border-t border-white/10 pt-3">
-                    {r.estado === "ENVIADO" && <button onClick={() => cambiarEstadoReporte(r, "RECIBIDO")} className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold">Confirmar recepción</button>}
-                    {["ENVIADO", "RECIBIDO", "REUNION_SOLICITADA"].includes(r.estado) && <button onClick={() => cambiarEstadoReporte(r, "EN_SEGUIMIENTO")} className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold">Iniciar seguimiento</button>}
-                    <button onClick={() => { setAtenderReporte(r); setResultadoReporte(""); }} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold">Resolver y cerrar</button>
-                    {!r.es_reporte_grupal && <button onClick={() => { setCanalizarReporte(r); setFormCanalizarReporte(p => ({ ...p, motivo: r.detalle || r.titulo })); }} className="rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-semibold">Canalizar a Tutoría (F-DC-08)</button>}
-                  </div>
-                )}
-                </>}
-              </article>
-            ))}
-          </div>
+          <ReportesRecibidos
+            key={periodo?.clave || "todos"}
+            reportes={reportesPeriodo}
+            sinPeriodo={sinPeriodo}
+            estadoConsulta={cargandoPeriodo ? "cargando" : estadoReportes}
+            onReintentar={cargarReportesTutor}
+            onEstado={cambiarEstadoReporte}
+            onCerrar={reporte => { setAtenderReporte(reporte); setResultadoReporte(""); }}
+            onCanalizar={reporte => {
+              setCanalizarReporte(reporte);
+              setFormCanalizarReporte(form => ({ ...form, motivo: reporte.detalle || reporte.titulo }));
+            }}
+            renderResultado={texto => <ResultadoAtencion texto={texto} />}
+          />
         )}
 
         {/* ── CANALIZACIONES ── */}
