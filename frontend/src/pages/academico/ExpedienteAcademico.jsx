@@ -975,7 +975,10 @@ export default function ExpedienteAcademico() {
   const volverPanorama = () => {
     if (usuario?.rol === 'DOCENTE') {
       if (state?.volverReportes) {
-        navigate('/docente/mis-tutorados?tab=reportes');
+        const retorno = state.retornoReportes;
+        const destino = new URLSearchParams({ tab: 'reportes' });
+        if (retorno?.grupoId) destino.set('grupo', retorno.grupoId);
+        navigate('/docente/mis-tutorados?' + destino, { state: { retornoReportes: retorno } });
         return;
       }
       const consulta = state?.consultaTutorados;

@@ -114,6 +114,7 @@ body.theme-day {
    Chrome puede mostrar el selector oscuro aun cuando la aplicación está en día. */
 .themed-date-input { color-scheme: dark; }
 body.theme-day .themed-date-input { color-scheme: light; }
+body:has([data-reportes-activos]) .siga-aviso-instalacion { display: none !important; }
 
 .role-mode-select { color-scheme: dark; }
 body.theme-day .role-mode-select { color-scheme: light; }

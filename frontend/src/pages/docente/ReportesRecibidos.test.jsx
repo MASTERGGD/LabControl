@@ -84,14 +84,14 @@ test("combina fechas locales y estado sin recalcular los indicadores", () => {
     { ...reporte, id: 2, estado: "CANALIZADO", creado_en: "2026-11-06T04:00:00" },
     { ...reporte, id: 3, creado_en: "2026-11-06T07:00:00" },
   ] });
-  act(() => { host.querySelector("details").open = true; });
+  click("Más filtros");
   const [desde, hasta] = host.querySelectorAll('input[type="date"]');
   escribir(desde, "2026-11-05");
   escribir(hasta, "2026-11-05");
   click("Requieren atención");
   expect(host.querySelectorAll("article")).toHaveLength(1);
   expect(host.textContent).toContain("Mostrando 1 de 3 reportes");
-  expect([...host.querySelectorAll("dl dd")].slice(0, 4).map(node => node.firstElementChild.textContent))
+  expect([...host.querySelectorAll('[aria-label="Indicadores y acceso rápido a filtros"] button span:nth-child(2)')].map(node => node.textContent))
     .toEqual(["3", "2", "1", "0"]);
 });
 
@@ -108,12 +108,36 @@ test("consulta solo relaciones autorizadas y ordena las actuaciones con fecha re
 
   render({ reportes: [canalizado], alumnos: [{ id: 9 }],
     canalizaciones: [{ id: 33, fecha_solicitud: "2026-11-07T16:00:00" }], onAbrirCanalizacion, onAbrirExpediente });
-  expect([...host.querySelectorAll("ol li > p:first-child")].map(p => p.textContent)).toEqual([
+  expect([...host.querySelectorAll("ol li > p.font-semibold")].map(p => p.textContent)).toEqual([
     "Registro del reporte", "Recepción confirmada", "Canalización F-DC-08 registrada", "Cierre registrado",
   ]);
   click("Consultar canalización");
   click("Ver expediente del alumno");
-  expect(onAbrirCanalizacion).toHaveBeenCalledWith(33);
-  expect(onAbrirExpediente).toHaveBeenCalledWith(9);
+  expect(onAbrirCanalizacion).toHaveBeenCalledWith(33, expect.objectContaining({ reporteId: 1, expandidos: [1] }));
+  expect(onAbrirExpediente).toHaveBeenCalledWith(9, expect.objectContaining({ reporteId: 1, expandidos: [1] }));
   expect(boton("Resolver y cerrar")).toBeUndefined();
+});
+
+test("filtra desde el indicador y permite consultar la resolución sin modificar un reporte concluido", () => {
+  const onEstado = jest.fn();
+  render({ reportes: [reporte, { ...reporte, id: 2, estado: "CERRADO", resultado: "Resultado existente" }],
+    onEstado, renderResultado: texto => <p>{texto}</p> });
+  act(() => host.querySelector('[aria-label="Filtrar por concluidos, 1"]').click());
+  expect(host.querySelectorAll("article")).toHaveLength(1);
+  click("Consultar resolución");
+  expect(host.querySelector("article").textContent).toContain("Resultado existente");
+  expect(boton("Confirmar recepción")).toBeUndefined();
+  expect(onEstado).not.toHaveBeenCalled();
+});
+
+test("restaura búsqueda, filtros adicionales y expansión al volver de otro registro", () => {
+  const onRestaurado = jest.fn();
+  render({ reportes: [reporte], onRestaurado, retorno: {
+    filtros: { texto: "prueba1", categoria: "ACADEMICO", orden: "antiguos" },
+    expandidos: [1], masFiltros: false, pagina: 1, reporteId: 1, desplazamiento: 400,
+  } });
+  expect(host.querySelector('input[type="search"]').value).toBe("prueba1");
+  expect(boton("Más filtros").textContent).toContain("1 activos");
+  expect(boton("Ocultar detalle").getAttribute("aria-expanded")).toBe("true");
+  expect(onRestaurado).toHaveBeenCalledTimes(1);
 });

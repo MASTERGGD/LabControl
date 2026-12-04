@@ -17,6 +17,7 @@ export default function PWAInstallBanner() {
 
   return (
     <div
+      className="siga-aviso-instalacion"
       style={{
         position: 'fixed',
         bottom: '16px',

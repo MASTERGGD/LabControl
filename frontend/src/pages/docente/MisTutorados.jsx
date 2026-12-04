@@ -516,6 +516,10 @@ export default function MisTutorados() {
   const grupoAlumnos = useRef(null);
   const [canalizaciones, setCanalizaciones] = useState([]);
   const [canalizacionConsultada, setCanalizacionConsultada] = useState(null);
+  const [retornoReportes, setRetornoReportes] = useState(() => state?.retornoReportes);
+  const [errorAccionReporte, setErrorAccionReporte] = useState(null);
+  const [accionEnCurso, setAccionEnCurso] = useState(null);
+  const bloqueoAccion = useRef(false);
   const destinoCanalizacion = useRef(null);
   const [reportesTutor, setReportesTutor] = useState([]);
   const [estadoReportes, setEstadoReportes] = useState("cargando");
@@ -682,31 +686,45 @@ export default function MisTutorados() {
     cargarReportesTutor();
   };
 
-  const cambiarEstadoReporte = async (reporte, estado, resultado = null) => {
+  const ejecutarAccionReporte = async (reporte, ejecutar) => {
+    if (bloqueoAccion.current) return;
+    bloqueoAccion.current = true;
+    setAccionEnCurso(reporte.id);
+    setErrorAccionReporte(null);
     try {
+      await ejecutar();
+    } catch (err) {
+      const detalle = err.response?.data?.detail;
+      const texto = typeof detalle === "string" ? detalle : err.response?.status === 403
+        ? "No tienes autorización para esta acción." : "No se pudo completar la acción del reporte.";
+      setErrorAccionReporte({ id: reporte.id, texto });
+      showToast(texto, "error");
+    } finally {
+      bloqueoAccion.current = false;
+      setAccionEnCurso(null);
+    }
+  };
+
+  const cambiarEstadoReporte = (reporte, estado, resultado = null) =>
+    ejecutarAccionReporte(reporte, async () => {
       await api.put(`/tutoria/reportes-tutor/${reporte.id}/estado`, { estado, resultado });
       showToast(`Reporte marcado como ${estado.toLowerCase().replaceAll("_", " ")}`, "success");
       setAtenderReporte(null);
       setResultadoReporte("");
-      cargarReportesTutor();
-    } catch (err) {
-      showToast(err.response?.data?.detail || "No se pudo actualizar el reporte", "error");
-    }
-  };
+      await cargarReportesTutor();
+    });
 
   const convertirEnCanalizacion = async (e) => {
     e.preventDefault();
-    try {
+    await ejecutarAccionReporte(canalizarReporte, async () => {
       await api.post(`/tutoria/reportes-tutor/${canalizarReporte.id}/canalizar`, formCanalizarReporte);
       showToast("Reporte convertido en canalización F-DC-08", "success");
       setCanalizarReporte(null);
       setFormCanalizarReporte({ tipo_psicologico: false, tipo_pedagogico: true, tipo_personal: false, modalidad: "INDIVIDUAL", motivo: "" });
       cargarPendientes();
-      cargarReportesTutor();
+      await cargarReportesTutor();
       api.get("/tutoria/canalizaciones").then(({ data }) => setCanalizaciones(data)).catch(() => {});
-    } catch (err) {
-      showToast(err.response?.data?.detail || "No se pudo canalizar el reporte", "error");
-    }
+    });
   };
 
   if (modal === "sesion" && grupoSel) {
@@ -809,7 +827,8 @@ export default function MisTutorados() {
           </div>
         </div>
         {TABS.filter(t => t.id !== tab).map(t => <div key={t.id} hidden role="tabpanel" id={`tutorados-panel-${t.id}`} aria-labelledby={`tutorados-tab-${t.id}`} />)}
-        <div role="tabpanel" tabIndex={0} id={`tutorados-panel-${tab}`} aria-labelledby={`tutorados-tab-${tab}`}>
+        <div role="tabpanel" tabIndex={0} id={`tutorados-panel-${tab}`} aria-labelledby={`tutorados-tab-${tab}`}
+          data-reportes-activos={tab === "reportes" || (tab === "canalizaciones" && canalizacionConsultada) ? "" : undefined}>
 
         {/* ── AGENDA ── */}
         {tab === "agenda" && (
@@ -847,18 +866,28 @@ export default function MisTutorados() {
             reportes={reportesPeriodo}
             sinPeriodo={sinPeriodo}
             estadoConsulta={cargandoPeriodo ? "cargando" : estadoReportes}
+            activo={tab === "reportes"}
+            retorno={retornoReportes?.periodo === periodo?.clave ? retornoReportes : undefined}
+            onRestaurado={() => setRetornoReportes(null)}
+            errorAccion={errorAccionReporte}
+            accionEnCurso={accionEnCurso}
             onReintentar={cargarReportesTutor}
             canalizaciones={canalizaciones}
             grupos={grupos}
             alumnos={estadoAlumnos === "lista" && grupoAlumnos.current === grupoSel?.id ? alumnos : []}
-            onAbrirCanalizacion={id => { setCanalizacionConsultada(id); setTab("canalizaciones"); }}
+            onAbrirCanalizacion={(id, consulta) => {
+              setRetornoReportes({ ...consulta, periodo: periodo?.clave });
+              setCanalizacionConsultada(id);
+              setTab("canalizaciones");
+            }}
             onAbrirGrupo={grupo => { setGrupoSel(grupo); setTab("alumnos"); }}
-            onAbrirExpediente={id => navigate(`/expediente-academico?origen=tutoria&alumno=${id}`, {
-              state: { volverReportes: true },
+            onAbrirExpediente={(id, consulta) => navigate(`/expediente-academico?origen=tutoria&alumno=${id}`, {
+              state: { volverReportes: true, retornoReportes: { ...consulta, periodo: periodo?.clave, grupoId: grupoSel?.id } },
             })}
             onEstado={cambiarEstadoReporte}
-            onCerrar={reporte => { setAtenderReporte(reporte); setResultadoReporte(""); }}
+            onCerrar={reporte => { setErrorAccionReporte(null); setAtenderReporte(reporte); setResultadoReporte(""); }}
             onCanalizar={reporte => {
+              setErrorAccionReporte(null);
               setCanalizarReporte(reporte);
               setFormCanalizarReporte(form => ({ ...form, motivo: reporte.detalle || reporte.titulo }));
             }}
@@ -946,7 +975,7 @@ export default function MisTutorados() {
               </div>
               <div className="flex justify-end gap-2 border-t border-white/10 p-4">
                 <button type="button" onClick={() => setAtenderReporte(null)} className="rounded-lg border border-white/10 px-4 py-2 text-sm text-slate-300">Cancelar</button>
-                <button className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold">Cerrar reporte</button>
+                <button disabled={accionEnCurso != null} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold disabled:opacity-50">Cerrar reporte</button>
               </div>
             </form>
           </div>
@@ -970,7 +999,7 @@ export default function MisTutorados() {
               </div>
               <div className="flex justify-end gap-2 border-t border-white/10 p-4">
                 <button type="button" onClick={() => setCanalizarReporte(null)} className="rounded-lg border border-white/10 px-4 py-2 text-sm text-slate-300">Cancelar</button>
-                <button className="rounded-lg bg-purple-600 px-4 py-2 text-sm font-semibold">Crear F-DC-08</button>
+                <button disabled={accionEnCurso != null} className="rounded-lg bg-purple-600 px-4 py-2 text-sm font-semibold disabled:opacity-50">Crear F-DC-08</button>
               </div>
             </form>
           </div>

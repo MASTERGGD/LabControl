@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { IconoSiga } from "../../components/IconoSiga";
 import { useTheme } from "../../context/ThemeContext";
 import { formatCarrera, formatNombre } from "../../utils/presentacion";
 import { formatDateTimeInMexico, todayISOInMexico } from "../../utils/timezone";
@@ -32,6 +33,12 @@ const COLORES = {
 const FOCO = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500";
 const BOTON = "min-h-10 rounded-lg px-3 py-2 text-sm font-semibold " + FOCO;
 const PRIMARIO = BOTON + " bg-emerald-700 text-white hover:bg-emerald-800";
+const TONOS_NUMERO = {
+  ambar: ["text-amber-800", "text-amber-200"],
+  violeta: ["text-violet-800", "text-violet-200"],
+  verde: ["text-emerald-800", "text-emerald-200"],
+};
+const ICONOS_EVENTO = { registro: "servicio", recepcion: "activo", canalizacion: "prestamo", cierre: "activo" };
 const normalizar = valor => String(valor ?? "").trim().normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-MX");
 const etiqueta = valor => ({ ACADEMICO: "Académico" }[valor] || formatNombre(String(valor || "").replaceAll("_", " ")));
 const fecha = valor => formatDateTimeInMexico(valor, { dateStyle: "medium", timeStyle: "short" });
@@ -101,7 +108,7 @@ function Campo({ label, children, className = "" }) {
 }
 
 function TarjetaReporte({ r, abierto, alternar, claro, superficie, secundario, onEstado, onCerrar, onCanalizar, renderResultado,
-  canalizacion, consultarCanalizacion, abrirExpediente, abrirGrupo }) {
+  canalizacion, consultarCanalizacion, abrirExpediente, abrirGrupo, errorAccion, accionEnCurso }) {
   const [estado, tono] = ESTADOS[r.estado] || [etiqueta(r.estado), "neutro"];
   const nivel = prioridad(r);
   const tonoPrioridad = { ALTA: "rojo", MEDIA: "ambar" }[nivel] || "neutro";
@@ -126,8 +133,16 @@ function TarjetaReporte({ r, abierto, alternar, claro, superficie, secundario, o
   ].sort((a, b) => (a.fecha ? fechaRegistro({ creado_en: a.fecha }) : Infinity) - (b.fecha ? fechaRegistro({ creado_en: b.fecha }) : Infinity));
   const enlace = `${FOCO} rounded text-xs font-semibold underline underline-offset-4 ${claro ? "text-emerald-800" : "text-emerald-200"}`;
   const panelId = `detalle-reporte-tutoria-${r.id}`;
+  const resolucion = useRef(null);
+  const [enfocarResolucion, setEnfocarResolucion] = useState(false);
+  useEffect(() => {
+    if (!abierto || !enfocarResolucion) return;
+    resolucion.current?.focus({ preventScroll: true });
+    resolucion.current?.scrollIntoView?.({ block: "nearest" });
+    setEnfocarResolucion(false);
+  }, [abierto, enfocarResolucion]);
   return (
-    <article className={`${superficie} space-y-2.5 rounded-xl border px-4 py-3 sm:px-5`}>
+    <article id={`reporte-tutoria-${r.id}`} className={`${superficie} space-y-2.5 rounded-xl border px-4 py-3 sm:px-5`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
           {r.categoria && <span className={insignia("neutro")}>{etiqueta(r.categoria)}</span>}
@@ -154,10 +169,22 @@ function TarjetaReporte({ r, abierto, alternar, claro, superficie, secundario, o
         <div><dt className="text-xs">Docente que reportó</dt><dd className="font-medium">{r.reportado_por || "Sin identificar"}</dd></div>
       </dl>
       {!abierto && r.detalle && <p className={`line-clamp-3 max-w-[80ch] whitespace-pre-wrap break-words text-sm ${secundario}`}>{r.detalle}</p>}
-      <button type="button" className={`${BOTON} -ml-2 ${claro ? "text-emerald-800 hover:bg-emerald-50" : "text-emerald-200 hover:bg-emerald-500/10"}`}
-        aria-expanded={abierto} aria-controls={panelId} aria-describedby={`titulo-${panelId}`} onClick={alternar}>
-        {abierto ? "Ocultar detalle" : "Ver detalle y seguimiento"} <span aria-hidden="true">{abierto ? "▴" : "▾"}</span>
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" id={`control-${panelId}`} className={`${BOTON} -ml-2 ${claro ? "text-emerald-800 hover:bg-emerald-50" : "text-emerald-200 hover:bg-emerald-500/10"}`}
+          aria-expanded={abierto} aria-controls={panelId} aria-describedby={`titulo-${panelId}`} onClick={alternar}>
+          {abierto ? "Ocultar detalle" : r.estado === "EN_SEGUIMIENTO" ? "Continuar seguimiento"
+            : POR_INICIAR.includes(r.estado) && r.estado !== "ENVIADO" ? "Atender reporte" : "Ver detalle y seguimiento"} <span aria-hidden="true">{abierto ? "▴" : "▾"}</span>
+        </button>
+        {!abierto && r.estado === "ENVIADO" && <button type="button" className={PRIMARIO} disabled={accionEnCurso} onClick={() => onEstado(r, "RECIBIDO")}>Confirmar recepción</button>}
+        {!abierto && consultarCanalizacion && <button type="button" className={`${BOTON} border border-[var(--surface-border)]`} onClick={consultarCanalizacion}>Consultar canalización</button>}
+        {CONCLUIDOS.includes(r.estado) && r.resultado && (
+          <button type="button" className={`${BOTON} border border-[var(--surface-border)]`} onClick={() => {
+            if (!abierto) alternar();
+            setEnfocarResolucion(true);
+          }}>Consultar resolución</button>
+        )}
+      </div>
+      {errorAccion && <p role="alert" className="rounded-lg border border-rose-500/25 bg-rose-500/5 p-2 text-sm">{errorAccion}</p>}
       <div id={panelId} hidden={!abierto}>
         {abierto && <div className={`space-y-4 border-t pt-4 ${claro ? "border-slate-200" : "border-slate-700"}`}>
           {r.detalle && <section>
@@ -166,22 +193,26 @@ function TarjetaReporte({ r, abierto, alternar, claro, superficie, secundario, o
           </section>}
           <section>
             <h4 className="text-sm font-semibold">Seguimiento y actuaciones</h4>
-            <ol className={`ml-1 mt-2 max-w-[80ch] border-l border-[var(--surface-border)] text-sm ${secundario}`}>
-              {eventos.map(evento => <li key={evento.id} className={`relative space-y-0.5 pb-3 pl-4 last:pb-0 before:absolute before:-left-1 before:top-1.5 before:size-2 before:rounded-full ${claro ? "before:bg-emerald-700" : "before:bg-emerald-300"}`}>
+            <ol className={`ml-3 mt-2 max-w-[80ch] border-l border-[var(--surface-border)] text-sm ${secundario}`}>
+              {eventos.map(evento => <li key={evento.id} className="relative space-y-0.5 pb-3 pl-5 last:pb-0">
+                <span className={`absolute -left-3 top-0 grid size-6 place-items-center rounded-full ${COLORES[evento.id === "canalizacion" ? "violeta" : evento.id === "cierre" ? "verde" : "neutro"][claro ? 0 : 1]}`}>
+                  <IconoSiga tipo={ICONOS_EVENTO[evento.id] || "actualizar"} />
+                </span>
                 <p className="font-semibold">{evento.label}</p>
                 {evento.fecha && <time className="block text-xs" dateTime={evento.fecha}>{fecha(evento.fecha)}</time>}
                 {evento.responsable && <p className="text-xs">{evento.responsable}</p>}
                 {evento.texto && <p className="whitespace-pre-wrap break-words">{evento.texto}</p>}
                 {evento.id === "canalizacion" && consultarCanalizacion && <button type="button" className={enlace} onClick={consultarCanalizacion}>Consultar canalización</button>}
+                {evento.id === "canalizacion" && !consultarCanalizacion && <p className="text-xs">Canalización no disponible para consulta.</p>}
               </li>)}
             </ol>
-            {r.resultado && renderResultado(r.resultado)}
+            {r.resultado && <div ref={resolucion} tabIndex={-1} className={`rounded-xl ${FOCO}`}>{renderResultado(r.resultado)}</div>}
           </section>
           {procesable && <div>
             <h4 className="mb-2 text-sm font-semibold">Acciones disponibles</h4>
             <div className="flex flex-wrap gap-2">
-              {r.estado === "ENVIADO" && <button type="button" className={PRIMARIO} onClick={() => onEstado(r, "RECIBIDO")}>Confirmar recepción</button>}
-              {POR_INICIAR.includes(r.estado) && <button type="button" className={`${BOTON} border border-current`} onClick={() => onEstado(r, "EN_SEGUIMIENTO")}>Iniciar seguimiento</button>}
+              {r.estado === "ENVIADO" && <button type="button" className={PRIMARIO} disabled={accionEnCurso} onClick={() => onEstado(r, "RECIBIDO")}>Confirmar recepción</button>}
+              {POR_INICIAR.includes(r.estado) && <button type="button" className={`${BOTON} border border-current`} disabled={accionEnCurso} onClick={() => onEstado(r, "EN_SEGUIMIENTO")}>Iniciar seguimiento</button>}
               {!r.acciones_docente_pendientes && <button type="button" className={r.estado === "EN_SEGUIMIENTO" ? PRIMARIO : `${BOTON} border border-current`} onClick={() => onCerrar(r)}>Resolver y cerrar</button>}
               {puedeCanalizar && <button type="button" className={`${BOTON} border border-current`} onClick={() => onCanalizar(r)}>Canalizar a Tutoría (F-DC-08)</button>}
             </div>
@@ -194,15 +225,30 @@ function TarjetaReporte({ r, abierto, alternar, claro, superficie, secundario, o
 }
 
 export default function ReportesRecibidos({ reportes, sinPeriodo, estadoConsulta, onReintentar,
-  canalizaciones = [], grupos = [], alumnos = [], onAbrirCanalizacion, onAbrirExpediente, onAbrirGrupo, ...acciones }) {
+  canalizaciones = [], grupos = [], alumnos = [], onAbrirCanalizacion, onAbrirExpediente, onAbrirGrupo,
+  retorno, onRestaurado, activo = true, errorAccion, accionEnCurso, ...acciones }) {
   const { theme } = useTheme();
   const claro = theme.isLight;
   const superficie = claro ? "border-slate-200 bg-white" : "border-slate-700 bg-slate-800/60";
   const secundario = claro ? "text-slate-600" : "text-slate-300";
   const control = `min-h-10 w-full rounded-lg border px-3 py-2 text-sm ${superficie} ${FOCO}`;
-  const [filtros, setFiltros] = useState(INICIALES);
-  const [pagina, setPagina] = useState(1);
-  const [expandidos, setExpandidos] = useState(() => new Set());
+  const [filtros, setFiltros] = useState(() => retorno?.filtros || INICIALES);
+  const [pagina, setPagina] = useState(() => retorno?.pagina || 1);
+  const [expandidos, setExpandidos] = useState(() => new Set(retorno?.expandidos));
+  const [masFiltros, setMasFiltros] = useState(() => Boolean(retorno?.masFiltros));
+  const bandeja = useRef(null);
+  function guardarConsulta(reporteId) {
+    return { filtros, pagina: actual, expandidos: [...expandidos], masFiltros, reporteId,
+      desplazamiento: bandeja.current?.closest("main")?.scrollTop || 0 };
+  }
+  useEffect(() => {
+    if (!retorno || !activo || estadoConsulta !== "listo") return;
+    const panel = bandeja.current;
+    const principal = panel?.closest("main");
+    if (principal) principal.scrollTop = retorno.desplazamiento;
+    panel?.querySelector(`[id="control-detalle-reporte-tutoria-${Number(retorno.reporteId)}"]`)?.focus({ preventScroll: true });
+    onRestaurado?.();
+  }, [retorno, activo, estadoConsulta, onRestaurado]);
   const resultados = useMemo(() => consultar(reportes, filtros), [reportes, filtros]);
   const categorias = useMemo(() => [...new Set(reportes.map(r => r.categoria).filter(Boolean))].sort(), [reportes]);
   const totales = useMemo(() => FILTROS.map(([id]) => reportes.filter(r => coincideEstado(r, id)).length), [reportes]);
@@ -221,27 +267,28 @@ export default function ReportesRecibidos({ reportes, sinPeriodo, estadoConsulta
     return siguientes;
   });
   const rangoInvalido = filtros.desde && filtros.hasta && filtros.desde > filtros.hasta;
+  const adicionalesActivos = ["categoria", "prioridad", "tipo", "desde", "hasta"].filter(campo => filtros[campo]).length;
   return (
-    <section aria-label="Bandeja de reportes recibidos" className={`mx-auto w-full min-w-0 max-w-[1360px] space-y-3 ${claro ? "text-slate-900" : "text-slate-100"}`}>
+    <section ref={bandeja} aria-label="Bandeja de reportes recibidos" className={`mx-auto w-full min-w-0 max-w-[1360px] space-y-3 ${claro ? "text-slate-900" : "text-slate-100"}`}>
       {estadoConsulta === "cargando" && <p role="status" className={`${superficie} rounded-xl border p-4`}>Cargando reportes…</p>}
       {estadoConsulta === "error" && <div className={`${superficie} flex flex-wrap items-center gap-3 rounded-xl border p-4`}>
         <p role="alert">No se pudieron consultar los reportes recibidos.</p>
         <button type="button" className={PRIMARIO} onClick={onReintentar}>Reintentar</button>
       </div>}
       <div hidden={estadoConsulta !== "listo"} className="space-y-3">
-        <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-          {[[0, "Reportes recibidos", "neutro"], [1, "Requieren atención", "ambar"], [3, "Canalizados", "violeta"], [4, "Concluidos", "verde"]].map(([indice, label, tono]) => (
-            <div key={indice} className={`${superficie} rounded-xl border px-3 py-2 sm:px-4`}>
-              <dt className={`text-sm ${secundario}`}>{label}</dt>
-              <dd className="mt-1 flex flex-wrap items-center gap-2 text-xl font-semibold tabular-nums">
-                <span className={`rounded-lg px-2 ${COLORES[tono][claro ? 0 : 1]}`}>{totales[indice]}</span>
-                {indice === 1 && <span className={`text-xs font-medium ${secundario}`}>{totales[2]} en seguimiento</span>}
-              </dd>
-            </div>
-          ))}
-        </dl>
+        <div role="group" aria-label="Indicadores y acceso rápido a filtros" className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-[var(--surface-border)] bg-[var(--surface-border)] lg:grid-cols-4">
+          {[[0, "Reportes recibidos", "neutro"], [1, "Requieren atención", "ambar"], [3, "Canalizados", "violeta"], [4, "Concluidos", "verde"]].map(([indice, label, tono]) => {
+            const id = FILTROS[indice][0];
+            return <button type="button" key={id} aria-pressed={filtros.estado === id} aria-label={`Filtrar por ${label.toLowerCase()}, ${totales[indice]}`}
+              onClick={() => cambiar("estado", id)} className={`min-w-0 border-b-2 px-3 py-2 text-left hover:brightness-95 focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-500 sm:px-4 ${claro ? "bg-white" : "bg-slate-900"} ${filtros.estado === id ? "border-emerald-600" : "border-transparent"}`}>
+              <span className={`block text-sm ${secundario}`}>{label}</span>
+              <span className={`mt-0.5 inline-block text-2xl font-semibold tabular-nums ${totales[indice] ? TONOS_NUMERO[tono]?.[claro ? 0 : 1] || "" : ""}`}>{totales[indice]}</span>
+              {indice === 1 && totales[2] > 0 && <span className={`ml-2 text-xs ${secundario}`}>{totales[2]} en seguimiento</span>}
+            </button>;
+          })}
+        </div>
         {sinPeriodo > 0 && <p className={`text-sm ${secundario}`}>Reportes sin periodo identificado fuera del recuento: {sinPeriodo}.</p>}
-        {reportes.length > 0 && <div className={`${superficie} space-y-3 rounded-xl border p-3 sm:p-4`}>
+        {reportes.length > 0 && <div className={`${superficie} space-y-2 rounded-xl border p-3`}>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por estado">
             {FILTROS.map(([id, label]) => <button key={id} type="button" aria-pressed={filtros.estado === id}
               className={filtros.estado === id ? PRIMARIO : `${BOTON} ${superficie} border`}
@@ -257,9 +304,20 @@ export default function ReportesRecibidos({ reportes, sinPeriodo, estadoConsulta
               </select>
             </Campo>
           </div>
-          <details>
-            <summary className={`w-fit cursor-pointer rounded px-1 py-2 text-sm font-semibold ${FOCO}`}>Más filtros</summary>
-            <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-[var(--surface-border)] pt-1">
+            <p role="status" className={`text-sm ${secundario}`}>Mostrando {visibles.length} de {reportes.length} reportes{paginas > 1 && ` · ${resultados.length} coinciden`}</p>
+            <div className="flex flex-wrap gap-1">
+              <button type="button" aria-expanded={masFiltros} aria-controls="filtros-adicionales-reportes" className={BOTON} onClick={() => setMasFiltros(!masFiltros)}>
+                Más filtros{adicionalesActivos > 0 && ` (${adicionalesActivos} activos)`} <span aria-hidden="true">{masFiltros ? "▴" : "▾"}</span>
+              </button>
+              {Object.keys(filtros).some(campo => filtros[campo] !== INICIALES[campo]) && <button type="button" className={BOTON} onClick={limpiar}>Restablecer consulta</button>}
+              {visibles.length > 1 && <button type="button" className={`${BOTON} ${superficie} border`} onClick={() => alternar(visibles, !todosAbiertos)}>
+                {todosAbiertos ? "Contraer todos" : "Expandir todos"}{paginas > 1 && " en esta página"}
+              </button>}
+            </div>
+          </div>
+          <div id="filtros-adicionales-reportes" hidden={!masFiltros}>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
               {[
                 ["categoria", "Categoría", categorias.map(c => [c, etiqueta(c)])],
                 ["prioridad", "Prioridad", [...Object.keys(PRIORIDADES), "SIN_CONFIRMAR"].map(p => [p, nombrePrioridad(p)])],
@@ -274,19 +332,8 @@ export default function ReportesRecibidos({ reportes, sinPeriodo, estadoConsulta
                 <input type="date" className={control} value={filtros[id]} onChange={e => cambiar(id, e.target.value)} aria-invalid={Boolean(rangoInvalido)} />
               </Campo>)}
             </div>
-          </details>
-          {rangoInvalido && <p role="alert">La fecha final debe ser igual o posterior a la inicial.</p>}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p role="status" className={`text-sm ${secundario}`}>
-              Mostrando {visibles.length} de {reportes.length} reportes{paginas > 1 && ` · ${resultados.length} coinciden`}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {Object.keys(filtros).some(campo => filtros[campo] !== INICIALES[campo]) && <button type="button" className={BOTON} onClick={limpiar}>Restablecer consulta</button>}
-              {visibles.length > 1 && <button type="button" className={`${BOTON} ${superficie} border`} onClick={() => alternar(visibles, !todosAbiertos)}>
-                {todosAbiertos ? "Contraer todos" : "Expandir todos"}{paginas > 1 && " en esta página"}
-              </button>}
-            </div>
           </div>
+          {rangoInvalido && <p role="alert">La fecha final debe ser igual o posterior a la inicial.</p>}
         </div>}
         {visibles.length === 0 && <p className={`${superficie} rounded-xl border p-5 text-sm`}>
           {reportes.length === 0 ? "No hay reportes recibidos en esta consulta."
@@ -299,9 +346,10 @@ export default function ReportesRecibidos({ reportes, sinPeriodo, estadoConsulta
           const alumno = !r.es_reporte_grupal && alumnos.find(a => a.id === r.alumno_id);
           return <TarjetaReporte key={r.id} r={r} abierto={expandidos.has(r.id)}
             alternar={() => alternar([r], !expandidos.has(r.id))} claro={claro} superficie={superficie} secundario={secundario}
-            canalizacion={canalizacion} consultarCanalizacion={canalizacion && onAbrirCanalizacion ? () => onAbrirCanalizacion(canalizacion.id) : undefined}
+            canalizacion={canalizacion} consultarCanalizacion={canalizacion && onAbrirCanalizacion ? () => onAbrirCanalizacion(canalizacion.id, guardarConsulta(r.id)) : undefined}
+            errorAccion={errorAccion?.id === r.id ? errorAccion.texto : null} accionEnCurso={accionEnCurso === r.id}
             abrirGrupo={r.es_reporte_grupal && grupo && onAbrirGrupo ? () => onAbrirGrupo(grupo) : undefined}
-            abrirExpediente={alumno && onAbrirExpediente ? () => onAbrirExpediente(alumno.id) : undefined} {...acciones} />;
+            abrirExpediente={alumno && onAbrirExpediente ? () => onAbrirExpediente(alumno.id, guardarConsulta(r.id)) : undefined} {...acciones} />;
         })}
         {paginas > 1 && <nav aria-label="Paginación de reportes" className="flex flex-wrap items-center justify-center gap-2">
           <button type="button" className={`${BOTON} ${superficie} border disabled:opacity-50`} disabled={actual === 1} onClick={() => setPagina(actual - 1)}>Anterior</button>

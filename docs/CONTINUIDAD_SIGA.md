@@ -66,6 +66,14 @@ El enlace a F-DC-08 cruza el identificador persistente con la lista autorizada y
 
 La línea de tiempo usa las fechas de registro, recepción, cierre, acciones docentes y canalización cuando están disponibles. Una relación sin fecha comprobable se muestra al final sin asignarle una fecha. Se conserva el criterio de atención que incluye seguimiento y mantiene los canalizados como una categoría independiente.
 
+### Patrones reutilizables de la bandeja
+
+La franja de indicadores y los filtros rápidos de Reportes recibidos usan la misma función de pertenencia. Los indicadores conservan como base todos los reportes del periodo, con el subconjunto En seguimiento dentro de Requieren atención. Los valores en cero se muestran neutros. El grupo de filtros combina controles compactos, un recuento de filtros adicionales activos, un contador de resultados y controles de expansión acotados a la página.
+
+Las tarjetas conservan la descripción original. Los accesos contextuales distinguen una operación existente, como confirmar recepción, de una consulta de detalle, como continuar seguimiento o consultar resolución. Las actuaciones usan iconos de SIGA y metadatos reales. El vínculo a F-DC-08 depende del identificador exacto en la lista autorizada. Si el destino no está disponible, se indica la limitación sin revelar el motivo. Las denegaciones y los errores de acciones se muestran por separado del estado de consulta.
+
+El regreso desde expediente o canalización usa estado de navegación con periodo, búsqueda, filtros, orden, página, expansión, desplazamiento y referencia de foco. La bandeja aplaza el aviso flotante de instalación mientras está activa o se consulta la canalización vinculada. Los patrones de indicadores, filtros, tarjetas, cronología y estados de consulta pueden reutilizarse en otras bandejas con sus criterios y permisos propios.
+
 ## Expediente académico en modo Docente (3 de diciembre de 2026)
 
 El expediente separa la consulta histórica de los acuerdos y reportes abiertos. El rango personalizado reutiliza las fechas del contrato de exportación vigente y el selector ofrece Todo el periodo y Últimos 30 días. Los contadores muestran el total de su sección. El promedio usa las calificaciones registradas para la asignatura y se explica su ausencia cuando la lista está vacía. La API del expediente no entrega un nombre de autor por registro. La interfaz conserva la visibilidad de notas y reportes que ya aplica Docencia.

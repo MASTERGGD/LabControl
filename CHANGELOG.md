@@ -4,11 +4,21 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado localmente] — Refinamiento de Reportes recibidos — 2026-12-04
+## [Preparado localmente] — Acciones y continuidad en Reportes recibidos — 2026-12-04
+
+Los indicadores abren los filtros que utilizan sus mismos criterios. La barra compacta reúne resultados, filtros adicionales activos, limpieza y expansión. Las tarjetas ofrecen recepción, consulta de seguimiento, canalización o resolución según los registros disponibles. La línea de tiempo reutiliza los iconos de SIGA y distingue una canalización vinculada fuera de la consulta.
+
+El regreso desde expediente o F-DC-08 restaura búsqueda, filtros, orden, página, expansión, desplazamiento y foco. Un fallo de una acción se distingue de la carga de reportes y se protege contra dobles envíos mientras la operación está en curso. El aviso flotante de instalación se aplaza mientras está activa la bandeja o se consulta su canalización. Los contratos, permisos y reglas de clasificación siguen vigentes.
+
+Pasaron 265 pruebas de frontend, la compilación Vite y ocho combinaciones visuales de Chrome con datos ficticios. Se verificaron la navegación contextual, el retorno, la resolución, el aviso de instalación y los errores de consulta y de acción. Pendiente comprobación con una sesión institucional. Punto de restauración `9c3015d`. Sin publicación.
+
+---
+
+## [Publicado] — Refinamiento de Reportes recibidos — 2026-12-04
 
 La bandeja limita su ancho en monitores grandes y separa el nombre del estudiante de los datos académicos secundarios. El detalle muestra una línea de tiempo con actuaciones registradas. Los enlaces a expediente, grupo y canalización reutilizan los destinos existentes y se presentan cuando hay una relación confirmada en los datos autorizados. F-DC-08 abre el registro vinculado y conserva la consulta de la bandeja al regresar. Se mantienen los criterios de atención y las acciones.
 
-Pasaron 263 pruebas de frontend y la compilación Vite. Chrome verificó ocho combinaciones de ancho y tema, expansión por teclado, filtros, orden, paginación, el enlace exacto a F-DC-08, retorno con filtros y mutaciones con datos ficticios. Punto de restauración `eab9689`. Pendiente verificación con sesión institucional.
+Pasaron 263 pruebas de frontend y la compilación Vite. Chrome verificó ocho combinaciones de ancho y tema, expansión por teclado, filtros, orden, paginación, el enlace exacto a F-DC-08, retorno con filtros y mutaciones con datos ficticios. Railway confirmó ambos servicios en `9c3015d`, ambos respondieron HTTP 200 y se comprobó el cambio en `index-CkScPgsK.js`. Punto de restauración `eab9689`. Pendiente verificación con sesión institucional.
 
 ---
 
