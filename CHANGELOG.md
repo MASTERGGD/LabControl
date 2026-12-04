@@ -4,13 +4,21 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado localmente] — Acciones y continuidad en Reportes recibidos — 2026-12-04
+## [Preparado localmente] — Consulta del calendario académico oficial — 2026-12-04
+
+El calendario docente repetía los intervalos cada día, no ofrecía acceso claro a actividades simultáneas y mezclaba los indicadores de una actividad con la regla efectiva de la fecha. El encabezado compacto muestra periodo, publicación y versión. La cuadrícula dibuja barras por semana según el intervalo registrado, conserva actividades independientes y permite consultar los días con más coincidencias. La Agenda comparte filtros y muestra cada actividad una vez. El detalle consulta la regla oficial por fecha y presenta inicio, asistencia y alertas como campos independientes.
+
+Pasaron 268 pruebas de frontend, 52 de backend de calendario, horarios, asistencia y cierre, y la compilación Vite. Chrome verificó ocho combinaciones de tamaño y tema, periodos, navegación, superposición, foco, borrador y error con datos ficticios. La API docente devuelve el mismo resultado para un calendario inexistente y un borrador fuera de alcance. Se mantienen fechas, clasificación, permisos y operación académica. Pendiente revisión con sesión institucional. Punto de restauración `67f45cc`. Sin publicación.
+
+---
+
+## [Publicado] — Acciones y continuidad en Reportes recibidos — 2026-12-04
 
 Los indicadores abren los filtros que utilizan sus mismos criterios. La barra compacta reúne resultados, filtros adicionales activos, limpieza y expansión. Las tarjetas ofrecen recepción, consulta de seguimiento, canalización o resolución según los registros disponibles. La línea de tiempo reutiliza los iconos de SIGA y distingue una canalización vinculada fuera de la consulta.
 
 El regreso desde expediente o F-DC-08 restaura búsqueda, filtros, orden, página, expansión, desplazamiento y foco. Un fallo de una acción se distingue de la carga de reportes y se protege contra dobles envíos mientras la operación está en curso. El aviso flotante de instalación se aplaza mientras está activa la bandeja o se consulta su canalización. Los contratos, permisos y reglas de clasificación siguen vigentes.
 
-Pasaron 265 pruebas de frontend, la compilación Vite y ocho combinaciones visuales de Chrome con datos ficticios. Se verificaron la navegación contextual, el retorno, la resolución, el aviso de instalación y los errores de consulta y de acción. Pendiente comprobación con una sesión institucional. Punto de restauración `9c3015d`. Sin publicación.
+Pasaron 265 pruebas de frontend, la compilación Vite y ocho combinaciones visuales de Chrome con datos ficticios. Se verificaron la navegación contextual, el retorno, la resolución, el aviso de instalación y los errores de consulta y de acción. Railway confirmó ambos servicios en `67f45cc`, las sondas devolvieron HTTP 200 y el refinamiento se verificó en `index-CxyVzYEN.js`. Punto de restauración `9c3015d`. Pendiente comprobación con una sesión institucional.
 
 ---
 

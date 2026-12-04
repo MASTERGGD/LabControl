@@ -6,20 +6,9 @@ import AdminLayout from '../../components/AdminLayout';
 import api from '../../hooks/useApi';
 import { usePeriodo } from '../../context/PeriodoContext';
 
-const TIPOS = [
-  ['RECESO_CLASES', 'Receso de clases', '#e11d48', false, 'Pausa', '⏸'],
-  ['SUSPENSION_DOCENTE', 'Suspensión docente', '#be123c', false, 'Suspensión', '!'],
-  ['SUSPENSION_GENERAL', 'Suspensión general', '#b91c1c', false, 'Suspensión', '!'],
-  ['REPOSICION', 'Reposición autorizada', '#059669', true, 'Hito académico', '↻'],
-  ['EVALUACION', 'Evaluaciones', '#d97706', true, 'Evaluación', '✎'],
-  ['ACTIVIDAD_INSTITUCIONAL', 'Actividad institucional', '#2563eb', true, 'Institucional', '◆'],
-  ['INSCRIPCIONES', 'Inscripciones o reinscripciones', '#7c3aed', true, 'Administrativo', '▣'],
-  ['INICIO_CUATRIMESTRE', 'Inicio de cuatrimestre', '#059669', true, 'Hito académico', '▶'],
-  ['FIN_CUATRIMESTRE', 'Fin de cuatrimestre', '#047857', true, 'Hito académico', '■'],
-  ['FIN_ACTIVIDADES_ACADEMICAS', 'Fin de actividades académicas', '#0f766e', true, 'Hito académico', '✓'],
-  ['OTRO', 'Otra actividad', '#64748b', true, 'Otro', '•'],
-];
-const TIPO_MAP = Object.fromEntries(TIPOS.map(t => [t[0], t]));
+import CalendarioConsulta from './CalendarioConsulta';
+import { TIPOS, TIPO_MAP } from './calendarioTipos';
+
 const VACIO = {
   titulo: '', tipo: 'RECESO_CLASES', fecha_inicio: '', fecha_fin: '', descripcion: '',
   color: '#e11d48', requiere_asistencia: false, permite_iniciar_clase: false,
@@ -362,7 +351,13 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
 }
 
 export default function CalendarioAcademico() {
-  const { periodo, actualizarPeriodo } = usePeriodo();
+  const contexto = usePeriodo();
+  return contexto.periodo?.puede_administrar
+    ? <CalendarioAdministracion {...contexto} />
+    : <AdminLayout><CalendarioConsulta key={contexto.periodo?.id} periodo={contexto.periodo} cargandoPeriodo={contexto.cargando} /></AdminLayout>;
+}
+
+function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
   const periodoId = periodo?.id ? String(periodo.id) : '';
   const [calendario, setCalendario] = useState(null);
   const [cierre, setCierre] = useState(null);

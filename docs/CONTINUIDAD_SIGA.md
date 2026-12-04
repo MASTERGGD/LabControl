@@ -74,6 +74,14 @@ Las tarjetas conservan la descripción original. Los accesos contextuales distin
 
 El regreso desde expediente o canalización usa estado de navegación con periodo, búsqueda, filtros, orden, página, expansión, desplazamiento y referencia de foco. La bandeja aplaza el aviso flotante de instalación mientras está activa o se consulta la canalización vinculada. Los patrones de indicadores, filtros, tarjetas, cronología y estados de consulta pueden reutilizarse en otras bandejas con sus criterios y permisos propios.
 
+## Consulta docente del calendario académico (4 de diciembre de 2026)
+
+El calendario oficial usa una cuadrícula React propia. Cada evento activo se recibe con identificador, categoría y fechas de inicio y fin inclusivas. La cuadrícula docente recorta cada intervalo a los límites de la semana y del mes, asigna filas para evitar solapamientos y conserva los registros independientes aunque sus nombres coincidan. Los días con más actividades ofrecen una lista completa. Agenda usa la misma consulta y filtros, con una fila por evento del mes. Próximas actividades muestra primero las que están en curso. Hoy y la situación temporal usan la fecha de México. El desplazamiento horizontal de la vista Mes se limita a su cuadrícula y Agenda es la vista inicial en móvil.
+
+`CalendarioConsulta` usa la consulta existente `GET /calendario-academico`. Para explicar reglas llama al endpoint existente `GET /calendario-academico/fecha/{fecha}` con el periodo y la fecha elegidos. Presenta por separado permiso de inicio, obligación de asistencia y alertas. La precedencia de actividades superpuestas sigue a cargo de `estado_fecha_academica`, que también alimenta la operación de horarios, asistencia, sesiones y laboratorios. La API carece de un alcance individual del evento y de una regla propia de cierre de sesiones, así que la interfaz no infiere esos datos. Un resultado nulo para un docente no distingue calendario inexistente de borrador fuera de su alcance.
+
+Consulta y administración comparten las categorías e iconos mediante `calendarioTipos.js`. Se conservan el flujo administrativo, el historial, la publicación y el cierre. El patrón de encabezado, filtros, cuadrícula por intervalos y diálogo accesible puede reutilizarse en otros calendarios con su propio contrato.
+
 ## Expediente académico en modo Docente (3 de diciembre de 2026)
 
 El expediente separa la consulta histórica de los acuerdos y reportes abiertos. El rango personalizado reutiliza las fechas del contrato de exportación vigente y el selector ofrece Todo el periodo y Últimos 30 días. Los contadores muestran el total de su sección. El promedio usa las calificaciones registradas para la asignatura y se explica su ausencia cuando la lista está vacía. La API del expediente no entrega un nombre de autor por registro. La interfaz conserva la visibilidad de notas y reportes que ya aplica Docencia.
