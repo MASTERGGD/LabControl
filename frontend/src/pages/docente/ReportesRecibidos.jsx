@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useTheme } from "../../context/ThemeContext";
-import { formatNombre } from "../../utils/presentacion";
+import { formatCarrera, formatNombre } from "../../utils/presentacion";
 import { formatDateTimeInMexico, todayISOInMexico } from "../../utils/timezone";
 
 const ESTADOS = {
@@ -33,7 +33,7 @@ const FOCO = "focus-visible:outline focus-visible:outline-2 focus-visible:outlin
 const BOTON = "min-h-10 rounded-lg px-3 py-2 text-sm font-semibold " + FOCO;
 const PRIMARIO = BOTON + " bg-emerald-700 text-white hover:bg-emerald-800";
 const normalizar = valor => String(valor ?? "").trim().normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-MX");
-const etiqueta = valor => formatNombre(String(valor || "").replaceAll("_", " "));
+const etiqueta = valor => ({ ACADEMICO: "Académico" }[valor] || formatNombre(String(valor || "").replaceAll("_", " ")));
 const fecha = valor => formatDateTimeInMexico(valor, { dateStyle: "medium", timeStyle: "short" });
 const prioridad = r => r.prioridad_confirmada ? r.prioridad : "SIN_CONFIRMAR";
 const nombrePrioridad = valor => valor === "SIN_CONFIRMAR" ? "Prioridad no confirmada" : `Prioridad ${etiqueta(valor).toLowerCase()}`;
@@ -100,23 +100,34 @@ function Campo({ label, children, className = "" }) {
   </label>;
 }
 
-function TarjetaReporte({ r, abierto, alternar, claro, superficie, secundario, onEstado, onCerrar, onCanalizar, renderResultado }) {
+function TarjetaReporte({ r, abierto, alternar, claro, superficie, secundario, onEstado, onCerrar, onCanalizar, renderResultado,
+  canalizacion, consultarCanalizacion, abrirExpediente, abrirGrupo }) {
   const [estado, tono] = ESTADOS[r.estado] || [etiqueta(r.estado), "neutro"];
   const nivel = prioridad(r);
   const tonoPrioridad = { ALTA: "rojo", MEDIA: "ambar" }[nivel] || "neutro";
   const insignia = color => "rounded-full px-2.5 py-1 text-xs font-semibold " + COLORES[color][claro ? 0 : 1];
-  const grupo = r.grupo_reporte?.nombre || r.grupo;
+  const grupo = r.grupo_reporte?.nombre?.split(" · ")[0] || r.grupo;
+  const carrera = r.carrera || r.grupo_reporte?.nombre?.split(" · ").slice(1).join(" · ");
   const procesable = requiereAtencion(r);
   const puedeCanalizar = procesable && !r.es_reporte_grupal && r.grupo_tutorado_id && !r.canalizacion_id;
   const acciones = r.acciones_docente || [];
   const eventos = [
-    ["Registro del reporte", r.creado_en],
-    ["Recepción confirmada", r.recibido_en],
-    ["Cierre registrado", r.cerrado_en],
-  ].filter(([, valor]) => valor);
+    ...(r.creado_en ? [{ id: "registro", label: "Registro del reporte", fecha: r.creado_en, responsable: r.reportado_por }] : []),
+    ...(r.recibido_en ? [{ id: "recepcion", label: "Recepción confirmada", fecha: r.recibido_en }] : []),
+    ...(r.cerrado_en ? [{ id: "cierre", label: "Cierre registrado", fecha: r.cerrado_en }] : []),
+    ...(r.canalizacion_id ? [{ id: "canalizacion", label: "Canalización F-DC-08 registrada", fecha: canalizacion?.fecha_solicitud }] : []),
+    ...acciones.flatMap(a => [
+      { id: `accion-${a.id}`, label: `Acción docente · ${etiqueta(a.estado)}`, fecha: a.creado_en,
+        responsable: [a.solicitada_por && `Solicitó ${a.solicitada_por}`, a.asignada_a && `Asignada a ${a.asignada_a}`, a.fecha_limite && `Límite ${a.fecha_limite}`].filter(Boolean).join(" · "),
+        texto: a.instruccion },
+      ...(a.atendido_en || a.respuesta ? [{ id: `respuesta-${a.id}`, label: "Respuesta registrada", fecha: a.atendido_en, texto: a.respuesta }] : []),
+      ...(a.cancelado_en ? [{ id: `cancelacion-${a.id}`, label: "Cancelación registrada", fecha: a.cancelado_en }] : []),
+    ]),
+  ].sort((a, b) => (a.fecha ? fechaRegistro({ creado_en: a.fecha }) : Infinity) - (b.fecha ? fechaRegistro({ creado_en: b.fecha }) : Infinity));
+  const enlace = `${FOCO} rounded text-xs font-semibold underline underline-offset-4 ${claro ? "text-emerald-800" : "text-emerald-200"}`;
   const panelId = `detalle-reporte-tutoria-${r.id}`;
   return (
-    <article className={`${superficie} space-y-3 rounded-xl border p-4 sm:px-5`}>
+    <article className={`${superficie} space-y-2.5 rounded-xl border px-4 py-3 sm:px-5`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
           {r.categoria && <span className={insignia("neutro")}>{etiqueta(r.categoria)}</span>}
@@ -129,11 +140,14 @@ function TarjetaReporte({ r, abierto, alternar, claro, superficie, secundario, o
         </div>
       </div>
       <h3 id={`titulo-${panelId}`} className="break-words text-base font-semibold">{r.titulo}</h3>
-      <dl className={`grid gap-x-6 gap-y-2 break-words text-sm sm:grid-cols-2 lg:grid-cols-3 ${secundario}`}>
+      <dl className={`grid max-w-[66rem] gap-x-5 gap-y-2 break-words text-sm sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)] ${secundario}`}>
         <div>
           <dt className="text-xs">{r.es_reporte_grupal ? "Incidencia grupal" : "Estudiante"}</dt>
-          <dd className="font-medium">
-            {r.es_reporte_grupal ? (grupo || "Grupo sin identificar") : [r.alumno_nombre, r.matricula, grupo].filter(Boolean).join(" · ")}
+          <dd>
+            <p className={`font-semibold ${claro ? "text-slate-900" : "text-slate-100"}`}>{r.es_reporte_grupal ? (grupo || "Grupo sin identificar") : formatNombre(r.alumno_nombre || "") || "Sin identificar"}</p>
+            <p className="text-xs">{(r.es_reporte_grupal ? [formatCarrera(carrera)] : [r.matricula, grupo, formatCarrera(carrera)]).filter(Boolean).join(" · ")}</p>
+            {abrirExpediente && <button type="button" className={`mt-1 ${enlace}`} onClick={abrirExpediente}>Ver expediente del alumno</button>}
+            {abrirGrupo && <button type="button" className={`mt-1 ${enlace}`} onClick={abrirGrupo}>Consultar grupo</button>}
           </dd>
         </div>
         <div><dt className="text-xs">Materia</dt><dd className="font-medium">{r.materia || "Sin especificar"}</dd></div>
@@ -152,18 +166,15 @@ function TarjetaReporte({ r, abierto, alternar, claro, superficie, secundario, o
           </section>}
           <section>
             <h4 className="text-sm font-semibold">Seguimiento y actuaciones</h4>
-            <ul className={`mt-2 max-w-[80ch] space-y-2 text-sm ${secundario}`}>
-              {eventos.map(([label, valor]) => <li key={label}>{label} · <time dateTime={valor}>{fecha(valor)}</time></li>)}
-              {r.canalizacion_id && <li>Canalización F-DC-08 registrada</li>}
-              {acciones.map(a => <li key={a.id} className="space-y-1 border-l-2 border-emerald-500/40 pl-3">
-                <p className="font-semibold">Acción docente · {etiqueta(a.estado)}{a.creado_en && ` · ${fecha(a.creado_en)}`}</p>
-                <p>{[a.solicitada_por && `Solicitó ${a.solicitada_por}`, a.asignada_a && `Asignada a ${a.asignada_a}`, a.fecha_limite && `Límite ${a.fecha_limite}`].filter(Boolean).join(" · ")}</p>
-                <p className="whitespace-pre-wrap break-words">{a.instruccion}</p>
-                {a.atendido_en && <p>Respuesta registrada · {fecha(a.atendido_en)}</p>}
-                {a.respuesta && <p className="whitespace-pre-wrap break-words">{a.respuesta}</p>}
-                {a.cancelado_en && <p>Cancelación registrada · {fecha(a.cancelado_en)}</p>}
+            <ol className={`ml-1 mt-2 max-w-[80ch] border-l border-[var(--surface-border)] text-sm ${secundario}`}>
+              {eventos.map(evento => <li key={evento.id} className={`relative space-y-0.5 pb-3 pl-4 last:pb-0 before:absolute before:-left-1 before:top-1.5 before:size-2 before:rounded-full ${claro ? "before:bg-emerald-700" : "before:bg-emerald-300"}`}>
+                <p className="font-semibold">{evento.label}</p>
+                {evento.fecha && <time className="block text-xs" dateTime={evento.fecha}>{fecha(evento.fecha)}</time>}
+                {evento.responsable && <p className="text-xs">{evento.responsable}</p>}
+                {evento.texto && <p className="whitespace-pre-wrap break-words">{evento.texto}</p>}
+                {evento.id === "canalizacion" && consultarCanalizacion && <button type="button" className={enlace} onClick={consultarCanalizacion}>Consultar canalización</button>}
               </li>)}
-            </ul>
+            </ol>
             {r.resultado && renderResultado(r.resultado)}
           </section>
           {procesable && <div>
@@ -182,7 +193,8 @@ function TarjetaReporte({ r, abierto, alternar, claro, superficie, secundario, o
   );
 }
 
-export default function ReportesRecibidos({ reportes, sinPeriodo, estadoConsulta, onReintentar, ...acciones }) {
+export default function ReportesRecibidos({ reportes, sinPeriodo, estadoConsulta, onReintentar,
+  canalizaciones = [], grupos = [], alumnos = [], onAbrirCanalizacion, onAbrirExpediente, onAbrirGrupo, ...acciones }) {
   const { theme } = useTheme();
   const claro = theme.isLight;
   const superficie = claro ? "border-slate-200 bg-white" : "border-slate-700 bg-slate-800/60";
@@ -210,7 +222,7 @@ export default function ReportesRecibidos({ reportes, sinPeriodo, estadoConsulta
   });
   const rangoInvalido = filtros.desde && filtros.hasta && filtros.desde > filtros.hasta;
   return (
-    <section aria-label="Bandeja de reportes recibidos" className={`min-w-0 space-y-3 ${claro ? "text-slate-900" : "text-slate-100"}`}>
+    <section aria-label="Bandeja de reportes recibidos" className={`mx-auto w-full min-w-0 max-w-[1360px] space-y-3 ${claro ? "text-slate-900" : "text-slate-100"}`}>
       {estadoConsulta === "cargando" && <p role="status" className={`${superficie} rounded-xl border p-4`}>Cargando reportes…</p>}
       {estadoConsulta === "error" && <div className={`${superficie} flex flex-wrap items-center gap-3 rounded-xl border p-4`}>
         <p role="alert">No se pudieron consultar los reportes recibidos.</p>
@@ -281,8 +293,16 @@ export default function ReportesRecibidos({ reportes, sinPeriodo, estadoConsulta
             : filtros.estado === "atencion" && totales[1] === 0 ? "No hay reportes que requieran atención."
               : "No hay reportes que coincidan con los filtros."}
         </p>}
-        {visibles.map(r => <TarjetaReporte key={r.id} r={r} abierto={expandidos.has(r.id)}
-          alternar={() => alternar([r], !expandidos.has(r.id))} claro={claro} superficie={superficie} secundario={secundario} {...acciones} />)}
+        {visibles.map(r => {
+          const canalizacion = canalizaciones.find(c => c.id === r.canalizacion_id);
+          const grupo = grupos.find(g => g.id === r.grupo_tutorado_id);
+          const alumno = !r.es_reporte_grupal && alumnos.find(a => a.id === r.alumno_id);
+          return <TarjetaReporte key={r.id} r={r} abierto={expandidos.has(r.id)}
+            alternar={() => alternar([r], !expandidos.has(r.id))} claro={claro} superficie={superficie} secundario={secundario}
+            canalizacion={canalizacion} consultarCanalizacion={canalizacion && onAbrirCanalizacion ? () => onAbrirCanalizacion(canalizacion.id) : undefined}
+            abrirGrupo={r.es_reporte_grupal && grupo && onAbrirGrupo ? () => onAbrirGrupo(grupo) : undefined}
+            abrirExpediente={alumno && onAbrirExpediente ? () => onAbrirExpediente(alumno.id) : undefined} {...acciones} />;
+        })}
         {paginas > 1 && <nav aria-label="Paginación de reportes" className="flex flex-wrap items-center justify-center gap-2">
           <button type="button" className={`${BOTON} ${superficie} border disabled:opacity-50`} disabled={actual === 1} onClick={() => setPagina(actual - 1)}>Anterior</button>
           <span className="text-sm" aria-live="polite">Página {actual} de {paginas}</span>

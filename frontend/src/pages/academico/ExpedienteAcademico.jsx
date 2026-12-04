@@ -974,6 +974,10 @@ export default function ExpedienteAcademico() {
   };
   const volverPanorama = () => {
     if (usuario?.rol === 'DOCENTE') {
+      if (state?.volverReportes) {
+        navigate('/docente/mis-tutorados?tab=reportes');
+        return;
+      }
       const consulta = state?.consultaTutorados;
       navigate(consulta ? `/docente/mis-tutorados?tab=alumnos&grupo=${encodeURIComponent(consulta.grupoId)}` : '/docente/mis-tutorados?tab=alumnos',
         { state: { consultaTutorados: consulta } });

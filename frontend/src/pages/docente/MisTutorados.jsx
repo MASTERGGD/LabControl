@@ -513,7 +513,10 @@ export default function MisTutorados() {
   const [grupos, setGrupos] = useState([]);
   const [grupoSel, setGrupoSel] = useState(null);
   const [alumnos, setAlumnos] = useState([]);
+  const grupoAlumnos = useRef(null);
   const [canalizaciones, setCanalizaciones] = useState([]);
+  const [canalizacionConsultada, setCanalizacionConsultada] = useState(null);
+  const destinoCanalizacion = useRef(null);
   const [reportesTutor, setReportesTutor] = useState([]);
   const [estadoReportes, setEstadoReportes] = useState("cargando");
   const { periodo, cargando: cargandoPeriodo } = usePeriodo();
@@ -522,6 +525,11 @@ export default function MisTutorados() {
     const solicitado = searchParams.get("tab");
     return ["agenda", "alumnos", "sesiones", "informe", "reportes", "canalizaciones"].includes(solicitado) ? solicitado : "agenda";
   });
+  useEffect(() => {
+    if (tab !== "canalizaciones" || !canalizacionConsultada) return;
+    destinoCanalizacion.current?.focus({ preventScroll: true });
+    destinoCanalizacion.current?.scrollIntoView?.({ block: "start" });
+  }, [tab, canalizacionConsultada]);
   const [sesionEditar, setSesionEditar] = useState(null);
   const [origenHorario, setOrigenHorario] = useState(null);
   const [modal, setModal] = useState(null); // null | "sesion" | "canalizar"
@@ -592,6 +600,7 @@ export default function MisTutorados() {
     api.get(`/tutoria/grupos/${grupoSel.id}/alumnos`)
       .then(({ data }) => {
         if (!vigente) return;
+        grupoAlumnos.current = grupoSel.id;
         setAlumnos(data);
         setEstadoAlumnos("lista");
         if (searchParams.get('sesion')) {
@@ -832,13 +841,21 @@ export default function MisTutorados() {
           <InformeBimestral grupo={grupoSel} />
         )}
 
-        {tab === "reportes" && (
+        {(tab === "reportes" || canalizacionConsultada) && <div hidden={tab !== "reportes"}>
           <ReportesRecibidos
             key={periodo?.clave || "todos"}
             reportes={reportesPeriodo}
             sinPeriodo={sinPeriodo}
             estadoConsulta={cargandoPeriodo ? "cargando" : estadoReportes}
             onReintentar={cargarReportesTutor}
+            canalizaciones={canalizaciones}
+            grupos={grupos}
+            alumnos={estadoAlumnos === "lista" && grupoAlumnos.current === grupoSel?.id ? alumnos : []}
+            onAbrirCanalizacion={id => { setCanalizacionConsultada(id); setTab("canalizaciones"); }}
+            onAbrirGrupo={grupo => { setGrupoSel(grupo); setTab("alumnos"); }}
+            onAbrirExpediente={id => navigate(`/expediente-academico?origen=tutoria&alumno=${id}`, {
+              state: { volverReportes: true },
+            })}
             onEstado={cambiarEstadoReporte}
             onCerrar={reporte => { setAtenderReporte(reporte); setResultadoReporte(""); }}
             onCanalizar={reporte => {
@@ -847,16 +864,20 @@ export default function MisTutorados() {
             }}
             renderResultado={texto => <ResultadoAtencion texto={texto} />}
           />
-        )}
+        </div>}
 
         {/* ── CANALIZACIONES ── */}
         {tab === "canalizaciones" && (
           <div className="space-y-3">
+            {canalizacionConsultada && <button type="button" className="rounded px-2 py-2 text-sm font-semibold underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500"
+              onClick={() => { setTab("reportes"); setCanalizacionConsultada(null); }}>← Volver a Reportes recibidos</button>}
             {canalizaciones.length === 0 && (
               <p className="text-slate-500 text-sm text-center py-8">No has levantado canalizaciones.</p>
             )}
             {canalizaciones.map(c => (
-              <div key={c.id} className="bg-slate-800/60 border border-slate-700/50 rounded-xl p-4">
+              <div key={c.id} ref={c.id === canalizacionConsultada ? destinoCanalizacion : undefined}
+                tabIndex={c.id === canalizacionConsultada ? -1 : undefined}
+                className={`scroll-mt-4 bg-slate-800/60 border border-slate-700/50 rounded-xl p-4 ${c.id === canalizacionConsultada ? "ring-2 ring-emerald-500/70" : ""}`}>
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div>
                     <p className="font-medium text-white">
@@ -868,7 +889,7 @@ export default function MisTutorados() {
                       ))}
                       <span className="text-xs text-slate-500">· {c.modalidad}</span>
                     </div>
-                    <p className="text-xs text-slate-400 mt-1 line-clamp-2">{c.motivo}</p>
+                    <p className={`mt-1 text-xs text-slate-400 ${c.id === canalizacionConsultada ? "max-w-[80ch] whitespace-pre-wrap break-words" : "line-clamp-2"}`}>{c.motivo}</p>
                     {c.descripcion_atencion && (
                       <p className="text-xs text-emerald-300 mt-1">Último avance: {c.descripcion_atencion}</p>
                     )}

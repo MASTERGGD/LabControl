@@ -94,3 +94,26 @@ test("combina fechas locales y estado sin recalcular los indicadores", () => {
   expect([...host.querySelectorAll("dl dd")].slice(0, 4).map(node => node.firstElementChild.textContent))
     .toEqual(["3", "2", "1", "0"]);
 });
+
+test("consulta solo relaciones autorizadas y ordena las actuaciones con fecha real", () => {
+  const onAbrirCanalizacion = jest.fn();
+  const onAbrirExpediente = jest.fn();
+  const canalizado = { ...reporte, alumno_id: 9, estado: "CANALIZADO", canalizacion_id: 33,
+    recibido_en: "2026-11-06T16:00:00", cerrado_en: "2026-11-10T16:00:00" };
+  render({ reportes: [canalizado], canalizaciones: [{ id: 99 }], onAbrirCanalizacion, onAbrirExpediente });
+  click("Ver detalle");
+  expect(boton("Consultar canalización")).toBeUndefined();
+  expect(boton("Ver expediente del alumno")).toBeUndefined();
+  expect(host.querySelector("ol li:last-child time")).toBeNull();
+
+  render({ reportes: [canalizado], alumnos: [{ id: 9 }],
+    canalizaciones: [{ id: 33, fecha_solicitud: "2026-11-07T16:00:00" }], onAbrirCanalizacion, onAbrirExpediente });
+  expect([...host.querySelectorAll("ol li > p:first-child")].map(p => p.textContent)).toEqual([
+    "Registro del reporte", "Recepción confirmada", "Canalización F-DC-08 registrada", "Cierre registrado",
+  ]);
+  click("Consultar canalización");
+  click("Ver expediente del alumno");
+  expect(onAbrirCanalizacion).toHaveBeenCalledWith(33);
+  expect(onAbrirExpediente).toHaveBeenCalledWith(9);
+  expect(boton("Resolver y cerrar")).toBeUndefined();
+});

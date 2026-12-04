@@ -58,6 +58,14 @@ La cobertura distingue materias con registros, clases cerradas, registros del al
 
 El patrón de ReportLab reutilizable incluye el encabezado, la cuadrícula de indicadores, el estilo de tablas con cabecera repetida y la identificación del documento en todas las páginas. Cualquier adopción por otro módulo debe conservar su propia leyenda, autorización y trazabilidad.
 
+## Refinamiento de Reportes recibidos (4 de diciembre de 2026)
+
+La bandeja conserva las consultas y mutaciones existentes. El backend asigna el destinatario al generar o reasignar el reporte. Confirmar recepción, iniciar seguimiento, cerrar con resultado y crear la canalización F-DC-08 usan operaciones distintas. La creación de F-DC-08 requiere alumno y grupo tutorado, rechaza duplicados y guarda el identificador de canalización en el reporte. El cierre ordinario rechaza acciones docentes pendientes. El endpoint de estado comprueba actor, destino y requisitos, y todavía carece de una matriz exhaustiva de transiciones de origen.
+
+El enlace a F-DC-08 cruza el identificador persistente con la lista autorizada ya cargada del tutor. La ficha enfocada muestra su estado en Canalizaciones y permite regresar con los filtros intactos. El acceso al expediente se ofrece para alumnos presentes en la lista autorizada del grupo seleccionado. Las incidencias grupales enlazan a Mi grupo cuando el identificador coincide con un grupo tutorado disponible. Los servidores conservan sus comprobaciones de alcance.
+
+La línea de tiempo usa las fechas de registro, recepción, cierre, acciones docentes y canalización cuando están disponibles. Una relación sin fecha comprobable se muestra al final sin asignarle una fecha. Se conserva el criterio de atención que incluye seguimiento y mantiene los canalizados como una categoría independiente.
+
 ## Expediente académico en modo Docente (3 de diciembre de 2026)
 
 El expediente separa la consulta histórica de los acuerdos y reportes abiertos. El rango personalizado reutiliza las fechas del contrato de exportación vigente y el selector ofrece Todo el periodo y Últimos 30 días. Los contadores muestran el total de su sección. El promedio usa las calificaciones registradas para la asignatura y se explica su ausencia cuando la lista está vacía. La API del expediente no entrega un nombre de autor por registro. La interfaz conserva la visibilidad de notas y reportes que ya aplica Docencia.

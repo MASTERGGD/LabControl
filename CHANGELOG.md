@@ -4,11 +4,19 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado localmente] — Reporte académico individual de tutoría — 2026-12-04
+## [Preparado localmente] — Refinamiento de Reportes recibidos — 2026-12-04
+
+La bandeja limita su ancho en monitores grandes y separa el nombre del estudiante de los datos académicos secundarios. El detalle muestra una línea de tiempo con actuaciones registradas. Los enlaces a expediente, grupo y canalización reutilizan los destinos existentes y se presentan cuando hay una relación confirmada en los datos autorizados. F-DC-08 abre el registro vinculado y conserva la consulta de la bandeja al regresar. Se mantienen los criterios de atención y las acciones.
+
+Pasaron 263 pruebas de frontend y la compilación Vite. Chrome verificó ocho combinaciones de ancho y tema, expansión por teclado, filtros, orden, paginación, el enlace exacto a F-DC-08, retorno con filtros y mutaciones con datos ficticios. Punto de restauración `eab9689`. Pendiente verificación con sesión institucional.
+
+---
+
+## [Publicado] — Reporte académico individual de tutoría — 2026-12-04
 
 La exportación distingue registros de clases cerradas del alcance de las ventanas recientes. El reporte conserva el porcentaje global del expediente, añade cobertura, comparación de asistencia, motivos de atención y totales. El panorama usa las etiquetas y el orden del expediente digital. Una materia sin registro muestra guiones en asistencia y faltas. Se conservan el folio, la leyenda de uso restringido, el permiso de exportación, la bitácora y las secciones seleccionadas.
 
-Pasaron 16 pruebas de Expediente y Tutoría y la compilación Vite. Se verificaron con documentos ficticios la aritmética, los estados, las listas abiertas, la cobertura parcial, retardos, justificadas, la paginación, las firmas y la legibilidad en color y grises. La diferencia exacta del expediente de referencia queda pendiente de contraste autorizado. Punto de restauración `4e889c5`.
+Pasaron 16 pruebas de Expediente y Tutoría y la compilación Vite. Se verificaron con documentos ficticios la aritmética, los estados, las listas abiertas, la cobertura parcial, retardos, justificadas, la paginación, las firmas y la legibilidad en color y grises. Railway confirmó ambos servicios en `eab9689`, las sondas devolvieron HTTP 200 y la exportación sin sesión respondió HTTP 401. Pendiente validar con sesión institucional y contrastar el expediente original. Punto de restauración `4e889c5`.
 
 ---
 
