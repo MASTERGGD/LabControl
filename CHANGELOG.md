@@ -4,11 +4,19 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado localmente] — Refinamiento del Resumen de tutoría — 2026-12-04
+## [Preparado localmente] — Reporte académico individual de tutoría — 2026-12-04
+
+La exportación distingue registros de clases cerradas del alcance de las ventanas recientes. El reporte conserva el porcentaje global del expediente, añade cobertura, comparación de asistencia, motivos de atención y totales. El panorama usa las etiquetas y el orden del expediente digital. Una materia sin registro muestra guiones en asistencia y faltas. Se conservan el folio, la leyenda de uso restringido, el permiso de exportación, la bitácora y las secciones seleccionadas.
+
+Pasaron 16 pruebas de Expediente y Tutoría y la compilación Vite. Se verificaron con documentos ficticios la aritmética, los estados, las listas abiertas, la cobertura parcial, retardos, justificadas, la paginación, las firmas y la legibilidad en color y grises. La diferencia exacta del expediente de referencia queda pendiente de contraste autorizado. Punto de restauración `4e889c5`.
+
+---
+
+## [Publicado] — Refinamiento del Resumen de tutoría — 2026-12-04
 
 Se refinó la franja de indicadores, se agruparon los motivos existentes de Atención prioritaria y se mejoró la lectura de asistencia, cobertura y panorama por materia. Las ventanas recientes usan barras neutras y resaltan las diferencias negativas. La asistencia global toma color según su motivo de riesgo cuando la API lo identifica. Seguimiento reciente conserva el último registro por tipo y enfoca la sección correspondiente de Tutoría. «Preparar PDF» conserva su diálogo previo.
 
-Pasaron 262 pruebas de frontend y la compilación Vite. Chrome comprobó ocho combinaciones de tamaño y tema, igualdad de indicadores y panorama con los mismos datos, navegación, búsqueda, error y acceso denegado. Se documentó por separado la propuesta futura de deterioro reciente sin intervención. Pendiente revisión institucional. Punto de restauración `2196ef8`. Sin publicación.
+Pasaron 262 pruebas de frontend y la compilación Vite. Chrome comprobó ocho combinaciones de tamaño y tema, igualdad de indicadores y panorama con los mismos datos, navegación, búsqueda, error y acceso denegado. Se documentó por separado la propuesta futura de deterioro reciente sin intervención. Railway confirmó frontend y backend en `4e889c5`. Ambos respondieron HTTP 200 y se verificó el refinamiento en el paquete activo `index-DFxenKzb.js`. Pendiente revisión con una sesión institucional. Punto de restauración `2196ef8`.
 
 ---
 

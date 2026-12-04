@@ -21,7 +21,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.pdfgen import canvas as pdfcanvas
 from reportlab.platypus import (
-    Image as RLImage, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+    Image as RLImage, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
 )
 
 from database import get_db
@@ -1893,7 +1893,6 @@ def _crear_pdf_expediente(data: dict, generado_por: str, folio: str, opciones: d
     gris = colors.HexColor("#475569")
     borde = colors.HexColor("#CBD5E1")
     claro = colors.HexColor("#F8FAFC")
-    ambar_claro = colors.HexColor("#FFF7ED")
     estilos = {
         "titulo": ParagraphStyle("TituloExp", parent=estilos_base["Title"], fontName="Helvetica-Bold", fontSize=16, leading=19, textColor=colors.HexColor("#0F172A"), alignment=TA_LEFT, spaceAfter=4),
         "subtitulo": ParagraphStyle("SubtituloExp", parent=estilos_base["Normal"], fontName="Helvetica-Bold", fontSize=8.5, leading=11, textColor=gris, spaceBefore=5, spaceAfter=3),
@@ -1905,7 +1904,7 @@ def _crear_pdf_expediente(data: dict, generado_por: str, folio: str, opciones: d
     doc = SimpleDocTemplate(
         salida, pagesize=letter, leftMargin=1.35 * cm, rightMargin=1.35 * cm,
         topMargin=1.45 * cm, bottomMargin=1.55 * cm,
-        title=f"Expediente de seguimiento - {alumno['matricula']}",
+        title=f"Reporte académico individual - {alumno['matricula']}",
         author="SIGA UTECAN",
         subject="Documento de seguimiento preventivo no oficial",
         keywords=f"{folio}, {alumno['matricula']}, {alumno.get('periodo') or ''}, seguimiento preventivo",
@@ -1924,83 +1923,216 @@ def _crear_pdf_expediente(data: dict, generado_por: str, folio: str, opciones: d
     logo_path = Path(__file__).resolve().parent.parent / "assets" / "tutoria" / "utecan_logo.jpg"
     logo = RLImage(str(logo_path), width=2.45 * cm, height=1.18 * cm) if logo_path.exists() else Paragraph("<b>UTECAN</b>", estilos["normal"])
     encabezado = Table([
-        [logo, Paragraph("<b>SIGA · UTECAN</b><br/><font size='8'>Expediente académico de seguimiento preventivo</font>", estilos["normal"]), Paragraph(f"<b>Folio</b><br/>{escape(folio)}", estilos["pequeno"])],
+        [logo, Paragraph("<b>SIGA · UTECAN</b><br/><font size='8'>Seguimiento académico institucional</font>", estilos["normal"]), Paragraph(f"<b>Folio</b><br/>{escape(folio)}", estilos["pequeno"])],
     ], colWidths=[2.8 * cm, 10.6 * cm, 5.2 * cm])
     encabezado.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (2, 0), (2, 0), "RIGHT"), ("LINEBELOW", (0, 0), (-1, -1), 1, verde), ("BOTTOMPADDING", (0, 0), (-1, -1), 7)]))
-    contenido.extend([encabezado, Spacer(1, 0.28 * cm), Paragraph("Expediente del alumno", estilos["titulo"])])
-    def celda_identidad(valor):
-        return Paragraph(escape(str(valor or "—")), estilos["normal"])
+    def texto(valor, estilo="normal"):
+        return Paragraph(escape(str(valor if valor is not None else "—")), estilos[estilo])
 
-    identidad = [
-        ["Alumno", celda_identidad(alumno["nombre"]), "Matrícula", celda_identidad(alumno["matricula"])],
-        ["Carrera", celda_identidad(alumno.get("carrera")), "Grado y grupo", celda_identidad(f"{alumno.get('cuatrimestre') or '—'}° {alumno.get('grupo') or '—'}")],
-        ["Periodo", celda_identidad(alumno.get("periodo")), "Tutor", celda_identidad(data.get("tutoria", {}).get("tutor_nombre") or "Sin tutor asignado")],
+    def fecha_pdf(valor, con_hora=False):
+        if not valor:
+            return "—"
+        fecha = datetime.datetime.fromisoformat(str(valor).replace("Z", "+00:00"))
+        if fecha.tzinfo is not None:
+            fecha = fecha.astimezone(MX_TIMEZONE)
+        return fecha.strftime("%d/%m/%Y · %H:%M h" if con_hora else "%d/%m/%Y")
+
+    def porcentaje(valor):
+        return f"{_numero_pdf(valor)}%" if valor is not None else "—"
+
+    ancho = 18.6 * cm
+    colores_estado = {
+        "ROJO": "#991B1B", "AMARILLO": "#854D0E", "VERDE": "#047857", "GRIS": "#475569",
+    }
+    estados_materia = {
+        "RIESGO_ALTO": ("Riesgo alto", "ROJO"),
+        "RIESGO_MEDIO": ("Riesgo medio", "AMARILLO"),
+        "REGULAR": ("Regular", "VERDE"),
+        "BASE_INSUFICIENTE": ("Muestra insuficiente", "GRIS"),
+        "SIN_DATOS": ("Sin datos", "GRIS"),
+    }
+    materias = sorted(data.get("materias", []), key=lambda m: (
+        list(estados_materia).index(m["estado"]) if m["estado"] in estados_materia else len(estados_materia),
+        m["porcentaje_asistencia"] if m["porcentaje_asistencia"] is not None else float("inf"),
+        m["materia"].casefold(),
+    ))
+    con_datos = [m for m in materias if m["asistencias_registradas"] > 0]
+    registros = sum(m["asistencias_registradas"] for m in con_datos)
+    cerradas = sum(m["clases_registradas"] for m in materias)
+    abiertas = sum(m.get("clases_abiertas", 0) for m in materias)
+    totales = {campo: sum(m.get(campo, 0) for m in con_datos)
+               for campo in ("presente", "falta", "retardo", "justificada")}
+    asistencia_global = resumen["asistencia_global"]
+    vigencia = data.get("vigencia") or {}
+    grupo = data.get("grupo_academico") or (alumno if not vigencia else {})
+    datos_id = [
+        alumno["matricula"], grupo.get("carrera"),
+        f"{grupo['cuatrimestre']}° {grupo['grupo']}" if grupo.get("cuatrimestre") and grupo.get("grupo") else None,
+        vigencia.get("periodo") or alumno.get("periodo"),
     ]
-    tabla_identidad = Table(identidad, colWidths=[2.2 * cm, 7.0 * cm, 2.5 * cm, 6.9 * cm])
-    tabla_identidad.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.35, borde), ("BACKGROUND", (0, 0), (0, -1), claro), ("BACKGROUND", (2, 0), (2, -1), claro), ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"), ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 7.5), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("PADDING", (0, 0), (-1, -1), 5)]))
-    contenido.extend([tabla_identidad, Spacer(1, 0.25 * cm)])
-    leyenda = Table([[Paragraph("<b>DOCUMENTO NO OFICIAL.</b> Documento de seguimiento preventivo. No constituye constancia oficial de calificaciones, historial académico ni certificación de estudios. Los indicadores son auxiliares para la toma de decisiones y pueden variar conforme se registre nueva información. <b>Contiene datos personales y académicos del alumno; su distribución se limita a personal autorizado y medios institucionales.</b>", estilos["pequeno"])]], colWidths=[18.6 * cm])
-    leyenda.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), ambar_claro), ("BOX", (0, 0), (-1, -1), 0.7, colors.HexColor("#F59E0B")), ("PADDING", (0, 0), (-1, -1), 7)]))
-    calidad_general = resumen.get("calidad_datos") or {}
-    vigencia = f"Última clase: {calidad_general.get('ultima_clase') or 'sin registro'}"
-    if calidad_general.get("ultima_actualizacion_asistencia"):
-        vigencia += f" · Asistencia actualizada: {calidad_general['ultima_actualizacion_asistencia'][:16].replace('T', ' ')}"
-    contenido.extend([leyenda, Spacer(1, 0.22 * cm), Paragraph(f"Generado por: <b>{escape(generado_por)}</b> · Fecha de generación: {datetime.datetime.now(MX_TIMEZONE).strftime('%d/%m/%Y %H:%M')} · {escape(vigencia)}.", estilos["pequeno"])])
+    contenido.extend([
+        encabezado, Spacer(1, 4),
+        Paragraph("REPORTE ACADÉMICO INDIVIDUAL", estilos["titulo"]),
+        Paragraph("Seguimiento preventivo y acompañamiento tutorial", estilos["normal"]),
+        Spacer(1, 4), Paragraph(f"<b>{escape(alumno['nombre'])}</b>", estilos["normal"]),
+        texto(" · ".join(str(v) for v in datos_id if v)),
+        texto("Tutor: " + (data.get("tutoria", {}).get("tutor_nombre") or "Sin tutor asignado")),
+        Spacer(1, 5),
+    ])
+    leyenda = Table([[Paragraph(
+        "<b>DOCUMENTO INFORMATIVO · USO INSTITUCIONAL RESTRINGIDO</b><br/>"
+        "Documento de seguimiento preventivo. No constituye constancia oficial de calificaciones, historial académico "
+        "ni certificación de estudios. Los indicadores son auxiliares y pueden variar conforme se registre nueva información. "
+        "Contiene datos personales y académicos. Su distribución se limita a personal autorizado y medios institucionales.",
+        estilos["pequeno"],
+    )]], colWidths=[ancho])
+    leyenda.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), claro), ("BOX", (0, 0), (-1, -1), 0.55, borde),
+        ("LINEBEFORE", (0, 0), (0, -1), 2, verde), ("PADDING", (0, 0), (-1, -1), 5),
+    ]))
+    calidad = resumen.get("calidad_datos") or {}
+    contenido.extend([leyenda, Spacer(1, 4), Paragraph(
+        f"Generado por: <b>{escape(generado_por)}</b> · {fecha_pdf(datetime.datetime.now(MX_TIMEZONE), True)}",
+        estilos["pequeno"],
+    )])
+
+    def tabla_academica(filas, medidas, total=False):
+        tabla = Table(filas, repeatRows=1, colWidths=[m * cm for m in medidas])
+        tabla.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), verde), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 7),
+            ("GRID", (0, 0), (-1, -1), 0.3, borde), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, claro]),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (1, 1), (-1, -1), "CENTER"),
+            ("PADDING", (0, 0), (-1, -1), 3.5),
+        ]))
+        if total:
+            tabla.setStyle(TableStyle([
+                ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#E2E8F0")),
+                ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+            ]))
+        return tabla
 
     if opciones.get("resumen", True):
         contenido.append(Paragraph("Resumen preventivo", estilos["seccion"]))
-        estado = {"ROJO": "RIESGO ALTO", "AMARILLO": "REQUIERE ATENCIÓN", "VERDE": "SEGUIMIENTO REGULAR", "GRIS": "INFORMACIÓN INSUFICIENT"}.get(resumen["semaforo"], resumen["semaforo"])
+        nivel = resumen["semaforo"]
+        estado = {"ROJO": "Riesgo alto", "AMARILLO": "Requiere atención", "VERDE": "Seguimiento regular", "GRIS": "Información insuficiente"}.get(nivel, nivel)
         kpis = [
-            ["Estado integral", Paragraph(estado, estilos["normal"]), "Asistencia", f"{_numero_pdf(resumen['asistencia_global'])}%" if resumen["asistencia_global"] is not None else "—"],
-            ["Asistencias registradas", resumen["clases_con_asistencia"], "Materias en riesgo", resumen["materias_riesgo"] if resumen.get("base_suficiente") else "—"],
-            ["Acuerdos pendientes", resumen["acuerdos_pendientes"], "Reportes abiertos", resumen["reportes_abiertos"]],
+            ("Estado académico", estado, colores_estado.get(nivel, colores_estado["GRIS"])),
+            ("Asistencia global observada", porcentaje(asistencia_global), "#1E293B"),
+            ("Materias en riesgo", f"{resumen['materias_riesgo']} de {len(materias)}" if materias else "—", "#1E293B"),
+            ("Acuerdos pendientes", resumen["acuerdos_pendientes"], "#1E293B"),
+            ("Reportes abiertos", resumen["reportes_abiertos"], "#1E293B"),
+            ("Canalizaciones activas", resumen["canalizaciones_activas"], "#1E293B"),
         ]
-        tabla_kpis = Table(kpis, colWidths=[3.5 * cm, 5.8 * cm, 3.5 * cm, 5.8 * cm])
-        tabla_kpis.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.35, borde), ("BACKGROUND", (0, 0), (0, -1), claro), ("BACKGROUND", (2, 0), (2, -1), claro), ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"), ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 7.7), ("PADDING", (0, 0), (-1, -1), 5)]))
-        contenido.extend([tabla_kpis, Spacer(1, 0.15 * cm), Paragraph("<b>Fundamento del estado:</b> " + " · ".join(escape(r) for r in resumen["razones_semaforo"]), estilos["normal"])])
-        calidad = resumen.get("calidad_datos") or {}
-        if calidad.get("advertencias"):
-            contenido.append(Paragraph("<b>Actualización de asistencia:</b> " + " · ".join(escape(a) for a in calidad["advertencias"]), estilos["pequeno"]))
+        celdas = [
+            Paragraph(f"{label}<br/><font size='10' color='{color}'><b>{escape(str(valor))}</b></font>", estilos["pequeno"])
+            for label, valor, color in kpis
+        ]
+        tabla = Table([celdas[:3], celdas[3:]], colWidths=[ancho / 3] * 3)
+        tabla.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), claro), ("GRID", (0, 0), (-1, -1), 0.35, borde),
+            ("PADDING", (0, 0), (-1, -1), 4),
+        ]))
+        contenido.append(tabla)
+
+        contenido.append(Paragraph("Cobertura de información académica", estilos["seccion"]))
+        cobertura = (
+            f"<b>Materias con registros:</b> {len(con_datos)} de {len(materias)}"
+            f" · <b>Clases cerradas con registro del alumno:</b> {f'{registros} de {cerradas}' if cerradas else '—'}"
+            f" · <b>Listas abiertas o en corrección:</b> {abiertas}"
+        )
+        contenido.append(Paragraph(cobertura, estilos["pequeno"]))
+        sin_datos = [m["materia"] for m in materias if not m["asistencias_registradas"]]
+        if sin_datos:
+            contenido.append(Paragraph("<b>Materias sin registros:</b> " + escape(", ".join(sin_datos)), estilos["pequeno"]))
+        contenido.extend([
+            texto(f"Última clase registrada: {fecha_pdf(calidad.get('ultima_clase'))} · Última actualización: {fecha_pdf(calidad.get('ultima_actualizacion_asistencia'), True)}", "pequeno"),
+            texto("La cobertura usa clases cerradas registradas. El total de clases programadas queda fuera de este indicador.", "pequeno"),
+        ])
+
+        contenido.append(Paragraph("Asistencia observada · escala de 0 a 100%", estilos["seccion"]))
+        tendencias = resumen.get("tendencias_asistencia") or {}
+        ventanas = [
+            ("Global", {"porcentaje": asistencia_global, "registros": registros, "falta": totales["falta"]}, None),
+            ("Últimos 30 días", tendencias.get("ultimos_30_dias"), tendencias.get("variacion_30_dias_vs_global")),
+            ("Últimos 7 días", tendencias.get("ultimos_7_dias"), tendencias.get("variacion_7_dias_vs_global")),
+        ]
+        filas = []
+        for indice, (label, ventana, variacion) in enumerate(ventanas):
+            ventana = ventana or {}
+            valor = ventana.get("porcentaje") if indice == 0 or tendencias.get("calculable") else None
+            barra = Table([["", ""]], colWidths=[(valor or 0) * cm / 25, (100 - (valor or 0)) * cm / 25], rowHeights=[4])
+            barra.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (0, 0), gris), ("BACKGROUND", (1, 0), (1, 0), borde),
+                ("PADDING", (0, 0), (-1, -1), 0),
+            ]))
+            detalle = "Información insuficiente"
+            if valor is not None:
+                detalle = f"{ventana['registros']} registros · {ventana['falta']} faltas"
+                if variacion is not None:
+                    detalle += f" · {variacion:+g} pp respecto a la global"
+            filas.append([texto(label, "pequeno"), barra if valor is not None else "", texto(porcentaje(valor), "pequeno"), texto(detalle, "pequeno")])
+        tabla = Table(filas, colWidths=[3.1 * cm, 4.5 * cm, 1.5 * cm, 9.5 * cm])
+        tabla.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("PADDING", (0, 0), (-1, -1), 2)]))
+        contenido.extend([tabla, texto(
+            f"Corte de las ventanas: {fecha_pdf(tendencias.get('fecha_referencia'))}. "
+            "La global usa listas cerradas. Las ventanas recientes pueden compartir registros e incluir listas abiertas.",
+            "pequeno",
+        )])
+        motivos = resumen.get("razones_semaforo") or []
+        alerta = resumen.get("alerta_inmediata") or {}
+        contexto = list(alerta.get("razones") or []) if alerta.get("nivel") in {"ROJO", "AMARILLO"} else []
+        if tendencias.get("calculable") and (tendencias.get("variacion_7_dias_vs_global") or 0) < 0:
+            contexto.append(f"Asistencia de 7 días: {abs(tendencias['variacion_7_dias_vs_global']):g} pp por debajo de la global")
+        if resumen["canalizaciones_activas"]:
+            contexto.append(f"Canalizaciones activas: {resumen['canalizaciones_activas']}")
+        if motivos or contexto:
+            contenido.append(Paragraph("Motivos de atención prioritaria", estilos["seccion"]))
+            if motivos:
+                contenido.append(Paragraph("<b>Fundamento del estado académico:</b> " + escape(" · ".join(motivos)), estilos["pequeno"]))
+            if contexto:
+                contenido.append(Paragraph("<b>Contexto de seguimiento:</b> " + escape(" · ".join(contexto)), estilos["pequeno"]))
 
     if opciones.get("materias", True):
-        contenido.append(Paragraph("Panorama por materia", estilos["seccion"]))
-        filas = [["Materia", "Docente", "Clases", "Asist.", "Faltas", "Consec.", "Estado"]]
-        etiquetas_estado = {"RIESGO_ALTO": "Riesgo alto", "RIESGO_MEDIO": "Requiere atención", "REGULAR": "Regular", "BASE_INSUFICIENT": "Base insuficiente", "SIN_DATOS": "Sin información"}
-        for materia in data.get("materias", []):
+        contenido.append(Paragraph("Panorama académico por materia", estilos["seccion"]))
+        filas = [["Materia", "Docente", "Cerradas", "Asistencia", "Faltas", "Consec.", "Estado académico"]]
+        for m in materias:
+            hay = m["asistencias_registradas"] > 0
+            etiqueta, tono = estados_materia.get(m["estado"] if hay else "SIN_DATOS", estados_materia["SIN_DATOS"])
             filas.append([
-                Paragraph(escape(materia["materia"]), estilos["pequeno"]), Paragraph(escape(materia.get("docente") or "—"), estilos["pequeno"]),
-                materia["clases_registradas"], f"{_numero_pdf(materia['porcentaje_asistencia'])}%" if materia["porcentaje_asistencia"] is not None else "—",
-                materia["falta"], materia.get("faltas_consecutivas") if materia.get("faltas_consecutivas") is not None else "—",
-                Paragraph(etiquetas_estado.get(materia["estado"], materia["estado"]), estilos["pequeno"]),
+                texto(m["materia"], "pequeno"), texto(m.get("docente"), "pequeno"),
+                m["clases_registradas"], porcentaje(m["porcentaje_asistencia"]) if hay and m["estado"] != "BASE_INSUFICIENTE" else "—",
+                m["falta"] if hay else "—", m.get("faltas_consecutivas", "—") if hay else "—",
+                Paragraph(f"<font color='{colores_estado[tono]}'><b>{etiqueta}</b></font>", estilos["pequeno"]),
             ])
-        tabla_materias = Table(filas, repeatRows=1, colWidths=[5.0 * cm, 4.0 * cm, 1.7 * cm, 1.8 * cm, 1.4 * cm, 1.6 * cm, 3.1 * cm])
-        tabla_materias.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), verde), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, -1), 6.7), ("GRID", (0, 0), (-1, -1), 0.3, borde), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, claro]), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (2, 1), (-1, -1), "CENTER"), ("PADDING", (0, 0), (-1, -1), 4)]))
-        contenido.append(tabla_materias)
+        contenido.append(tabla_academica(filas, [4.8, 4.0, 1.7, 1.8, 1.4, 1.6, 3.3]))
 
-    if opciones.get("asistencia"):
-        filas = [["Materia", "Clases", "Presentes", "Faltas", "Retardos", "Justificadas", "Asistencia"]]
-        for materia in data.get("materias", []):
+    if opciones.get("asistencia") and (materias or not opciones.get("omitir_vacias", True)):
+        titulo_asistencia = Paragraph("Asistencia detallada", estilos["seccion"])
+        filas = [["Materia", "Cerradas", "Presentes", "Faltas", "Retardos", "Justificadas", "Asistencia"]]
+        for m in materias:
+            hay = m["asistencias_registradas"] > 0
             filas.append([
-                Paragraph(escape(materia["materia"]), estilos["pequeno"]), materia["clases_registradas"],
-                materia.get("presente", 0), materia.get("falta", 0), materia.get("retardo", 0), materia.get("justificada", 0),
-                f"{_numero_pdf(materia['porcentaje_asistencia'])}%" if materia["porcentaje_asistencia"] is not None else "—",
+                texto(m["materia"], "pequeno"), m["clases_registradas"],
+                *(m[campo] if hay else "—" for campo in totales),
+                porcentaje(m["porcentaje_asistencia"]) if hay else "—",
             ])
-        if len(filas) > 1 or not opciones.get("omitir_vacias", True):
-            contenido.append(Paragraph("Asistencia detallada", estilos["seccion"]))
-            tabla = Table(filas, repeatRows=1, colWidths=[6.0 * cm, 2.0 * cm, 2.2 * cm, 2.0 * cm, 2.1 * cm, 2.4 * cm, 1.9 * cm])
-            tabla.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), verde), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("GRID", (0, 0), (-1, -1), 0.3, borde), ("FONTSIZE", (0, 0), (-1, -1), 7), ("ALIGN", (1, 1), (-1, -1), "CENTER"), ("PADDING", (0, 0), (-1, -1), 4)]))
-            contenido.append(tabla)
+        filas.append(["Total", cerradas, *(v if registros else "—" for v in totales.values()), porcentaje(asistencia_global)])
+        tabla_asistencia = tabla_academica(filas, [6.0, 2.0, 2.2, 2.0, 2.1, 2.4, 1.9], total=True)
+        nota_asistencia = texto("La asistencia global incluye presentes, retardos y justificadas sobre los registros de listas cerradas.", "pequeno")
+        bloque_asistencia = [titulo_asistencia, tabla_asistencia, nota_asistencia]
+        contenido.append(KeepTogether(bloque_asistencia))
 
     if opciones.get("acuerdos"):
         bloque_acuerdos = [Paragraph("Acuerdos de seguimiento", estilos["seccion"])]
         filas = [["Fecha", "Materia/contexto", "Acuerdo", "Estado", "Revisión"]]
         for acuerdo in data.get("acuerdos", []):
-            filas.append([acuerdo["creado_en"][:10], acuerdo.get("materia") or "General", Paragraph(escape(acuerdo["titulo"]), estilos["pequeno"]), acuerdo["estado"], acuerdo.get("fecha_revision") or "—"])
+            filas.append([fecha_pdf(acuerdo["creado_en"]), texto(acuerdo.get("materia") or "General", "pequeno"), Paragraph(escape(acuerdo["titulo"]), estilos["pequeno"]), acuerdo["estado"], fecha_pdf(acuerdo.get("fecha_revision"))])
         if len(filas) == 1:
             if not opciones.get("omitir_vacias", True):
                 bloque_acuerdos.append(Paragraph("No hay acuerdos registrados.", estilos["normal"]))
         else:
-            tabla = Table(filas, repeatRows=1, colWidths=[2.2 * cm, 4.0 * cm, 7.0 * cm, 2.4 * cm, 2.4 * cm])
+            tabla = Table(filas, repeatRows=1, splitInRow=1, colWidths=[2.2 * cm, 4.0 * cm, 7.0 * cm, 2.4 * cm, 2.4 * cm])
             tabla.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), verde), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("GRID", (0, 0), (-1, -1), 0.3, borde), ("FONTSIZE", (0, 0), (-1, -1), 7), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("PADDING", (0, 0), (-1, -1), 4)]))
             bloque_acuerdos.append(tabla)
         if len(bloque_acuerdos) > 1:
@@ -2013,19 +2145,6 @@ def _crear_pdf_expediente(data: dict, generado_por: str, folio: str, opciones: d
         canalizaciones = tutoria.get("canalizaciones") or []
         tiene_tutoria = bool(sesiones or reportes or canalizaciones)
         if tiene_tutoria or not opciones.get("omitir_vacias", True):
-            contenido.append(PageBreak())
-            meses = (
-                "enero", "febrero", "marzo", "abril", "mayo", "junio",
-                "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
-            )
-
-            def fecha_tutoria_pdf(valor):
-                try:
-                    fecha = datetime.date.fromisoformat(str(valor)[:10])
-                    return f"{fecha.day:02d} {meses[fecha.month - 1]} {fecha.year}"
-                except (TypeError, ValueError):
-                    return str(valor or "Sin fecha")
-
             bloque_tutoria = [
                 Paragraph("Seguimiento tutorial", estilos["seccion"]),
                 Paragraph(f"<b>Tutor:</b> {escape(tutoria.get('tutor_nombre') or 'Sin tutor asignado')}", estilos["normal"]),
@@ -2048,7 +2167,7 @@ def _crear_pdf_expediente(data: dict, generado_por: str, folio: str, opciones: d
             ])
 
             def agregar_tabla_tutoria(titulo, encabezados, filas, anchos):
-                tabla = Table([encabezados, *filas], repeatRows=1, colWidths=anchos, hAlign="LEFT")
+                tabla = Table([encabezados, *filas], repeatRows=1, splitInRow=1, colWidths=anchos, hAlign="LEFT")
                 tabla.setStyle(TableStyle([
                     ("BACKGROUND", (0, 0), (-1, 0), verde),
                     ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -2071,14 +2190,14 @@ def _crear_pdf_expediente(data: dict, generado_por: str, folio: str, opciones: d
                     if sesion.get("comentarios") and sesion["comentarios"] != sesion.get("tema"):
                         detalles.append(f"<b>Notas:</b> {escape(sesion['comentarios'])}")
                     filas_sesiones.append([
-                        Paragraph(escape(fecha_tutoria_pdf(sesion.get("fecha"))), estilos["pequeno"]),
+                        Paragraph(escape(fecha_pdf(sesion.get("fecha"))), estilos["pequeno"]),
                         Paragraph(escape(str(sesion.get("tipo") or "Sesión").replace("_", " ").title()), estilos["pequeno"]),
                         Paragraph("Asistió" if sesion.get("asistio") else "No asistió", estilos["pequeno"]),
                         Paragraph("<br/>".join(detalles) or "Sin notas registradas", estilos["pequeno"]),
                     ])
                 tabla_sesiones = Table(
                     [["Fecha", "Modalidad", "Asistencia", "Actividad y notas capturadas"], *filas_sesiones],
-                    repeatRows=1, colWidths=[3.3 * cm, 2.8 * cm, 2.5 * cm, 10.0 * cm], hAlign="LEFT",
+                    repeatRows=1, splitInRow=1, colWidths=[3.3 * cm, 2.8 * cm, 2.5 * cm, 10.0 * cm], hAlign="LEFT",
                 )
                 tabla_sesiones.setStyle(TableStyle([
                     ("BACKGROUND", (0, 0), (-1, 0), verde),
@@ -2100,7 +2219,7 @@ def _crear_pdf_expediente(data: dict, generado_por: str, folio: str, opciones: d
 
             if reportes:
                 filas_reportes = [[
-                    Paragraph(escape(fecha_tutoria_pdf(reporte.get("creado_en"))), estilos["pequeno"]),
+                    Paragraph(escape(fecha_pdf(reporte.get("creado_en"))), estilos["pequeno"]),
                     Paragraph(escape(reporte.get("titulo") or "Sin título"), estilos["pequeno"]),
                     Paragraph(escape(str(reporte.get("categoria") or "General").replace("_", " ").title()), estilos["pequeno"]),
                     Paragraph(escape(str(reporte.get("estado") or "Sin estado").replace("_", " ").capitalize()), estilos["pequeno"]),
@@ -2114,7 +2233,7 @@ def _crear_pdf_expediente(data: dict, generado_por: str, folio: str, opciones: d
 
             if canalizaciones:
                 filas_canalizaciones = [[
-                    Paragraph(escape(fecha_tutoria_pdf(canalizacion.get("fecha_solicitud"))), estilos["pequeno"]),
+                    Paragraph(escape(fecha_pdf(canalizacion.get("fecha_solicitud"))), estilos["pequeno"]),
                     Paragraph(escape(canalizacion.get("area_atencion") or "Sin área asignada"), estilos["pequeno"]),
                     Paragraph(escape(canalizacion.get("motivo") or "Sin motivo registrado"), estilos["pequeno"]),
                     Paragraph(escape(str(canalizacion.get("estado") or "Sin estado").replace("_", " ").capitalize()), estilos["pequeno"]),

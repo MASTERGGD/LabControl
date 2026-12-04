@@ -571,6 +571,11 @@ def test_solo_tutor_asignado_consulta_expediente(client, db):
         headers=auth_headers(get_token(client, reportante.email, "Materia123!")),
     )
     assert detalle_docente_materia.status_code == 403
+    pdf_docente_materia = client.get(
+        f"/expediente-academico/alumnos/{alumno.id}/exportar.pdf",
+        headers=auth_headers(get_token(client, reportante.email, "Materia123!")),
+    )
+    assert pdf_docente_materia.status_code == 403
 
     lista_tutor = client.get(
         "/expediente-academico/alumnos",

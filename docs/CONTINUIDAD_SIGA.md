@@ -50,6 +50,14 @@ Definir con el Responsable de Tutoría qué actuaciones cuentan como intervenci�
 
 Antes de implementar, acordar cómo auditar, repetir, corregir y cerrar señales. Probar cobertura parcial, cambios de tutor, correcciones tardías y duplicados con datos ficticios o autorizados. La propuesta queda pendiente de autorización institucional.
 
+### Reporte académico individual en PDF (4 de diciembre de 2026)
+
+La exportación construye el reporte con el mismo resultado de `expediente_alumno`. En la presentación anterior, «Asistencias registradas» mostraba la longitud de `asistencias_patron`, que incluye registros de clases independientemente de su estado. El panorama usa las clases cerradas seleccionadas por la agrupación por materia y la global usa sus registros. En la captura, 61 asistencias de 86 registros representan 70.9%. El código explica que un recuento de patrones pueda ser 89, pero la identidad de los tres registros adicionales requiere consultar el caso original. El reporte presenta ahora los denominadores propios de cada indicador y conserva las ventanas y diferencias de la API.
+
+La cobertura distingue materias con registros, clases cerradas, registros del alumno y listas abiertas o en corrección. Los totales de detalle se agregan sobre las materias y reutilizan el porcentaje global de la API, que incluye presentes, retardos y justificadas. Estados por materia, orden y ausencia de datos siguen la presentación del expediente digital. La fecha de actualización con zona se convierte a la hora de México. El folio, la bitácora, las secciones opcionales y la autorización siguen en la exportación existente.
+
+El patrón de ReportLab reutilizable incluye el encabezado, la cuadrícula de indicadores, el estilo de tablas con cabecera repetida y la identificación del documento en todas las páginas. Cualquier adopción por otro módulo debe conservar su propia leyenda, autorización y trazabilidad.
+
 ## Expediente académico en modo Docente (3 de diciembre de 2026)
 
 El expediente separa la consulta histórica de los acuerdos y reportes abiertos. El rango personalizado reutiliza las fechas del contrato de exportación vigente y el selector ofrece Todo el periodo y Últimos 30 días. Los contadores muestran el total de su sección. El promedio usa las calificaciones registradas para la asignatura y se explica su ausencia cuando la lista está vacía. La API del expediente no entrega un nombre de autor por registro. La interfaz conserva la visibilidad de notas y reportes que ya aplica Docencia.
