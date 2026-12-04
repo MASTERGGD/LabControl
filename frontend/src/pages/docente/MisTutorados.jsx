@@ -818,7 +818,7 @@ export default function MisTutorados() {
           reintentar={() => setIntentoAlumnos(n => n + 1)}
           cerrarAviso={() => { localStorage.setItem("siga_aviso_criterios_riesgo_v1", "cerrado"); setMostrarAvisoCriterios(false); }}
           abrirExpediente={(alumnoId, asistencia, consulta) => navigate(
-            `/expediente-academico?alumno=${alumnoId}${asistencia ? '&tab=asistencia' : ''}`,
+            `/expediente-academico?origen=tutoria&alumno=${alumnoId}${asistencia ? '&tab=asistencia' : ''}`,
             { state: { consultaTutorados: { ...consulta, grupoId: grupoSel.id } } },
           )} />}
 

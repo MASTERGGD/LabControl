@@ -4,6 +4,16 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado localmente] — Expediente de tutoría desde Mi grupo — 2026-12-04
+
+El resumen repetía el nombre, el estado de riesgo y las materias en atención. El acceso desde Mi grupo abre ahora un encabezado compacto, seis indicadores, atención prioritaria, barras comparables de asistencia y un panorama filtrable por materia. La cobertura distingue las listas abiertas, las clases cerradas sin captura y los registros válidos. Las materias sin registros muestran guiones en los indicadores de asistencia.
+
+El seguimiento reciente presenta metadatos de tutoría, reportes y canalizaciones ya disponibles. El cambio de tutorado invalida la consulta anterior y un error permite reintentar. Al volver a Mi grupo se restaura la consulta y, cuando el acceso original sigue visible, su posición y foco. Se mantienen el PDF, los permisos y las reglas académicas del servidor.
+
+Validado con la compilación Vite, 260 pruebas de frontend, 16 de backend y Chrome en escritorio, tableta y móvil con ambos temas. Los límites de cobertura y las diferencias de alcance entre vistas se documentaron en continuidad. Pendiente la revisión con una sesión institucional. Punto de restauración `1e92236`. Sin publicación.
+
+---
+
 ## [Preparado localmente] — Bandeja de Reportes recibidos de Mis tutorados — 2026-12-04
 
 El listado estrecho y su control de expansión se sustituyeron por una bandeja de ancho completo con indicadores, búsqueda, filtros combinables y paginación local. Los indicadores se calculan antes de filtrar o paginar, sobre los reportes recibidos del periodo institucional seleccionado. Los registros sin periodo identificado quedan fuera del recuento y se informa su cantidad. En seguimiento forma parte de Requieren atención según el criterio vigente. Canalizados y Concluidos se muestran por separado.

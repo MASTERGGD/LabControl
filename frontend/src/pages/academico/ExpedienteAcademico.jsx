@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { usePeriodo } from '../../context/PeriodoContext';
 import { formatDateInMexico, formatDateTimeInMexico } from '../../utils/timezone';
 import { formatCarrera, formatNombre } from '../../utils/presentacion';
+import ResumenExpedienteTutor, { ACCION_TUTOR, EncabezadoExpedienteTutor, FOCO_TUTOR, PANEL_TUTOR } from './ResumenExpedienteTutor';
 
 const TABS = [
   ['resumen', 'Resumen'],
@@ -265,7 +266,13 @@ function Resumen({ data, setTab }) {
   );
 }
 
-function Asistencia({ data }) {
+function Asistencia({ data, materiaInicial }) {
+  useEffect(() => {
+    if (!materiaInicial) return;
+    const destino = document.getElementById('asistencia-materia-' + materiaInicial);
+    destino?.focus({ preventScroll: true });
+    destino?.scrollIntoView?.({ block: 'center' });
+  }, [materiaInicial]);
   const materias = data.materias;
   const [excluirJustificadas, setExcluirJustificadas] = useState(true);
   const [mostrarAnalisis, setMostrarAnalisis] = useState(false);
@@ -304,7 +311,9 @@ function Asistencia({ data }) {
             const muestraInsuficiente = Number(m.asistencias_registradas || 0) < 3;
             const color = muestraInsuficiente ? 'bg-slate-400' : porcentaje < 80 ? 'bg-red-500' : porcentaje < 90 ? 'bg-amber-500' : 'bg-emerald-500';
             return (
-              <div key={m.clave}>
+              <div key={m.clave} id={materiaInicial ? 'asistencia-materia-' + m.clave : undefined}
+                tabIndex={m.clave === materiaInicial ? -1 : undefined}
+                className={m.clave === materiaInicial ? 'rounded ring-2 ring-emerald-500/50' : undefined}>
                 <div className="mb-1 flex items-center justify-between gap-4 text-sm">
                   <div className="min-w-0"><p className="truncate font-medium">{m.materia}</p><p className="text-[10px] text-slate-500">{m.docente}</p></div>
                   <span className={`shrink-0 font-bold ${muestraInsuficiente ? 'text-slate-400' : ''}`}>{muestraInsuficiente ? '—' : m.porcentaje_asistencia != null ? `${m.porcentaje_asistencia}%` : 'Sin datos'}</span>
@@ -476,7 +485,13 @@ function Acuerdos({ acuerdos, onDeleted, puedeDepurar = false }) {
   );
 }
 
-function Tutoria({ tutoria }) {
+function Tutoria({ tutoria, seccion }) {
+  const canalizaciones = useRef(null);
+  useEffect(() => {
+    if (seccion !== 'canalizaciones') return;
+    canalizaciones.current?.focus({ preventScroll: true });
+    canalizaciones.current?.scrollIntoView?.({ block: 'start' });
+  }, [seccion]);
   return (
     <div className="space-y-5">
       <Panel className="p-5">
@@ -501,7 +516,7 @@ function Tutoria({ tutoria }) {
         </Panel>
       </div>
       <Panel className="p-5">
-        <h2 className="font-semibold">Canalizaciones</h2>
+        <h2 className="scroll-mt-20 font-semibold" ref={canalizaciones} tabIndex={seccion === 'canalizaciones' ? -1 : undefined}>Canalizaciones</h2>
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           {tutoria.canalizaciones.map(c => <div key={c.id} className="rounded-xl border border-white/10 p-3"><div className="flex justify-between gap-3"><p className="font-medium">Canalización #{c.id}</p><Badge className="border-purple-500/30 text-purple-400">{labelEstado(c.estado)}</Badge></div><p className="mt-2 text-xs text-slate-400">{c.motivo}</p><p className="mt-1 text-[10px] text-slate-500">{fmt(c.fecha_solicitud)}{c.area_atencion ? ` · ${c.area_atencion}` : ''}</p></div>)}
           {!tutoria.canalizaciones.length && <p className="text-sm text-slate-500">Sin canalizaciones registradas.</p>}
@@ -836,9 +851,17 @@ export default function ExpedienteAcademico() {
   const [ordenGrupos, setOrdenGrupos] = useState({ campo: 'grupo', direccion: 'asc' });
   const [vistaGrupos, setVistaGrupos] = useState('LISTA');
   const [alumnoId, setAlumnoId] = useState(Number(searchParams.get('alumno')) || null);
-  const [data, setData] = useState(null);
+  const [respuesta, setData] = useState(null);
+  const [consulta, setConsulta] = useState(null);
+  const [reintento, setReintento] = useState(0);
+  const expedienteTutor = usuario?.rol === 'DOCENTE' && searchParams.get('origen') === 'tutoria';
+  const claveConsulta = alumnoId ? [alumnoId, periodo?.id, reintento].join('/') : null;
+  const data = consulta === claveConsulta ? respuesta : null;
+  const [detalleTutor, setDetalleTutor] = useState(null);
+  const [estadoBusqueda, setEstadoBusqueda] = useState(null);
   const [tab, setTab] = useState(() => TABS.some(([id]) => id === searchParams.get('tab')) ? searchParams.get('tab') : 'resumen');
-  const [loading, setLoading] = useState(false);
+  const [cargandoExpediente, setLoading] = useState(false);
+  const loading = Boolean(alumnoId && (consulta !== claveConsulta || cargandoExpediente));
   const [error, setError] = useState('');
   const prepararReportePendiente = useRef(null);
   const [modalPdf, setModalPdf] = useState(false);
@@ -886,17 +909,39 @@ export default function ExpedienteAcademico() {
     return () => { cancelado = true; };
   }, [alumnoId, mostrarSelectorGrupos, periodo?.id]);
   useEffect(() => {
+    if (expedienteTutor) return;
     const timer = setTimeout(() => buscar(busqueda), 300);
     return () => clearTimeout(timer);
-  }, [busqueda, buscar]);
+  }, [busqueda, buscar, expedienteTutor]);
+
+  useEffect(() => {
+    const texto = busqueda.trim();
+    if (!expedienteTutor || texto.length < 2) return;
+    const solicitud = new AbortController();
+    const timer = setTimeout(() => {
+      api.get('/expediente-academico/alumnos', {
+        params: { q: texto, limite: 20 }, signal: solicitud.signal,
+      }).then(({ data: rows }) => {
+        if (!solicitud.signal.aborted) setEstadoBusqueda({ texto, rows });
+      }).catch(() => {
+        if (!solicitud.signal.aborted) setEstadoBusqueda({ texto, error: true });
+      });
+    }, 300);
+    return () => { clearTimeout(timer); solicitud.abort(); };
+  }, [busqueda, expedienteTutor]);
 
   useEffect(() => {
     if (!alumnoId) { setData(null); return; }
+    const solicitud = new AbortController();
+    setData(null);
+    setConsulta(claveConsulta);
     setLoading(true); setError('');
     api.get(`/expediente-academico/alumnos/${alumnoId}`, {
       params: periodo?.id ? { periodo_id: periodo.id } : undefined,
+      signal: solicitud.signal,
     })
       .then(({ data: expediente }) => {
+        if (solicitud.signal.aborted) return;
         setData(expediente);
         if (prepararReportePendiente.current === alumnoId) {
           prepararReportePendiente.current = null;
@@ -905,20 +950,26 @@ export default function ExpedienteAcademico() {
         }
       })
       .catch(err => {
+        if (solicitud.signal.aborted) return;
         if (prepararReportePendiente.current === alumnoId) prepararReportePendiente.current = null;
         setError(err.response?.data?.detail || 'No se pudo cargar el expediente.');
       })
-      .finally(() => setLoading(false));
-  }, [alumnoId, periodo?.id]);
+      .finally(() => { if (!solicitud.signal.aborted) setLoading(false); });
+    return () => solicitud.abort();
+  }, [alumnoId, periodo?.id, claveConsulta]);
 
   const seleccionar = (id, prepararReporte = false) => {
     prepararReportePendiente.current = prepararReporte ? id : null;
     setAlumnoId(id); setTab('resumen');
+    setDetalleTutor(null);
+    if (expedienteTutor) setModalPdf(false);
     const params = new URLSearchParams(searchParams);
     params.set('alumno', String(id));
-    setSearchParams(params);
+    if (expedienteTutor) params.delete('tab');
+    setSearchParams(params, expedienteTutor ? { replace: true, state } : undefined);
     setBusqueda('');
     setAlumnos([]);
+    setEstadoBusqueda(null);
   };
   const volverPanorama = () => {
     if (usuario?.rol === 'DOCENTE') {
@@ -1001,10 +1052,40 @@ export default function ExpedienteAcademico() {
   const ordenarGrupoPor = campo => setOrdenGrupos(actual => ({ campo, direccion: actual.campo === campo && actual.direccion === 'asc' ? 'desc' : 'asc' }));
   const indicadorOrden = campo => ordenGrupos.campo === campo ? (ordenGrupos.direccion === 'asc' ? '↑' : '↓') : '↕';
 
+  const irTutor = (destino, detalle = null) => {
+    setTab(destino);
+    setDetalleTutor(detalle);
+  };
+  const textoBusqueda = busqueda.trim();
+  const resultadosTutor = estadoBusqueda?.texto === textoBusqueda ? estadoBusqueda : null;
+  const buscadorTutor = expedienteTutor && (
+    <div className="relative w-full max-w-md">
+      <label htmlFor="buscar-tutorado" className="text-sm font-medium text-[color:var(--text-secondary)]">Buscar otro de mis tutorados</label>
+      <input id="buscar-tutorado" type="search" maxLength={100} value={busqueda} onChange={e => {
+        setBusqueda(e.target.value);
+        setEstadoBusqueda(null);
+      }} className={`input-dark mt-1 ${FOCO_TUTOR}`} placeholder="Escribe nombre o matrícula…" />
+      {textoBusqueda.length >= 2 && (
+        <Panel className="absolute left-0 right-0 top-full z-30 mt-2 max-h-72 overflow-y-auto shadow-xl">
+          {resultadosTutor?.rows?.map(alumno => (
+            <button key={alumno.id} type="button" onClick={() => seleccionar(alumno.id)}
+              className={`w-full border-b border-[var(--surface-border)] px-4 py-3 text-left hover:bg-slate-500/10 ${FOCO_TUTOR}`}>
+              <p className="text-sm font-semibold">{formatNombre(alumno.nombre)}</p>
+              <p className="text-xs text-[color:var(--text-secondary)]">{alumno.matricula} · {alumno.cuatrimestre}° {alumno.grupo} · {formatCarrera(alumno.carrera)}</p>
+            </button>
+          ))}
+          {!resultadosTutor?.rows?.length && <p role="status" className="p-4 text-sm text-[color:var(--text-secondary)]">
+            {!resultadosTutor ? 'Buscando tutorados…' : resultadosTutor.error ? 'No se pudo consultar el padrón de tutorados.' : 'No se encontraron tutorados.'}
+          </p>}
+        </Panel>
+      )}
+    </div>
+  );
+
   return (
     <AdminLayout>
-      <div className={`mx-auto max-w-[1800px] space-y-5 ${isDay ? 'text-slate-950' : 'text-white'}`}>
-        <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className={`mx-auto min-w-0 space-y-5 ${expedienteTutor ? 'max-w-[1440px]' : 'max-w-[1800px]'} ${isDay ? 'text-slate-950' : 'text-white'}`}>
+        {!expedienteTutor && <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-400">Seguimiento institucional</p>
             <h1 className="mt-1 text-2xl font-bold">{alumnoId ? 'Expediente del alumno' : 'Panorama académico'}</h1>
@@ -1025,7 +1106,7 @@ export default function ExpedienteAcademico() {
               </Panel>
             )}
           </div>
-        </div>
+        </div>}
 
         {!alumnoId && (
           <div className="space-y-4">
@@ -1100,18 +1181,26 @@ export default function ExpedienteAcademico() {
 
         {alumnoId && (
           <div className="min-w-0">
-            <button onClick={volverPanorama} className="mb-3 text-sm font-semibold text-blue-400 hover:text-blue-300">← {usuario?.rol === 'DOCENTE' ? 'Volver a Mis Tutorados' : 'Volver al panorama del grupo'}</button>
-            {loading && <Panel className="p-12 text-center text-sm text-slate-500">Cargando expediente del alumno…</Panel>}
-            {error && <div className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-400">{error}</div>}
+            {!expedienteTutor && <button onClick={volverPanorama} className="mb-3 text-sm font-semibold text-blue-400 hover:text-blue-300">← {usuario?.rol === 'DOCENTE' ? 'Volver a Mis Tutorados' : 'Volver al panorama del grupo'}</button>}
+            {expedienteTutor && !data && <div className={`${PANEL_TUTOR} mb-3 flex flex-wrap items-center justify-between gap-3 p-4`}>
+              <button type="button" className={ACCION_TUTOR} onClick={volverPanorama}>← Volver a Mis tutorados</button>
+              {buscadorTutor}
+            </div>}
+            {loading && <Panel className="p-8 text-center text-sm text-[color:var(--text-secondary)]"><p role="status">Cargando expediente del alumno…</p></Panel>}
+            {!loading && error && <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm">
+              <p>{error}</p>{expedienteTutor && <button type="button" className={ACCION_TUTOR} onClick={() => setReintento(n => n + 1)}>Reintentar</button>}
+            </div>}
             {data && !loading && (
-              <div className="space-y-5">
-                {!data.vigencia?.inscrito && (
+              <div className="space-y-4" key={expedienteTutor ? claveConsulta : undefined}>
+                {expedienteTutor && <EncabezadoExpedienteTutor data={data} claro={isDay} buscar={buscadorTutor}
+                  volver={volverPanorama} ir={irTutor} prepararPdf={() => setModalPdf(true)} />}
+                {!expedienteTutor && !data.vigencia?.inscrito && (
                   <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-5 py-4 text-amber-600">
                     <p className="font-bold">No inscrita en {data.vigencia?.periodo || 'el periodo seleccionado'}</p>
                     <p className="mt-1 text-sm">Sin seguimiento académico vigente. No se calculan asistencia, riesgo ni pendientes con datos de otros cuatrimestres. La trayectoria histórica permanece disponible.</p>
                   </div>
                 )}
-                <Panel className="p-5">
+                {!expedienteTutor && <Panel className="p-5">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div><h2 className="text-2xl font-bold normal-case">{formatNombre(data.alumno.nombre)}</h2><p className="mt-1 text-sm text-slate-500">{data.alumno.matricula}{data.vigencia?.inscrito ? <> · <span title={data.grupo_academico?.carrera}>{formatCarrera(data.grupo_academico?.carrera)}</span> · {data.grupo_academico?.cuatrimestre}° {data.grupo_academico?.grupo} · {data.vigencia?.periodo} · {data.resumen.materias_inscritas} {data.resumen.materias_inscritas === 1 ? 'materia este cuatrimestre' : 'materias este cuatrimestre'}</> : <> · No inscrita en {data.vigencia?.periodo}</>}</p>{data.vigencia?.inscrito && <p className="mt-1 text-xs text-slate-500">Tutor: {formatNombre(data.tutoria.tutor_nombre) || 'Sin tutor asignado'}</p>}<div className="mt-3 flex flex-wrap gap-2">{data.vigencia?.inscrito && <><button onClick={() => setTab('tutoria')} title={data.tutoria.puede_gestionar ? 'Eres el tutor asignado; puedes consultar la información disponible para dar seguimiento.' : 'Vista de consulta. Solo el tutor asignado puede registrar seguimiento tutorial.'} className={`rounded-lg px-3 py-2 text-xs font-semibold ${data.tutoria.puede_gestionar ? 'bg-emerald-600 text-white' : 'border border-slate-500/20 text-slate-500'}`}>{data.tutoria.puede_gestionar ? 'Revisar mi tutoría' : 'Consultar tutoría'}</button><button onClick={() => setTab('acuerdos')} className="rounded-lg border border-blue-500/30 px-3 py-2 text-xs font-semibold text-blue-400">Revisar acuerdos</button></>}<button onClick={() => setModalPdf(true)} title="Muestra el contenido antes de generar el documento y registra la exportación en la bitácora institucional." className="rounded-lg border border-slate-500/20 px-3 py-2 text-xs font-semibold text-slate-500">Preparar PDF</button></div></div>
                     <div className="flex flex-wrap gap-3">
@@ -1128,18 +1217,23 @@ export default function ExpedienteAcademico() {
                       )}
                     </div>
                   </div>
-                </Panel>
+                </Panel>}
 
-                <div className={`flex gap-1 overflow-x-auto rounded-xl border p-1 ${isDay ? 'border-slate-200 bg-white' : 'border-white/10 bg-slate-900/55'}`}>
+                {expedienteTutor ? <nav aria-label="Secciones del expediente" className={`${PANEL_TUTOR} flex flex-wrap px-2`}>
+                  {TABS.map(([id, label]) => <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => irTutor(id)}
+                    className={`${FOCO_TUTOR} min-h-11 border-b-2 px-3 py-2 text-sm font-semibold ${tab === id ? 'border-emerald-600 ' + (isDay ? 'text-emerald-800' : 'text-emerald-200') : 'border-transparent text-[color:var(--text-secondary)]'}`}>{label}</button>)}
+                </nav> : <div className={`flex gap-1 overflow-x-auto rounded-xl border p-1 ${isDay ? 'border-slate-200 bg-white' : 'border-white/10 bg-slate-900/55'}`}>
                   {TABS.map(([id, label]) => <button key={id} onClick={() => setTab(id)} className={`whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition ${tab === id ? 'bg-blue-600 text-white' : 'text-slate-500 hover:bg-white/5'}`}>{label}</button>)}
-                </div>
+                </div>}
 
-                {tab === 'resumen' && <Resumen data={data} setTab={setTab} />}
+                {tab === 'resumen' && (expedienteTutor
+                  ? <ResumenExpedienteTutor data={data} claro={isDay} ir={irTutor} FaltasDetalle={FaltasDetalle} />
+                  : <Resumen data={data} setTab={setTab} />)}
                 {tab === 'trayectoria' && <Trayectoria trayectoria={data.trayectoria_academica} />}
                 {tab === 'materias' && <Panel className="overflow-hidden"><div className="px-5 py-4"><h2 className="font-semibold">Materias del cuatrimestre</h2><p className="text-xs text-slate-500">Resultados calculados a partir de registros disponibles en SIGA.</p></div><MateriasTable materias={data.materias} /></Panel>}
-                {tab === 'asistencia' && <Asistencia data={data} />}
+                {tab === 'asistencia' && <Asistencia data={data} materiaInicial={expedienteTutor ? detalleTutor : null} />}
                 {tab === 'acuerdos' && <Acuerdos acuerdos={data.acuerdos} puedeDepurar={['SUPER_ADMIN', 'ADMINISTRATIVO', 'TUTORIA_ADMIN', 'SERVICIOS_ESCOLARES'].includes(usuario?.rol)} onDeleted={id => setData(actual => ({ ...actual, acuerdos: actual.acuerdos.filter(a => a.id !== id), resumen: { ...actual.resumen, acuerdos_pendientes: Math.max(0, actual.resumen.acuerdos_pendientes - (actual.acuerdos.find(a => a.id === id)?.estado === 'PENDIENTE' ? 1 : 0)) } }))} />}
-                {tab === 'tutoria' && <Tutoria tutoria={data.tutoria} />}
+                {tab === 'tutoria' && <Tutoria tutoria={data.tutoria} seccion={expedienteTutor ? detalleTutor : null} />}
                 {tab === 'timeline' && <Timeline alumnoId={data.alumno.id} materias={data.materias} />}
               </div>
             )}
