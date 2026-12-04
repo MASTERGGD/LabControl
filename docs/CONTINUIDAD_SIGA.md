@@ -36,6 +36,20 @@ Mi grupo y Expediente comparten el cálculo de asistencia global y la agrupació
 
 Seguimiento reciente muestra fecha, tipo y estado del último registro disponible por tipo. La API de acuerdos expone fecha de revisión, por lo que el resumen enlaza a la pestaña sin usar esa fecha como fecha de alta. Un cambio de alumno o periodo invalida la respuesta en pantalla y cancela la solicitud anterior.
 
+### Refinamiento del Resumen de tutoría (4 de diciembre de 2026)
+
+El Resumen de tutoría mantiene el contrato y la navegación descritos arriba. Sigue usando `GET /expediente-academico/alumnos/{id}` y el buscador existente. Reutiliza `IconoSiga`, el detalle de faltas, las pestañas, los colores institucionales y el diálogo de exportación. «Preparar PDF» abre la configuración previa. Los accesos de seguimiento enfocan la sección correspondiente de Tutoría con los datos ya consultados. La vista no depende de rutas por registro.
+
+Los colores de la asistencia global se aplican únicamente cuando los motivos existentes distinguen asistencia crítica o preventiva. Una clasificación general por otros motivos no se transfiere a la barra global. Las ventanas recientes usan un tono neutral, con acento ámbar para una diferencia negativa. La cobertura toma como denominador las clases cerradas registradas. El seguimiento conserva el último movimiento por tipo y los metadatos que ya devuelve el expediente.
+
+### Propuesta futura sobre deterioro reciente sin atención registrada
+
+Definir primero qué significa «deterioro» para Tutoría. Acordar una base mínima, el intervalo y la magnitud de cambio relevantes, la fecha de corte, el tratamiento de listas abiertas o corregidas, los periodos sin registro y las comparaciones con ventanas superpuestas. La señal requeriría evidencia de asistencia comparable por estudiante, materia y periodo, con identificación de los registros y su vigencia.
+
+Definir con el Responsable de Tutoría qué actuaciones cuentan como intervención posterior. Habría que distinguir creación, recepción, canalización, respuesta y cierre, vincular la actuación al estudiante y a la señal, y conservar fecha, responsable y estado. Una canalización activa puede representar una actuación ya iniciada. El tutor revisaría los casos de sus asignaciones vigentes y el Responsable de Tutoría resolvería ambigüedades de alcance y reasignación. Los expedientes con fechas incompletas o sin vínculo suficiente se presentarían para revisión, sin asumir ausencia de intervención.
+
+Antes de implementar, acordar cómo auditar, repetir, corregir y cerrar señales. Probar cobertura parcial, cambios de tutor, correcciones tardías y duplicados con datos ficticios o autorizados. La propuesta queda pendiente de autorización institucional.
+
 ## Expediente académico en modo Docente (3 de diciembre de 2026)
 
 El expediente separa la consulta histórica de los acuerdos y reportes abiertos. El rango personalizado reutiliza las fechas del contrato de exportación vigente y el selector ofrece Todo el periodo y Últimos 30 días. Los contadores muestran el total de su sección. El promedio usa las calificaciones registradas para la asignatura y se explica su ausencia cuando la lista está vacía. La API del expediente no entrega un nombre de autor por registro. La interfaz conserva la visibilidad de notas y reportes que ya aplica Docencia.

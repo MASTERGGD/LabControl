@@ -4,13 +4,21 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado localmente] — Expediente de tutoría desde Mi grupo — 2026-12-04
+## [Preparado localmente] — Refinamiento del Resumen de tutoría — 2026-12-04
+
+Se refinó la franja de indicadores, se agruparon los motivos existentes de Atención prioritaria y se mejoró la lectura de asistencia, cobertura y panorama por materia. Las ventanas recientes usan barras neutras y resaltan las diferencias negativas. La asistencia global toma color según su motivo de riesgo cuando la API lo identifica. Seguimiento reciente conserva el último registro por tipo y enfoca la sección correspondiente de Tutoría. «Preparar PDF» conserva su diálogo previo.
+
+Pasaron 262 pruebas de frontend y la compilación Vite. Chrome comprobó ocho combinaciones de tamaño y tema, igualdad de indicadores y panorama con los mismos datos, navegación, búsqueda, error y acceso denegado. Se documentó por separado la propuesta futura de deterioro reciente sin intervención. Pendiente revisión institucional. Punto de restauración `2196ef8`. Sin publicación.
+
+---
+
+## [Publicado] — Expediente de tutoría desde Mi grupo — 2026-12-04
 
 El resumen repetía el nombre, el estado de riesgo y las materias en atención. El acceso desde Mi grupo abre ahora un encabezado compacto, seis indicadores, atención prioritaria, barras comparables de asistencia y un panorama filtrable por materia. La cobertura distingue las listas abiertas, las clases cerradas sin captura y los registros válidos. Las materias sin registros muestran guiones en los indicadores de asistencia.
 
 El seguimiento reciente presenta metadatos de tutoría, reportes y canalizaciones ya disponibles. El cambio de tutorado invalida la consulta anterior y un error permite reintentar. Al volver a Mi grupo se restaura la consulta y, cuando el acceso original sigue visible, su posición y foco. Se mantienen el PDF, los permisos y las reglas académicas del servidor.
 
-Validado con la compilación Vite, 260 pruebas de frontend, 16 de backend y Chrome en escritorio, tableta y móvil con ambos temas. Los límites de cobertura y las diferencias de alcance entre vistas se documentaron en continuidad. Pendiente la revisión con una sesión institucional. Punto de restauración `1e92236`. Sin publicación.
+Validado con la compilación Vite, 260 pruebas de frontend, 16 de backend y Chrome en escritorio, tableta y móvil con ambos temas. Los límites de cobertura y las diferencias de alcance entre vistas se documentaron en continuidad. Railway confirmó el frontend y el backend en `2196ef8`. Ambos respondieron HTTP 200 y se verificó el nuevo expediente en el paquete activo `index-DLQ_nOtZ.js`. Pendiente la revisión con una sesión institucional. Punto de restauración `1e92236`.
 
 ---
 

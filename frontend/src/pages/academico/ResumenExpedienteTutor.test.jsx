@@ -78,3 +78,29 @@ test('distingue una base insuficiente de una evaluación regular', () => {
   } });
   expect(host.textContent).toContain('Sin situaciones prioritarias');
 });
+
+test('distingue el riesgo global de la variación reciente y conserva los datos de origen', () => {
+  render({ ...datos, resumen: { ...datos.resumen, razones_semaforo: ['Asistencia global crítica de 66.7%', ...datos.resumen.razones_semaforo] } });
+  expect(host.querySelector('[style="width: 66.7%;"]').classList.contains('bg-red-600')).toBe(true);
+  expect(host.querySelector('[style="width: 50%;"]').classList.contains('bg-slate-500')).toBe(true);
+  expect(host.textContent).toContain('16.7 puntos porcentuales por debajo de la global');
+  expect([...host.querySelectorAll('h3')].slice(0, 3).map(h => h.textContent))
+    .toEqual(['Asistencia académica', 'Materias en riesgo', 'Seguimiento institucional']);
+});
+
+test('ordena los últimos movimientos por fecha y enlaza a la sección correspondiente', () => {
+  const ir = jest.fn();
+  render({ ...datos, tutoria: {
+    ...datos.tutoria,
+    sesiones: [{ fecha: '2026-11-05', asistio: true }],
+    reportes: [{ creado_en: '2026-11-07T13:00:00', estado: 'ENVIADO' },
+      { creado_en: '2026-11-12T08:00:00', estado: 'CANALIZADO', resultado: 'Resultado reservado de prueba' }],
+  } }, ir);
+  expect([...host.querySelectorAll('ol h3')].map(h => h.textContent)).toEqual([
+    'Reporte docente', 'Canalización institucional', 'Sesión de tutoría',
+  ]);
+  expect(host.querySelector('ol').textContent).toContain('Canalizado a Tutoría');
+  expect(host.textContent).not.toContain('Resultado reservado de prueba');
+  click('Consultar sesiones');
+  expect(ir).toHaveBeenCalledWith('tutoria', 'sesiones');
+});

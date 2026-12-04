@@ -486,12 +486,13 @@ function Acuerdos({ acuerdos, onDeleted, puedeDepurar = false }) {
 }
 
 function Tutoria({ tutoria, seccion }) {
-  const canalizaciones = useRef(null);
+  const destino = useRef(null);
   useEffect(() => {
-    if (seccion !== 'canalizaciones') return;
-    canalizaciones.current?.focus({ preventScroll: true });
-    canalizaciones.current?.scrollIntoView?.({ block: 'start' });
+    if (!seccion) return;
+    destino.current?.focus({ preventScroll: true });
+    destino.current?.scrollIntoView?.({ block: 'start' });
   }, [seccion]);
+  const ancla = id => seccion === id ? { ref: destino, tabIndex: -1 } : {};
   return (
     <div className="space-y-5">
       <Panel className="p-5">
@@ -501,14 +502,14 @@ function Tutoria({ tutoria, seccion }) {
       </Panel>
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel className="p-5">
-          <h2 className="font-semibold">Reportes docentes</h2>
+          <h2 className="scroll-mt-20 font-semibold" {...ancla('reportes')}>Reportes docentes</h2>
           <div className="mt-3 space-y-3">
             {tutoria.reportes.map(r => <div key={r.id} className="rounded-xl border border-white/10 p-3"><div className="flex justify-between gap-3"><p className="font-medium">{r.titulo}</p><Badge className="border-amber-500/30 text-amber-400">{labelEstado(r.estado)}</Badge></div><p className="mt-1 text-xs text-slate-500">{r.categoria} · Prioridad {r.prioridad} · {fmt(r.creado_en)}</p>{r.resultado && <p className="mt-2 text-xs text-emerald-400">{r.resultado}</p>}</div>)}
             {!tutoria.reportes.length && <p className="text-sm text-slate-500">Sin reportes.</p>}
           </div>
         </Panel>
         <Panel className="p-5">
-          <h2 className="font-semibold">Sesiones tutoriales</h2>
+          <h2 className="scroll-mt-20 font-semibold" {...ancla('sesiones')}>Sesiones tutoriales</h2>
           <div className="mt-3 space-y-3">
             {tutoria.sesiones.map(s => <div key={s.id} className="rounded-xl border border-white/10 p-3"><div className="flex justify-between gap-3"><p className="font-medium">{s.tipo}</p><span className="text-xs text-slate-500">{fmt(s.fecha)}</span></div><p className="mt-1 text-xs text-slate-400">{s.tema || s.comentarios || 'Sin tema registrado'}</p></div>)}
             {!tutoria.sesiones.length && <p className="text-sm text-slate-500">Sin sesiones individuales relacionadas.</p>}
@@ -516,7 +517,7 @@ function Tutoria({ tutoria, seccion }) {
         </Panel>
       </div>
       <Panel className="p-5">
-        <h2 className="scroll-mt-20 font-semibold" ref={canalizaciones} tabIndex={seccion === 'canalizaciones' ? -1 : undefined}>Canalizaciones</h2>
+        <h2 className="scroll-mt-20 font-semibold" {...ancla('canalizaciones')}>Canalizaciones</h2>
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           {tutoria.canalizaciones.map(c => <div key={c.id} className="rounded-xl border border-white/10 p-3"><div className="flex justify-between gap-3"><p className="font-medium">Canalización #{c.id}</p><Badge className="border-purple-500/30 text-purple-400">{labelEstado(c.estado)}</Badge></div><p className="mt-2 text-xs text-slate-400">{c.motivo}</p><p className="mt-1 text-[10px] text-slate-500">{fmt(c.fecha_solicitud)}{c.area_atencion ? ` · ${c.area_atencion}` : ''}</p></div>)}
           {!tutoria.canalizaciones.length && <p className="text-sm text-slate-500">Sin canalizaciones registradas.</p>}
