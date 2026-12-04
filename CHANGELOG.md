@@ -4,11 +4,19 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado localmente] — Consulta del calendario académico oficial — 2026-12-04
+## [Preparado localmente] — Refinamiento final del calendario académico — 2026-12-04
+
+El mes y año se muestran una sola vez y abren un selector accesible. Próximas actividades distingue vigentes y futuras de todo el periodo, con fechas compactas y avisos relativos a Hoy. Agenda agrupa por fecha y conserva cada actividad continua una sola vez. La leyenda muestra las categorías visibles y se reutilizan los iconos de SIGA. El detalle distingue las propiedades registradas de la regla efectiva por fecha.
+
+Pasaron 269 pruebas de frontend, 52 de calendario, horarios, asistencia y cierre, la compilación Vite y ocho combinaciones visuales de Chrome. Se comprobó el cruce de diciembre a enero, el cambio de periodo, la coincidencia entre filtros y vistas, el calendario fuera del alcance publicado y las reglas superpuestas. La API conserva los límites de disponibilidad ya documentados. Punto de restauración `e2f3e12`. Sin publicación.
+
+---
+
+## [Publicado] — Consulta del calendario académico oficial — 2026-12-04
 
 El calendario docente repetía los intervalos cada día, no ofrecía acceso claro a actividades simultáneas y mezclaba los indicadores de una actividad con la regla efectiva de la fecha. El encabezado compacto muestra periodo, publicación y versión. La cuadrícula dibuja barras por semana según el intervalo registrado, conserva actividades independientes y permite consultar los días con más coincidencias. La Agenda comparte filtros y muestra cada actividad una vez. El detalle consulta la regla oficial por fecha y presenta inicio, asistencia y alertas como campos independientes.
 
-Pasaron 268 pruebas de frontend, 52 de backend de calendario, horarios, asistencia y cierre, y la compilación Vite. Chrome verificó ocho combinaciones de tamaño y tema, periodos, navegación, superposición, foco, borrador y error con datos ficticios. La API docente devuelve el mismo resultado para un calendario inexistente y un borrador fuera de alcance. Se mantienen fechas, clasificación, permisos y operación académica. Pendiente revisión con sesión institucional. Punto de restauración `67f45cc`. Sin publicación.
+Pasaron 268 pruebas de frontend, 52 de backend de calendario, horarios, asistencia y cierre, y la compilación Vite. Chrome verificó ocho combinaciones de tamaño y tema, periodos, navegación, superposición, foco, borrador y error con datos ficticios. La API docente devuelve el mismo resultado para un calendario inexistente y un borrador fuera de alcance. Se mantienen fechas, clasificación, permisos y operación académica. Pendiente revisión con sesión institucional. Punto de restauración `67f45cc`. Railway confirmó frontend y backend en `e2f3e12`. Ambos respondieron HTTP 200 y se verificó el calendario en el paquete activo `index-B0EJG_YI.js`.
 
 ---
 

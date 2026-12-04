@@ -82,6 +82,12 @@ El calendario oficial usa una cuadrícula React propia. Cada evento activo se re
 
 Consulta y administración comparten las categorías e iconos mediante `calendarioTipos.js`. Se conservan el flujo administrativo, el historial, la publicación y el cierre. El patrón de encabezado, filtros, cuadrícula por intervalos y diálogo accesible puede reutilizarse en otros calendarios con su propio contrato.
 
+### Refinamiento de navegación y consulta del calendario
+
+El título del mes abre un selector con controles nativos de mes y año. El panel lateral toma las actividades desde hoy en todo el periodo seleccionado, con hasta tres vigentes y tres futuras. Cambiar el mes mueve la cuadrícula y la Agenda, y conserva el horizonte lateral. Los filtros se aplican a las tres vistas y la leyenda se deriva de las categorías visibles en el mes. La presentación docente usa como referencia el color de categoría y los iconos de `IconoSiga`.
+
+El diálogo separa las propiedades registradas en cada actividad de la regla oficial efectiva para la fecha consultada. La primera proviene del evento y la segunda del endpoint existente de fecha. Los campos visibles mantienen la distinción entre permiso de inicio, obligación de asistencia y alertas. El contrato sigue sin aportar destinatarios específicos ni una regla de cierre de sesiones por actividad. Una categoría oculta sigue participando en la resolución del servidor.
+
 ## Expediente académico en modo Docente (3 de diciembre de 2026)
 
 El expediente separa la consulta histórica de los acuerdos y reportes abiertos. El rango personalizado reutiliza las fechas del contrato de exportación vigente y el selector ofrece Todo el periodo y Últimos 30 días. Los contadores muestran el total de su sección. El promedio usa las calificaciones registradas para la asignatura y se explica su ausencia cuando la lista está vacía. La API del expediente no entrega un nombre de autor por registro. La interfaz conserva la visibilidad de notas y reportes que ya aplica Docencia.

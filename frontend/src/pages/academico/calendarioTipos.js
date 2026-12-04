@@ -12,3 +12,10 @@ export const TIPOS = [
   ['OTRO', 'Otra actividad', '#64748b', true, 'Otro', '•'],
 ];
 export const TIPO_MAP = Object.fromEntries(TIPOS.map(t => [t[0], t]));
+
+export const ICONO_CALENDARIO = {
+  RECESO_CLASES: 'calendario', SUSPENSION_DOCENTE: 'incidente', SUSPENSION_GENERAL: 'incidente',
+  REPOSICION: 'actualizar', EVALUACION: 'servicio', ACTIVIDAD_INSTITUCIONAL: 'edificio',
+  INSCRIPCIONES: 'alumno', INICIO_CUATRIMESTRE: 'sesion', FIN_CUATRIMESTRE: 'activo',
+  FIN_ACTIVIDADES_ACADEMICAS: 'activo', OTRO: 'calendario',
+};

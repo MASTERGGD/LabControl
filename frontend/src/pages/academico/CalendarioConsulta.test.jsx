@@ -1,7 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import api from '../../hooks/useApi';
-import CalendarioConsulta, { semanasDelMes } from './CalendarioConsulta';
+import CalendarioConsulta, { contextoActividad, fechaActividad, semanasDelMes } from './CalendarioConsulta';
 
 jest.mock('../../hooks/useApi', () => ({ get: jest.fn() }));
 const periodo = { id: 12, clave: 'SEP-DIC 2026' };
@@ -22,6 +22,16 @@ test('recorta intervalos por semana y mes, y mantiene separados los registros ho
   expect(semanas.at(-1).segmentos).toMatchObject([{ evento: { id: 4 }, anterior: true, siguiente: true }]);
 });
 
+test('expresa fechas compactas y calcula el contexto desde el día institucional', () => {
+  const intervalo = evento(1, '2026-12-01', '2026-12-05');
+  expect(fechaActividad(intervalo, '2026-12-04')).toBe('1–5 de diciembre');
+  expect(contextoActividad(intervalo, '2026-12-04')).toBe('Finaliza mañana');
+  expect(contextoActividad(intervalo, '2026-12-05')).toBe('Finaliza hoy');
+  expect(contextoActividad(evento(2, '2027-01-01', '2027-01-02'), '2026-12-31')).toBe('Inicia mañana');
+  expect(contextoActividad(evento(3, '2027-01-03', '2027-01-03'), '2026-12-31')).toBe('Inicia en 3 días');
+  expect(fechaActividad(evento(4, '2026-12-31', '2027-01-01'), '2026-12-31')).toContain('2027');
+});
+
 test('muestra cada intervalo una vez en Agenda y consulta la regla efectiva con sus campos independientes', async () => {
   api.get.mockImplementation(url => Promise.resolve({ data: url.includes('/fecha/')
     ? { calendario_publicado: true, evento_id: 99, motivo: 'Suspensión de prueba', permite_iniciar_clase: false, requiere_asistencia: true, genera_alertas: false }
@@ -40,6 +50,8 @@ test('muestra cada intervalo una vez en Agenda y consulta la regla efectiva con 
     const detalle = host.querySelector('dialog');
     expect(detalle.textContent).toContain('9 días');
     expect(detalle.textContent).toContain('Regla determinada por: Suspensión de prueba');
+    expect(detalle.textContent).toContain('Reglas registradas para la actividad');
+    expect(detalle.textContent).toContain('Regla oficial efectiva por fecha');
     expect(detalle.textContent).toContain('Restringido');
     expect(detalle.textContent).toContain('Requerido');
     expect(detalle.textContent).toContain('Desactivadas');
@@ -49,6 +61,19 @@ test('muestra cada intervalo una vez en Agenda y consulta la regla efectiva con 
     expect(agenda.querySelectorAll('li')).toHaveLength(1);
     await act(async () => boton('Mes').click());
     expect(host.querySelector('[aria-label="Cuadrícula mensual del calendario"]').querySelectorAll('button')).toHaveLength(1);
+    expect(host.querySelector('[aria-label="Leyenda de categorías del mes"]').textContent).toBe('Otra actividad');
+    await act(async () => boton('Deseleccionar todas').click());
+    expect(host.textContent).toContain('Los filtros ocultan las actividades');
+    await act(async () => boton('Mostrar todas').click());
+    expect(host.querySelector('[aria-label="Leyenda de categorías del mes"]').textContent).toContain('Evaluaciones');
+    const selector = host.querySelector('summary[aria-label^="Seleccionar mes y año"]');
+    await act(async () => selector.click());
+    const form = selector.parentElement.querySelector('form');
+    form.elements.mes.value = '01';
+    form.elements.anio.value = '2027';
+    await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(selector.textContent).toContain('enero de 2027');
+    expect(host.textContent).toContain('Este mes no tiene actividades registradas');
   } finally { await act(async () => root.unmount()); }
 });
 
