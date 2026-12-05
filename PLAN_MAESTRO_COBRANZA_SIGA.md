@@ -8,19 +8,19 @@ El plan toma como procedimiento objetivo una sola caja física, una operadora ha
 
 ## Estado vigente · 5 de diciembre de 2026
 
-Las etapas 1 y 2 están publicadas en Railway en `f493a80`. El [control de publicación](docs/cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026) conserva el resultado de producción y sus pendientes. Las observaciones del diagnóstico original se conservan como referencia histórica.
+Las etapas 1 a 3 están publicadas en Railway en `7fc02ca`. El [control de publicación 01](docs/cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026) conserva el resultado de las primeras dos etapas. El diagnóstico original se conserva como referencia histórica.
 
-El siguiente incremento es la Etapa 3. Se prepara desde la versión estable, con apertura nueva en $0, lectura compatible de fondos históricos, recuperación del turno y validación de efectivo según titularidad. Conservar `COBRANZA_REQUIERE_TURNO` desactivado en producción hasta que se autorice su activación. La Etapa 4 comienza después de que la Etapa 3 quede publicada y validada en línea.
+El control de caja está activo. La revisión operativa de Finanzas precede al inicio de la Etapa 4.
 
-### Preparación de la Etapa 3
+### Publicación y activación de la Etapa 3
 
-La rama temporal `codex/cobranza-etapa-3` parte de `f493a80`. El incremento aplica el fondo inicial cero en servidor e interfaz y conserva las reglas vigentes de acceso y persistencia. No contiene migraciones ni configuración de Railway.
+El 5 de diciembre de 2026 se promovió `7fc02cab5078c4fd6bea104f0dab3fa154cc42c8` desde `f493a80` por la rama `codex/demo-railway`. El respaldo previo de PostgreSQL y del volumen pasó las huellas, el cifrado autenticado y una restauración aislada con Alembic `e3f07cb39a61`, conteos conformes y cero turnos abiertos.
 
-Antes de promover, confirmar la base activa en ambos servicios, la candidata exacta y el respaldo actualizado recuperable. Con la bandera activa, el ensayo aislado en PostgreSQL 18.7 confirmó el ciclo de caja con autenticación real, recreación de la aplicación y conexiones, dos jornadas y ambos perfiles. La interfaz muestra disponibilidad, turno propio, ocupación y corte finalizado, con folio, titular, apertura, importes y acciones según facultades. La publicación mantiene la bandera ausente en producción.
+Después de confirmar la salud de ambos servicios se activó `COBRANZA_REQUIERE_TURNO=1` en LabControl. Railway confirmó LabControl `6609a8c2-4c27-4a6a-9489-2dad4fadab01` y dazzling-trust `5db000b5-b422-4860-8ce2-144c5a9985bf` sanos en el mismo SHA. La portada, `/health` y `/health/db` respondieron HTTP 200. Se conservaron permisos, tabulador y registros.
 
-`COBRANZA_REQUIERE_TURNO` activa la vista de caja para perfiles elegibles y exige turno propio para cobros de efectivo nuevos cuando su valor es `1` o `true` sin distinguir mayúsculas. Las transferencias y exenciones pueden registrarse fuera de turno y no aumentan el efectivo físico. La obligación existente de turno propio y saldo suficiente para devoluciones en efectivo sigue vigente. Las consultas del indicador están acotadas a Cobranza. La habilitación en producción requiere autorización específica y comprobar los perfiles de operación y supervisión después del arranque.
+La apertura fija $0 y el turno se recupera entre sesiones y jornadas. El indicador muestra la vista de caja a los perfiles elegibles y exige turno propio para cobros nuevos en efectivo. Transferencias y exenciones pueden registrarse fuera de turno y no aumentan el efectivo físico. El ciclo completo se verificó en aislamiento. Queda pendiente que Finanzas recorra la interfaz en línea con sus dos perfiles, sin generar pagos de prueba.
 
-Con autorización de publicación, promover por avance rápido a `codex/demo-railway`, confirmar el mismo SHA y salud de ambos servicios y verificar la navegación y el historial con datos existentes. Si hay un fallo crítico, volver al par `f493a80` desde Railway y verificar salud. No restaurar datos para revertir esta versión de aplicación.
+Si requiere revertirse la activación, desactivar el indicador en LabControl y verificar el nuevo arranque. Para una reversión de aplicación, recuperar el par `f493a80`. Ambos procedimientos preservan la base y el volumen.
 
 ## 1. Base del diagnóstico y alcance de la evidencia
 

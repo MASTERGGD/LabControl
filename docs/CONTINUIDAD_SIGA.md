@@ -4,10 +4,10 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ## Versión estable verificada · 5 de diciembre de 2026
 
-- Railway producción y rama `codex/demo-railway`: `f493a805d2f1d76ab4cd2ace2d913862bd6da9dc`. LabControl y dazzling-trust están operativos.
-- Publicación 01 completada con Etapas 1 y 2 de Cobranza. Base de datos de origen PostgreSQL 18.6, Alembic verificado antes de promover `e3f07cb39a61`. El control obligatorio de caja quedó desactivado.
+- Railway producción y rama `codex/demo-railway`: `7fc02cab5078c4fd6bea104f0dab3fa154cc42c8`. LabControl y dazzling-trust operativos.
+- Etapas 1 a 3 publicadas. `COBRANZA_REQUIERE_TURNO=1` activo en LabControl. La portada y las rutas `/health` y `/health/db` respondieron HTTP 200 después de la activación. El respaldo previo se restauró en PostgreSQL 18.7 con Alembic `e3f07cb39a61` y cero turnos abiertos.
 - Evidencias y comprobaciones pendientes en [Control de publicación 01](cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026).
-- Siguiente incremento: Etapa 3 de Cobranza desde el SHA estable. El criterio funcional está en el [plan maestro](../PLAN_MAESTRO_COBRANZA_SIGA.md#9-etapas-dependencias-y-criterios-de-aceptación).
+- Siguiente actividad: validar Control de caja en línea con los perfiles de operación y supervisión. La Etapa 4 queda pendiente de esa revisión. [Plan maestro](../PLAN_MAESTRO_COBRANZA_SIGA.md#publicación-y-activación-de-la-etapa-3).
 
 ### Inventario breve de trabajos locales
 

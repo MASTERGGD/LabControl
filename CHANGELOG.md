@@ -4,11 +4,11 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Apertura de caja con saldo inicial cero — 2026-12-05
+## [Publicado] — Etapa 3 de Cobranza: apertura y control de caja — 2026-12-05
 
 Los turnos nuevos abren con $0.00. El diálogo muestra el fondo fijo y permite una observación opcional. La API rechaza un fondo distinto de cero al crear un turno y conserva tanto la lectura de fondos históricos como la respuesta a un reintento válido de una apertura previa. Siguen vigentes el turno único por departamento, la titularidad y las reglas de efectivo, transferencia y exención.
 
-Pasaron 8 pruebas de backend en SQLite, 4 de concurrencia en PostgreSQL 18.7 aislado, 14 de frontend y la compilación Vite. Después se aprobó el escenario de ciclo completo con autenticación, reinicio de la aplicación y conexiones, dos jornadas, transferencias, exención, supervisión, cierre y reapertura. Sin migraciones ni cambios de configuración. La publicación autorizada requiere respaldo actualizado restaurado. La preparación y reversión se describen en el [plan maestro](PLAN_MAESTRO_COBRANZA_SIGA.md#preparación-de-la-etapa-3).
+Pasaron 8 pruebas de backend en SQLite, 4 de concurrencia y el escenario de ciclo completo en PostgreSQL 18.7, 14 pruebas de frontend y la compilación Vite. El 5 de diciembre se verificó el respaldo actualizado mediante SHA-256, cifrado autenticado, restauración aislada con Alembic `e3f07cb39a61` y comparación del TAR. Railway confirmó frontend y backend en `7fc02cab5078c4fd6bea104f0dab3fa154cc42c8`. Tras activar `COBRANZA_REQUIERE_TURNO=1` en LabControl, ambos servicios siguieron operativos y la portada, `/health` y `/health/db` respondieron HTTP 200. Queda pendiente la revisión operativa autenticada con los perfiles de Finanzas. [Plan maestro](PLAN_MAESTRO_COBRANZA_SIGA.md#publicación-y-activación-de-la-etapa-3)
 
 ---
 
