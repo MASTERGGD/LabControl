@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, SecretStr, ValidationError, field_validat
 from sqlalchemy import String, case, cast, func, literal, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm.attributes import set_committed_value
 
 from database import get_db
 from dependencies import get_current_user, hashear_password, verificar_password
@@ -22,10 +23,12 @@ from services.auditoria import registrar as auditar, Recurso
 from services.recibo_cobranza import MEDIOS, generar_recibo_pdf, importe_con_letra
 from services.timezone import MEXICO_TZ, today_mx
 from services.rate_limit import clear_login_failures, ensure_login_not_locked, register_login_failure
-from services.user_permissions import PERM_BECA, PERM_COBRANZA, PERM_ESPECIAL, es_departamento_finanzas, tiene_permiso_departamento
+from services.user_permissions import PERM_BECA, PERM_ESPECIAL, es_departamento_finanzas, opera_cobranza_en, tiene_permiso_departamento
 from services.user_permissions import (
     PERM_COBRANZA_AUTORIZAR, PERM_COBRANZA_CONSULTAR, PERM_COBRANZA_DEVOLVER, PERM_COBRANZA_SOLICITAR,
 )
+
+from services.user_roles import roles_disponibles
 
 router = APIRouter(prefix="/cobranza", tags=["Cobranza"])
 MAX_CENTAVOS = 100_000_000
@@ -33,23 +36,21 @@ MAX_ARQUEO_CENTAVOS = 10_000_000_000
 DENOMINACIONES = (100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5)
 
 
-def _acceso(db, usuario, departamento_id, gestionar=False, consultar=False, revisar=False):
+def _acceso(db, usuario, departamento_id, gestionar=False, consultar=False, revisar=False, operar=False):
     dep = db.get(Departamento, departamento_id)
     if not es_departamento_finanzas(dep) or not dep.activo:
         raise HTTPException(404, "Departamento de Finanzas no disponible")
     responsable = usuario.rol == RolUsuario.SUPER_ADMIN or (
         usuario.rol == RolUsuario.ADMINISTRATIVO and dep.responsable_id == usuario.id
     )
-    operador = (
-        usuario.departamento_id == dep.id
-        and usuario.rol == RolUsuario.ADMINISTRATIVO
-        and tiene_permiso_departamento(db, usuario, PERM_COBRANZA, dep.id)
-    )
+    operador = opera_cobranza_en(db, usuario, dep)
+    if operar and not operador:
+        raise HTTPException(403, "No tienes permiso para operar Cobranza")
     consulta_departamento = consultar and _facultad(db, usuario, dep.id, PERM_COBRANZA_CONSULTAR)
     revision_autorizada = revisar and _facultad(db, usuario, dep.id, PERM_COBRANZA_AUTORIZAR)
     if not responsable and (gestionar or not (operador or consulta_departamento or revision_autorizada)):
         raise HTTPException(403, "No tienes permiso para esta operación de Finanzas")
-    return consulta_departamento if consultar else responsable
+    return (responsable or consulta_departamento) if consultar else responsable
 
 
 def _alumno(a):
@@ -175,6 +176,7 @@ def areas(db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_
         puede_autorizar = _facultad(db, usuario, dep.id, PERM_COBRANZA_AUTORIZAR)
         try:
             gestionar = _acceso(db, usuario, dep.id)
+            puede_operar = opera_cobranza_en(db, usuario, dep)
         except HTTPException as error:
             if error.status_code != 403:
                 raise
@@ -184,7 +186,9 @@ def areas(db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_
             gestionar = puede_operar = False
         result.append({"id": dep.id, "nombre": dep.nombre, "gestionar": gestionar, "puede_operar": puede_operar,
                        "control_caja": _requiere_turno(),
-                       "puede_consultar": puede_consultar, "puede_autorizar": puede_autorizar,
+                       "puede_consultar": puede_consultar,
+                       "consulta_departamental": gestionar or _facultad(db, usuario, dep.id, PERM_COBRANZA_CONSULTAR),
+                       "puede_autorizar": puede_autorizar,
                        "puede_configurar_pin": bool(dep.responsable_id == usuario.id and puede_autorizar),
                        "pin_configurado": bool(dep.responsable_id == usuario.id and puede_autorizar and dep.pin_cancelaciones_hash)})
     return result
@@ -199,7 +203,7 @@ def _normalizar_busqueda(valor):
 def buscar_alumnos(dep_id: int, q: str = Query(default="", max_length=120),
                    matricula: str = Query(default="", max_length=30),
                    db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
-    _acceso(db, usuario, dep_id)
+    _acceso(db, usuario, dep_id, operar=True)
     termino = _normalizar_busqueda(q)
     consulta = db.query(CatalogoAlumno)
     if db.bind.dialect.name == "sqlite":
@@ -359,10 +363,60 @@ def _eventos_pago(db, pago):
     return db.query(EventoCobranza).filter_by(pago_id=pago.id).order_by(EventoCobranza.id).all()
 
 
-def _existe_evento(tipo):
-    return EventoCobranza.__table__.select().where(
+def _existe_evento(tipo, hasta=None):
+    consulta = EventoCobranza.__table__.select().where(
         EventoCobranza.pago_id == PagoServicio.id, EventoCobranza.tipo == tipo,
-    ).exists()
+    )
+    if hasta is not None:
+        consulta = consulta.where(EventoCobranza.fecha <= hasta)
+    return consulta.correlate(PagoServicio.__table__).exists()
+
+
+def _recepcion_rectificada(medio, hasta=None):
+    incidencia = "EFECTIVO_NO_RECIBIDO" if medio == "EFECTIVO" else "BANCO_NO_RECIBIDO"
+    return or_(
+        _existe_evento("RECTIFICACION", hasta),
+        (PagoServicio.estado == "CANCELADO") & _existe_evento("AUTORIZACION", hasta)
+        & _existe_evento(incidencia, hasta),
+    )
+
+
+def _importe_recibido(medio, hasta=None):
+    return case((
+        (PagoServicio.medio == medio) & PagoServicio.reaplicado.is_(False) & ~_recepcion_rectificada(medio, hasta),
+        PagoServicio.importe_centavos,
+    ), else_=0)
+
+
+def _suma(columna):
+    return func.coalesce(func.sum(columna), 0)
+
+
+def _ingresos_historial(db, filas):
+    recibido = [_importe_recibido(medio) for medio in ("EFECTIVO", "TRANSFERENCIA", "TARJETA")]
+    efectivo, transferencias, tarjeta, numero_efectivo, numero_transferencias, reaplicados = filas.with_entities(
+        *[_suma(importe) for importe in recibido],
+        func.count(case((recibido[0] > 0, 1))),
+        func.count(case((recibido[1] > 0, 1))),
+        _suma(case((PagoServicio.reaplicado.is_(True), PagoServicio.importe_centavos), else_=0)),
+    ).one()
+    # Los filtros seleccionan folios por emisión. Sus devoluciones se leen a la fecha de consulta.
+    devuelto_efectivo, devuelto_banco = db.query(
+        _suma(case((EventoCobranza.tipo == "DEVOLUCION", EventoCobranza.importe_centavos), else_=0)),
+        _suma(case((EventoCobranza.tipo == "DEVOLUCION_BANCARIA", EventoCobranza.importe_centavos), else_=0)),
+    ).filter(
+        EventoCobranza.tipo.in_(("DEVOLUCION", "DEVOLUCION_BANCARIA")),
+        EventoCobranza.pago_id.in_(filas.with_entities(PagoServicio.id).statement),
+    ).one()
+    bruto = efectivo + transferencias + tarjeta
+    devuelto = devuelto_efectivo + devuelto_banco
+    return {
+        "efectivo_centavos": efectivo, "transferencias_centavos": transferencias, "tarjeta_centavos": tarjeta,
+        "operaciones_efectivo": numero_efectivo, "operaciones_transferencia": numero_transferencias,
+        "bruto_centavos": bruto, "devuelto_centavos": devuelto, "neto_centavos": bruto - devuelto,
+        "devuelto_efectivo_centavos": devuelto_efectivo, "devuelto_transferencias_centavos": devuelto_banco,
+        "reaplicados_centavos": reaplicados,
+    }
 
 
 def _importe_devolucion(db, pago):
@@ -841,12 +895,12 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
 
     exento = PagoServicio.medio == "EXENTO"
     descuento = PagoServicio.beneficio["descuento_centavos"].as_integer()
-    (total, cantidad, exenciones, descuentos, efectivo, transferencias, importe_vigente, importe_cancelado,
+    ingresos = _ingresos_historial(db, filas)
+    (total, cantidad, exenciones, descuentos, importe_vigente, importe_cancelado,
      numero_cancelado, pendiente, descuento_vigente, efectivo_vigente, transferencia_vigente,
      exenciones_vigentes, cantidad_efectivo, cantidad_transferencias) = filas.with_entities(
         func.coalesce(func.sum(PagoServicio.importe_centavos), 0), func.count(PagoServicio.id),
         func.count(case((exento, 1))), func.coalesce(func.sum(descuento), 0),
-        _suma_medio("EFECTIVO"), _suma_medio("TRANSFERENCIA"),
         monto_si(vigente & ~exento), monto_si(cancelado), func.count(case((cancelado, 1))),
         monto_si(devolucion_pendiente, pendiente_autorizado), monto_si(vigente, descuento),
         monto_si(vigente & (PagoServicio.medio == "EFECTIVO")),
@@ -874,10 +928,10 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
         "recibos": [_recibo(p) for p in pagos], "siguiente": siguiente,
         "pagina": pagina, "paginas": paginas, "opciones": opciones,
         "facultades": _facultades_pago(db, usuario, dep_id),
-        "alcance_departamental": _facultad(db, usuario, dep_id, PERM_COBRANZA_CONSULTAR),
+        "alcance_departamental": _acceso(db, usuario, dep_id, consultar=True),
         "conceptos": [{"id": id_, "nombre": nombre} for id_, nombre in conceptos],
         "resumen": {"importe_centavos": total, "cantidad": cantidad, "promedio_centavos": promedio},
-        "ingresos": {"efectivo_centavos": efectivo, "transferencias_centavos": transferencias},
+        "ingresos": ingresos,
         "beneficios": {"exenciones": exenciones, "descuento_centavos": descuentos, "tarifa_centavos": total + descuentos},
         "vigencia": {"ingresos_centavos": importe_vigente, "cancelados_centavos": importe_cancelado,
                      "cancelaciones": numero_cancelado, "devoluciones_pendientes_centavos": pendiente,
@@ -969,10 +1023,20 @@ def _requiere_turno():
     return os.getenv("COBRANZA_REQUIERE_TURNO", "").lower() in ("1", "true")
 
 
-def _bloquear_caja(db, usuario, dep_id):
+def _bloquear_caja(db, usuario, dep_id, *, operar=False):
     # Apertura, cobro y cierre comparten el candado de la caja principal.
     db.query(Departamento).filter_by(id=dep_id).populate_existing().with_for_update().first()
-    _acceso(db, usuario, dep_id)
+    if operar:
+        rol_activo = usuario.rol
+        actualizado = db.query(Usuario).filter_by(id=usuario.id).populate_existing().with_for_update().first()
+        if not actualizado or not actualizado.activo:
+            raise HTTPException(403, "La cuenta ya no está habilitada")
+        actualizado._rol_principal = actualizado.rol
+        if rol_activo not in roles_disponibles(actualizado):
+            raise HTTPException(403, "La función ya no está habilitada")
+        set_committed_value(actualizado, "rol", rol_activo)
+        usuario = actualizado
+    _acceso(db, usuario, dep_id, operar=operar)
 
 
 def _turno_abierto(db, dep_id):
@@ -983,13 +1047,10 @@ def _fecha_utc(valor):
     return valor.replace(tzinfo=timezone.utc) if valor and not valor.tzinfo else valor
 
 
-def _suma_medio(medio):
-    return func.coalesce(func.sum(case((PagoServicio.medio == medio, PagoServicio.importe_centavos), else_=0)), 0)
-
-
 def _serializar_turno(db, turno):
     efectivo, cantidad, transferencias, descuentos, exenciones = db.query(
-        _suma_medio("EFECTIVO"), func.count(PagoServicio.id), _suma_medio("TRANSFERENCIA"),
+        _suma(_importe_recibido("EFECTIVO")), func.count(PagoServicio.id),
+        _suma(_importe_recibido("TRANSFERENCIA", turno.cerrado_en)),
         func.coalesce(func.sum(PagoServicio.beneficio["descuento_centavos"].as_integer()), 0),
         func.count(case((PagoServicio.medio == "EXENTO", 1))),
     ).filter(PagoServicio.turno_id == turno.id).one()
@@ -1016,7 +1077,7 @@ def _serializar_turno(db, turno):
 
 @router.get("/{dep_id}/caja")
 def caja_actual(dep_id: int, respuesta: Response, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
-    gestionar = _acceso(db, usuario, dep_id)
+    gestionar = _acceso(db, usuario, dep_id, consultar=True)
     activo = _turno_abierto(db, dep_id)
     propio = activo is not None and activo.cajero_id == usuario.id
     ultimo = None if propio else db.query(TurnoCaja).filter(
@@ -1035,7 +1096,7 @@ def caja_actual(dep_id: int, respuesta: Response, db: Session = Depends(get_db),
 @router.get("/{dep_id}/caja/cortes")
 def cortes_caja(dep_id: int, antes: int | None = Query(None, gt=0),
                 db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
-    gestionar = _acceso(db, usuario, dep_id)
+    gestionar = _acceso(db, usuario, dep_id, consultar=True)
     consulta = db.query(TurnoCaja).filter(TurnoCaja.departamento_id == dep_id, TurnoCaja.cerrado_en.isnot(None))
     if not gestionar:
         consulta = consulta.filter_by(cajero_id=usuario.id)
@@ -1048,7 +1109,7 @@ def cortes_caja(dep_id: int, antes: int | None = Query(None, gt=0),
 
 @router.post("/{dep_id}/caja/abrir")
 def abrir_caja(dep_id: int, data: AperturaIn, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
-    _bloquear_caja(db, usuario, dep_id)
+    _bloquear_caja(db, usuario, dep_id, operar=True)
     nota = (data.nota or "").strip() or None
     anterior = db.query(TurnoCaja).filter_by(departamento_id=dep_id, operacion=str(data.operacion)).first()
     if anterior:
@@ -1079,14 +1140,30 @@ def _obtener_turno(db, dep_id, turno_id, usuario, gestionar=False):
 @router.get("/{dep_id}/caja/{turno_id}/movimientos")
 def movimientos_turno(dep_id: int, turno_id: int, antes: int | None = Query(None, gt=0),
                       db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
-    gestionar = _acceso(db, usuario, dep_id)
+    gestionar = _acceso(db, usuario, dep_id, consultar=True)
     _obtener_turno(db, dep_id, turno_id, usuario, gestionar)
     consulta = db.query(PagoServicio).filter_by(departamento_id=dep_id, turno_id=turno_id)
     if antes:
         consulta = consulta.filter(PagoServicio.id < antes)
     filas = consulta.order_by(PagoServicio.id.desc()).limit(31).all()
     devoluciones = db.query(EventoCobranza).filter_by(turno_id=turno_id, tipo="DEVOLUCION").order_by(EventoCobranza.id).all()
+    pagos_rectificados = or_(
+        (PagoServicio.medio == "EFECTIVO") & _recepcion_rectificada("EFECTIVO"),
+        (PagoServicio.medio == "TRANSFERENCIA") & _recepcion_rectificada("TRANSFERENCIA"),
+    )
+    rectificaciones = db.query(EventoCobranza, PagoServicio.importe_centavos).join(
+        PagoServicio, PagoServicio.id == EventoCobranza.pago_id,
+    ).filter(
+        PagoServicio.turno_id == turno_id, pagos_rectificados,
+        or_(
+            EventoCobranza.tipo == "RECTIFICACION",
+            (EventoCobranza.tipo == "AUTORIZACION") & ~_existe_evento("RECTIFICACION"),
+        ),
+    ).order_by(EventoCobranza.id).all()
     return {"recibos": [_recibo(pago) for pago in filas[:30]],
+            "rectificaciones": [{"id": e.id, "folio": f"CJ-{e.pago_id:08d}", "fecha": _fecha_utc(e.fecha),
+                                 "tipo": e.tipo, "importe_centavos": importe, "usuario": e.usuario}
+                                for e, importe in rectificaciones],
             "devoluciones": [{"id": e.id, "folio": f"CJ-{e.pago_id:08d}", "fecha": _fecha_utc(e.fecha), "motivo": e.motivo,
                               "importe_centavos": e.importe_centavos, "usuario": e.usuario} for e in devoluciones],
             "siguiente": filas[29].id if len(filas) > 30 else None}
@@ -1095,7 +1172,7 @@ def movimientos_turno(dep_id: int, turno_id: int, antes: int | None = Query(None
 @router.post("/{dep_id}/caja/{turno_id}/cerrar")
 def cerrar_caja(dep_id: int, turno_id: int, data: CierreIn,
                db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
-    _bloquear_caja(db, usuario, dep_id)
+    _bloquear_caja(db, usuario, dep_id, operar=True)
     turno = _obtener_turno(db, dep_id, turno_id, usuario)
     denominaciones = None
     contado = data.contado_centavos
@@ -1279,7 +1356,7 @@ class ReferenciaTransferenciaIn(BaseModel):
 @router.post("/{dep_id}/transferencias/consultar-referencia")
 def consultar_referencia_transferencia(dep_id: int, data: ReferenciaTransferenciaIn, respuesta: Response,
                                       db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
-    _acceso(db, usuario, dep_id)
+    _acceso(db, usuario, dep_id, operar=True)
     respuesta.headers["Cache-Control"] = "no-store"
     clave = _normalizar_referencia_bancaria(data.referencia)
     return {"usada": bool(clave and _referencia_transferencia_usada(db, clave))}
@@ -1287,7 +1364,7 @@ def consultar_referencia_transferencia(dep_id: int, data: ReferenciaTransferenci
 
 @router.post("/{dep_id}/pagos")
 def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
-    _bloquear_caja(db, usuario, dep_id)
+    _bloquear_caja(db, usuario, dep_id, operar=True)
     transferencia = data.medio == "TRANSFERENCIA" and data.importe_centavos > 0
     efectivo = data.medio == "EFECTIVO" and data.importe_centavos > 0
     referencia = (data.referencia or "").strip() or None

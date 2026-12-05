@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from dependencies import get_current_user, require_roles
+from models.cobranza import TurnoCaja
 from models.departamento import Departamento
 from models.usuario import Usuario
 from models.usuario_permiso import UsuarioPermiso
@@ -25,6 +26,7 @@ from services.user_permissions import (
     PERM_ESPECIAL,
     PERMISOS_OPERACIONES_COBRANZA,
     es_departamento_finanzas,
+    opera_cobranza_en,
     PERM_COMUNICADOS_WRITE,
     PERM_INVENTARIO_VALIDATE,
     PERM_INVENTARIO_WRITE,
@@ -145,6 +147,13 @@ def crear_departamento(
     return _serializar(dep)
 
 
+def _validar_continuidad_caja(db: Session, dep: Departamento, nombre: str, clave: str, activo: bool):
+    if activo and es_departamento_finanzas(Departamento(nombre=nombre, clave=clave)):
+        return
+    if db.query(TurnoCaja.id).filter_by(departamento_id=dep.id, cerrado_en=None).first():
+        raise HTTPException(409, "Realiza el corte de la caja antes de deshabilitar Cobranza en el departamento")
+
+
 @router.put("/{departamento_id}", summary="Editar departamento")
 def editar_departamento(
     departamento_id: int,
@@ -152,11 +161,12 @@ def editar_departamento(
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(require_roles(RolUsuario.SUPER_ADMIN)),
 ):
-    dep = db.query(Departamento).filter(Departamento.id == departamento_id).first()
+    dep = db.query(Departamento).filter(Departamento.id == departamento_id).with_for_update().first()
     if not dep:
         raise HTTPException(status_code=404, detail="Departamento no encontrado")
     clave = _normalizar_clave(data.clave or data.nombre)
     _validar_unicos(db, data.nombre.strip(), clave, departamento_id)
+    _validar_continuidad_caja(db, dep, data.nombre.strip(), clave, data.activo)
     dep.nombre = data.nombre.strip()
     dep.clave = clave
     dep.descripcion = data.descripcion.strip() if data.descripcion else None
@@ -180,9 +190,10 @@ def desactivar_departamento(
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(require_roles(RolUsuario.SUPER_ADMIN)),
 ):
-    dep = db.query(Departamento).filter(Departamento.id == departamento_id).first()
+    dep = db.query(Departamento).filter(Departamento.id == departamento_id).with_for_update().first()
     if not dep:
         raise HTTPException(status_code=404, detail="Departamento no encontrado")
+    _validar_continuidad_caja(db, dep, dep.nombre, dep.clave, False)
     dep.activo = False
     dep.actualizado_en = _utcnow()
     db.commit()
@@ -234,7 +245,7 @@ def _serializar_usuario_departamento(db: Session, u: Usuario, departamento_id: i
         ).all()
     }
     es_responsable = es_responsable_departamento(db, u, departamento_id)
-    puede_cobrar = es_departamento_finanzas(dep) and (es_responsable or (u.rol == RolUsuario.ADMINISTRATIVO and PERM_COBRANZA in permisos_activos))
+    puede_cobrar = bool(dep and opera_cobranza_en(db, u, dep))
     puede_comunicados = PERM_COMUNICADOS_WRITE in permisos_activos or es_responsable
     puede_inventario = PERM_INVENTARIO_WRITE in permisos_activos or es_responsable
     puede_validar_inventario = PERM_INVENTARIO_VALIDATE in permisos_activos
@@ -385,7 +396,7 @@ def actualizar_permiso_departamental(
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(get_current_user),
 ):
-    dep = db.query(Departamento).filter(Departamento.id == departamento_id, Departamento.activo == True).first()
+    dep = db.query(Departamento).filter(Departamento.id == departamento_id, Departamento.activo == True).with_for_update().first()
     if not dep:
         raise HTTPException(status_code=404, detail="Departamento no encontrado")
     if not _puede_administrar_permisos_departamento(dep, current_user):
@@ -408,11 +419,16 @@ def actualizar_permiso_departamental(
     ).first()
     if not usuario:
         raise HTTPException(status_code=404, detail="Usuario no encontrado en este departamento")
-    if dep.responsable_id == usuario.id and data.permiso not in (PERM_INVENTARIO_VALIDATE, PERM_BECA, PERM_ESPECIAL, *PERMISOS_OPERACIONES_COBRANZA) and not data.activo:
+    if dep.responsable_id == usuario.id and data.permiso not in (PERM_INVENTARIO_VALIDATE, PERM_COBRANZA, PERM_BECA, PERM_ESPECIAL, *PERMISOS_OPERACIONES_COBRANZA) and not data.activo:
         raise HTTPException(status_code=400, detail="El responsable del departamento siempre conserva sus permisos")
 
     if data.permiso in (PERM_COBRANZA, PERM_BECA, PERM_ESPECIAL, *PERMISOS_OPERACIONES_COBRANZA) and (not es_departamento_finanzas(dep) or usuario.rol != RolUsuario.ADMINISTRATIVO):
         raise HTTPException(422, "Cobranza solo puede asignarse a personal administrativo de Finanzas")
+
+    if data.permiso == PERM_COBRANZA and not data.activo and db.query(TurnoCaja.id).filter_by(
+        departamento_id=dep.id, cajero_id=usuario.id, cerrado_en=None,
+    ).first():
+        raise HTTPException(409, "Realiza el corte de la caja antes de retirar el permiso de Cobranza")
 
     if data.scope_global:
         _upsert_permiso_global(
@@ -515,8 +531,13 @@ async def importar_departamentos(
         activo_raw = str(row.get("activo", "true")).strip().lower() if "activo" in df.columns else "true"
         activo = activo_raw not in ("false", "0", "no", "inactivo")
 
-        dep = db.query(Departamento).filter(func.lower(Departamento.clave) == clave.lower()).first()
+        dep = db.query(Departamento).filter(func.lower(Departamento.clave) == clave.lower()).with_for_update().first()
         if dep:
+            try:
+                _validar_continuidad_caja(db, dep, nombre, clave, activo)
+            except HTTPException as error:
+                errores.append({"fila": fila, "error": error.detail})
+                continue
             dep.nombre = nombre
             dep.descripcion = descripcion if descripcion and descripcion.lower() != "nan" else None
             dep.activo = activo

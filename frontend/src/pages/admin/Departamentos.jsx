@@ -274,7 +274,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
   }, [onClose]);
 
   const toggle = async (usuario, permiso, campo, extra = {}) => {
-    if (usuario.es_responsable && !['inventario:validar', ...permisosAdicionalesCobranza.map(([, clave]) => clave)].includes(permiso)) return;
+    if (usuario.es_responsable && !['inventario:validar', 'cobranza:operar', ...permisosAdicionalesCobranza.map(([, clave]) => clave)].includes(permiso)) return;
     const activo = !usuario[campo];
     if (permiso === 'cobranza:operar' && activo &&
       !window.confirm(`¿Conceder a ${usuario.nombre} permiso para registrar cobros y consultar sus recibos?`)) return;
@@ -418,9 +418,9 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                       {mostrarCobranza && (
                         <td className="px-3 py-3 text-center">
                           <input type="checkbox" className="w-4 h-4 rounded accent-emerald-600" aria-label={'Cobranza para ' + u.nombre}
-                            title={u.es_responsable ? 'Por responsabilidad del departamento' : 'Registrar cobros y consultar recibos propios'}
+                            title="Registrar cobros y operar caja"
                             checked={!!u.puede_cobrar}
-                            disabled={u.es_responsable || u.rol !== 'ADMINISTRATIVO' || savingId === u.id}
+                            disabled={u.rol !== 'ADMINISTRATIVO' || savingId === u.id}
                             onChange={() => toggle(u, 'cobranza:operar', 'puede_cobrar')} />
                         </td>
                       )}

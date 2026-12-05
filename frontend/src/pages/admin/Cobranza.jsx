@@ -479,12 +479,12 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   const base = '/cobranza/' + area.id;
   const claveOperacion = `siga:cobranza:${usuarioId}:${area.id}`;
   const [estadoCaja, setEstadoCaja] = useState(null);
-  const controlCaja = area.control_caja === true;
+  const controlCaja = area.control_caja === true && (area.puede_operar !== false || area.puede_consultar === true);
   const [mostrarApertura, setMostrarApertura] = useState(false);
   const [ultimoCorte, setUltimoCorte] = useState(null);
   const consultaCaja = useRef(0);
   const [errorCaja, setErrorCaja] = useState(false);
-  const [vista, setVista] = useState(() => leerOperacion(claveOperacion) ? 'pago' : vistaInicial);
+  const [vista, setVista] = useState(() => area.puede_operar !== false && leerOperacion(claveOperacion) ? 'pago' : vistaInicial);
   const [conceptos, setConceptos] = useState([]);
   const [departamentos, setDepartamentos] = useState(null);
   const [busqueda, setBusqueda] = useState('');
@@ -513,7 +513,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       ? 'La observación contiene caracteres de control no admitidos.' : '';
   const [verificada, setVerificada] = useState(false);
   const [referenciaDuplicada, setReferenciaDuplicada] = useState('');
-  const [operacion, setOperacion] = useState(() => leerOperacion(claveOperacion));
+  const [operacion, setOperacion] = useState(() => area.puede_operar === false ? null : leerOperacion(claveOperacion));
   const [recibo, setRecibo] = useState(null);
   const [detalle, setDetalle] = useState(null);
   const [evento, setEvento] = useState(null);
@@ -666,7 +666,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   }, [recibo, vista, disponibleParaCobrar, sinCajaFisica, medio]);
 
   useEffect(() => {
-    if (area.puede_operar === false) return;
+    if (area.puede_operar === false && !area.gestionar) return;
     let activa = true;
     api.get(base + '/conceptos').then(({ data }) => {
       if (activa) setConceptos(data);
@@ -674,7 +674,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       if (activa) setError('No se pudo cargar el tabulador.');
     });
     return () => { activa = false; };
-  }, [base, area.puede_operar]);
+  }, [base, area.puede_operar, area.gestionar]);
 
   useEffect(() => {
     if (!area.gestionar || vista !== 'tabulador') return;
@@ -837,8 +837,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   });
 
   useEffect(() => {
-    if (vistaInicial === 'historial' && !leerOperacion(claveOperacion)) cargarHistorial(null, { ...filtrosVacios, rango: rangoInicial });
-  }, [vistaInicial, claveOperacion, rangoInicial]);
+    if (vistaInicial === 'historial' && (area.puede_operar === false || !leerOperacion(claveOperacion))) cargarHistorial(null, { ...filtrosVacios, rango: rangoInicial });
+  }, [vistaInicial, claveOperacion, rangoInicial, area.puede_operar]);
 
   const elegirRango = rango => {
     const criterios = { ...filtros, rango, desde: '', hasta: '' };
@@ -905,8 +905,8 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   };
 
   useEffect(() => {
-    if (vistaInicial === 'cancelaciones' && !leerOperacion(claveOperacion)) ejecutar(() => consultarCancelaciones());
-  }, [vistaInicial, claveOperacion]);
+    if (vistaInicial === 'cancelaciones' && (area.puede_operar === false || !leerOperacion(claveOperacion))) ejecutar(() => consultarCancelaciones());
+  }, [vistaInicial, claveOperacion, area.puede_operar]);
 
   const requiereRecepcion = evento?.accion === 'solicitar' && recibo?.medio !== 'EXENTO' && recibo?.importe_centavos > 0;
   const importeAjuste = aCentavos(evento?.importe ?? '');
@@ -1025,7 +1025,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
 
   return <div className="space-y-3 lg:space-y-5">
     <nav aria-label="Opciones de cobranza" className="flex flex-wrap gap-2">
-      {Object.entries({ ...(area.puede_operar !== false && { pago: 'Registrar pago', ...(controlCaja && { caja: 'Control de caja' }) }),
+      {Object.entries({ ...(area.puede_operar !== false && { pago: 'Registrar pago' }), ...(controlCaja && { caja: 'Control de caja' }),
         ...(area.puede_consultar !== false && { historial: 'Historial' }), cancelaciones: 'Cancelaciones',
         ...(area.gestionar && { tabulador: 'Tabulador' }) })
         .map(([id, nombre]) => <button key={id} type="button" disabled={ocupado || !!operacion} aria-pressed={vista === id}
@@ -1285,12 +1285,21 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
     {vista === 'historial' && <section className={panel + ' [container-type:inline-size] !space-y-3 !p-3 sm:!p-4'}>
       <h2 className="text-xl font-bold">Historial de pagos</h2>
       {resumenHistorial && <Indicadores compacto filas={[
-        ['pago', 'Ingresos vigentes', dinero(resumenHistorial.vigencia?.ingresos_centavos ?? resumenHistorial.importe_centavos), [
-          ['Efectivo', dinero(resumenHistorial.vigencia?.efectivo_centavos ?? resumenHistorial.ingresos?.efectivo_centavos ?? 0)],
-          ['Transferencia', dinero(resumenHistorial.vigencia?.transferencias_centavos ?? resumenHistorial.ingresos?.transferencias_centavos ?? 0)],
+        ['pago', 'Ingresos recibidos', resumenHistorial.ingresos ? dinero(resumenHistorial.ingresos.bruto_centavos) : '—', [
+          ['Efectivo', dinero(resumenHistorial.ingresos?.efectivo_centavos ?? 0)],
+          ['Transferencia', dinero(resumenHistorial.ingresos?.transferencias_centavos ?? 0)],
+          ...(resumenHistorial.ingresos?.tarjeta_centavos ? [['Tarjeta', dinero(resumenHistorial.ingresos.tarjeta_centavos)]] : []),
+          ...(resumenHistorial.ingresos?.devuelto_centavos ? [
+            ['Devoluciones ejecutadas', dinero(resumenHistorial.ingresos.devuelto_centavos)],
+            ['Ingreso neto', dinero(resumenHistorial.ingresos.neto_centavos)],
+          ] : []),
         ]],
-        ['servicio', 'Operaciones vigentes', resumenHistorial.vigencia?.operaciones ?? resumenHistorial.cantidad, [
+        ['servicio', 'Recibos vigentes', resumenHistorial.vigencia?.operaciones ?? resumenHistorial.cantidad, [
           ['Exenciones vigentes', resumenHistorial.vigencia?.exenciones ?? resumenHistorial.beneficios?.exenciones ?? 0],
+          ...(resumenHistorial.vigencia?.ingresos_centavos != null ?
+            [['Importe en recibos vigentes', dinero(resumenHistorial.vigencia.ingresos_centavos)]] : []),
+          ...(resumenHistorial.ingresos?.reaplicados_centavos ?
+            [['Saldo reaplicado en los folios filtrados', dinero(resumenHistorial.ingresos.reaplicados_centavos)]] : []),
         ]],
         ['total', 'Becas y descuentos', dinero(resumenHistorial.vigencia?.descuentos_centavos ?? resumenHistorial.beneficios?.descuento_centavos ?? 0), [
           ['Descuentos vigentes', ''],
@@ -1309,6 +1318,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       <p className="text-xs text-[color:var(--text-secondary)]">
         {hayFiltrosAplicados ? 'Indicadores de todos los recibos que coinciden con los filtros aplicados.' :
           'Indicadores de todos los recibos del historial disponible.'}
+        {' Las devoluciones ejecutadas corresponden a esos folios y pueden haberse realizado en otra fecha o turno.'}
         {controlCaja && ' Los movimientos físicos se consultan en Control de caja.'}
       </p>
       <div className="flex flex-wrap gap-2" aria-label="Filtros rápidos de fecha">
@@ -1670,8 +1680,15 @@ export default function Cobranza() {
   }, [departamentoInicial]);
   const area = areas?.find(item => String(item.id) === areaId);
   const destino = parametros.get('vista');
-  const vistaInicial = destino === 'cancelaciones' || area?.puede_consultar === false ? 'cancelaciones' : area?.puede_operar === false ? 'historial' :
-    destino === 'historial' || (destino === 'caja' && area?.control_caja) || (destino === 'tabulador' && area?.gestionar) ? destino : 'pago';
+  const vistas = {
+    pago: area?.puede_operar !== false,
+    caja: area?.control_caja && (area?.puede_operar !== false || area?.puede_consultar === true),
+    historial: area?.puede_consultar !== false,
+    cancelaciones: true,
+    tabulador: area?.gestionar,
+  };
+  const vistaInicial = Object.hasOwn(vistas, destino) && vistas[destino] ? destino :
+    vistas.pago ? 'pago' : vistas.historial ? 'historial' : 'cancelaciones';
   const rangoInicial = vistaInicial === 'historial' && parametros.get('rango') === 'hoy' ? 'hoy' : '';
   return <AdminLayout>
     <div className="space-y-5">

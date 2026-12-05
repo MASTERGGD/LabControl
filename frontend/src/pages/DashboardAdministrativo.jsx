@@ -43,7 +43,7 @@ function ActividadCobranza({ usuarioId, departamentoId, informarCaja }) {
         const { data: areas } = await api.get('/cobranza');
         const area = areas.find(item => String(item.id) === String(departamentoId));
         if (!vigente) return;
-        informarCaja(area?.control_caja && area.puede_operar !== false ? departamentoId : null);
+        informarCaja(area?.control_caja && (area.puede_operar !== false || area.puede_consultar === true) ? departamentoId : null);
         if (!area) { setResultado({ sinAcceso: true }); return; }
         const base = '/cobranza/' + area.id;
         const [{ data }, caja, cancelaciones] = await Promise.all([
@@ -66,7 +66,7 @@ function ActividadCobranza({ usuarioId, departamentoId, informarCaja }) {
   const cancelaciones = cancelacionesCobranza + '&departamento=' + encodeURIComponent(departamentoId);
   const recientes = (resultado?.recibos ?? []).slice(0, 3);
   const total = resultado?.resumen?.cantidad ?? 0;
-  const corte = resultado?.vigencia;
+  const ingresos = resultado?.ingresos;
   return <section aria-labelledby="actividad-cobranza" className="space-y-3">
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h2 id="actividad-cobranza" className="font-semibold">{resultado?.delDepartamento ? 'Cobranza del departamento' : 'Mi actividad de cobranza'}</h2>
@@ -88,15 +88,15 @@ function ActividadCobranza({ usuarioId, departamentoId, informarCaja }) {
     </div>}
     {resultado?.resumen && <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <div className="rounded-xl bg-emerald-500/10 p-3">
-          <dt className={secundario + ' flex items-center gap-2'}><IconoSiga tipo="pago" />Ingresos vigentes de hoy</dt>
-          <dd className="text-2xl font-semibold tabular-nums">{dinero(corte?.ingresos_centavos ?? resultado.resumen.importe_centavos)}</dd>
+          <dt className={secundario + ' flex items-center gap-2'}><IconoSiga tipo="pago" />Ingresos recibidos de hoy</dt>
+          <dd className="text-2xl font-semibold tabular-nums">{ingresos ? dinero(ingresos.bruto_centavos) : '—'}</dd>
         </div>
         <div className={tarjeta + ' !p-3'}>
           <dt className={secundario + ' flex items-center gap-2'}><IconoSiga tipo="recibo" />Operaciones de hoy</dt>
           <dd className="text-2xl font-semibold tabular-nums">{total}</dd>
         </div>
-        {corte && [['Efectivo vigente', corte.efectivo_centavos, corte.operaciones_efectivo],
-          ['Transferencias vigentes', corte.transferencias_centavos, corte.operaciones_transferencia]].map(([nombre, monto, cantidad]) =>
+        {ingresos && [['Efectivo recibido', ingresos.efectivo_centavos, ingresos.operaciones_efectivo],
+          ['Transferencias recibidas', ingresos.transferencias_centavos, ingresos.operaciones_transferencia]].map(([nombre, monto, cantidad]) =>
           <div key={nombre} className={tarjeta + ' !p-3'}>
             <dt className={secundario}>{nombre}</dt><dd className="text-xl font-semibold tabular-nums">{dinero(monto)}</dd>
             {cantidad != null && <dd className={secundario}>{cantidad} {cantidad === 1 ? 'operación' : 'operaciones'}</dd>}
@@ -160,7 +160,7 @@ export default function DashboardAdministrativo() {
           {activos && can('inventario:validar') && <Herramienta icono={<IconoSiga tipo="activo" />} titulo="Validaciones pendientes" detalle="Revisar activos pendientes en tu ámbito autorizado" to={inventario + '?estado_admin=BORRADOR'} principal={responsable} />}
           {cobranza && can('cobranza:operar') && <Herramienta icono={<IconoSiga tipo="pago" />} titulo="Registrar pago" detalle="Efectivo o transferencia" to="/admin/cobranza" principal={!responsable} />}
           {cobranza && departamentoConCaja !== null && departamentoConCaja === usuario?.departamento_id &&
-            <Herramienta icono={<IconoSiga tipo="pago" />} titulo="Control de caja" detalle="Abrir, consultar o cerrar tu turno" to={controlCaja} />}
+            <Herramienta icono={<IconoSiga tipo="pago" />} titulo="Control de caja" detalle="Consultar el estado y los cortes de caja" to={controlCaja} />}
           {cobranza && <Herramienta icono={<IconoSiga tipo="recibo" />} titulo="Historial de pagos" detalle={responsable ? 'Consultar los recibos del departamento' : 'Consultar tus recibos'} to={historial} />}
           {cobranza && responsable && <Herramienta icono={<IconoSiga tipo="servicio" />} titulo="Tabulador" detalle="Administrar conceptos y tarifas" to="/admin/cobranza?vista=tabulador" />}
           {activos && can('inventario:write') && <Herramienta icono={iconoMenu(inventario)} titulo="Capturar activos" detalle="Registrar bienes en tu ámbito autorizado" to={inventario + '?nuevo=1'} principal={!cobranza && !can('inventario:validar')} />}

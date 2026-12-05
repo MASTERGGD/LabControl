@@ -8,6 +8,7 @@ from typing import Optional, List
 from database import get_db
 from models.usuario import Usuario, RolUsuario
 from models.laboratorio import Laboratorio
+from models.cobranza import TurnoCaja
 from models.departamento import Departamento
 from dependencies import hashear_password, verificar_password, get_current_user, require_roles
 from rls import usuario_lab_filter, resolve_lab_id
@@ -266,7 +267,7 @@ def editar_usuario(
     db: Session = Depends(get_db),
     current_user: Usuario = Depends(require_roles(RolUsuario.SUPER_ADMIN))
 ):
-    u = db.query(Usuario).filter(Usuario.id == usuario_id).first()
+    u = db.query(Usuario).filter(Usuario.id == usuario_id).populate_existing().with_for_update().first()
     if not u:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
 
@@ -294,6 +295,14 @@ def editar_usuario(
     _validar_funciones(nuevo_rol, nuevas_funciones if nuevas_funciones is not None else roles_disponibles(u)[1:], nuevo_lab, db)
     _validar_departamento(nuevo_dep, nuevo_rol, db)
 
+    pierde_funcion_administrativa = (
+        nuevas_funciones is not None and nuevo_rol != RolUsuario.ADMINISTRATIVO
+        and RolUsuario.ADMINISTRATIVO in roles_disponibles(u)
+        and RolUsuario.ADMINISTRATIVO not in nuevas_funciones
+    )
+    if campos.get("activo") is False or nuevo_rol != u.rol or nuevo_dep != u.departamento_id or pierde_funcion_administrativa:
+        _validar_usuario_sin_caja_abierta(db, u)
+
     for campo, valor in campos.items():
         setattr(u, campo, valor)
     if nuevas_funciones is not None:
@@ -314,6 +323,11 @@ def editar_usuario(
     return _serializar(u, db)
 
 
+def _validar_usuario_sin_caja_abierta(db: Session, usuario: Usuario):
+    if db.query(TurnoCaja.id).filter_by(cajero_id=usuario.id, cerrado_en=None).first():
+        raise HTTPException(409, "La persona debe realizar el corte de su caja antes de cambiar su acceso")
+
+
 @router.delete("/{usuario_id}", summary="Eliminar usuario permanentemente")
 def eliminar_usuario(
     request: Request,
@@ -328,7 +342,7 @@ def eliminar_usuario(
     """
 
 
-    u = db.query(Usuario).filter(Usuario.id == usuario_id).first()
+    u = db.query(Usuario).filter(Usuario.id == usuario_id).populate_existing().with_for_update().first()
     if not u:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
 
@@ -338,6 +352,7 @@ def eliminar_usuario(
     if u.rol == RolUsuario.SUPER_ADMIN:
         raise HTTPException(status_code=403, detail="No se puede eliminar al Super Administrador")
 
+    _validar_usuario_sin_caja_abierta(db, u)
     # Desactivación lógica (soft delete): conserva historial e integridad referencial
     u.activo = False
     db.commit()

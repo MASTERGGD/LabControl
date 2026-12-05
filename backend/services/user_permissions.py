@@ -43,18 +43,20 @@ def es_departamento_finanzas(departamento: Departamento | None) -> bool:
     ))
 
 
+def opera_cobranza_en(db: Session, usuario: Usuario, dep: Departamento) -> bool:
+    return bool(usuario.activo and dep.activo and es_departamento_finanzas(dep) and (
+        usuario.rol == RolUsuario.SUPER_ADMIN or (
+            usuario.rol == RolUsuario.ADMINISTRATIVO and usuario.departamento_id == dep.id
+            and tiene_permiso_departamento(db, usuario, PERM_COBRANZA, dep.id)
+        )
+    ))
+
+
 def puede_operar_cobranza(db: Session, usuario: Usuario) -> bool:
     if usuario.rol == RolUsuario.SUPER_ADMIN:
         return True
-    if usuario.rol != RolUsuario.ADMINISTRATIVO:
-        return False
-    responsables = db.query(Departamento).filter_by(responsable_id=usuario.id, activo=True)
-    if any(es_departamento_finanzas(dep) for dep in responsables):
-        return True
     dep = db.get(Departamento, usuario.departamento_id) if usuario.departamento_id else None
-    return bool(es_departamento_finanzas(dep) and dep.activo and (
-        tiene_permiso_departamento(db, usuario, PERM_COBRANZA, dep.id)
-    ))
+    return bool(dep and opera_cobranza_en(db, usuario, dep))
 
 
 def es_departamento_servicios_escolares(departamento: Departamento | None) -> bool:
@@ -301,6 +303,11 @@ def permisos_efectivos(db: Session, usuario: Usuario) -> list[str]:
         permisos.add(PERM_EXPEDIENTE_ACADEMICO_READ)
     elif puede_consultar_expediente(db, usuario):
         permisos.add(PERM_EXPEDIENTE_ACADEMICO_READ)
+    if usuario.rol == RolUsuario.ADMINISTRATIVO and any(
+        es_departamento_finanzas(dep) for dep in
+        db.query(Departamento).filter_by(responsable_id=usuario.id, activo=True)
+    ):
+        permisos.add("cobranza:supervisar")
     if puede_operar_cobranza(db, usuario):
         permisos.add(PERM_COBRANZA)
     if usuario.rol == RolUsuario.ADMINISTRATIVO and usuario.departamento_id:

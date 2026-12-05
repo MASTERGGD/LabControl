@@ -27,7 +27,7 @@ function Metricas({ turno }) {
       ['Transferencias registradas', dinero(turno.transferencias_centavos ?? 0)],
       ['Descuentos otorgados', dinero(turno.descuentos_centavos ?? 0)],
       ['Servicios cubiertos', turno.exenciones ?? 0],
-      ['Total de ingresos registrados', dinero(turno.ingresos_centavos ?? turno.cobros_centavos)],
+      ['Ingresos recibidos del turno', dinero(turno.ingresos_centavos ?? turno.cobros_centavos)],
       ...(turno.devoluciones_centavos ? [['Devoluciones del turno', dinero(turno.devoluciones_centavos)]] : []),
       ['Efectivo esperado en caja', dinero(turno.esperado_centavos)],
       ['Recibos emitidos', turno.recibos],
@@ -114,6 +114,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
   const enCurso = useRef(false);
   const [arqueo, setArqueo] = useState(null);
   const turno = caja?.turno;
+  const puedeOperar = area.puede_operar !== false;
   const observado = turno || caja?.turno_departamental;
   const contado = porDenominaciones ? Object.entries(cantidades).reduce((total, [valor, cantidad]) => total + Number(valor) * Number(cantidad), 0) : aCentavos(monto);
   const diferencia = contado === null || !turno ? null : contado - (arqueo?.esperado_centavos ?? turno.esperado_centavos);
@@ -187,9 +188,9 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
   </section>;
 
   return <div className="space-y-4">
-    <section className={panel} aria-label="Mi caja">
+    <section className={panel} aria-label={puedeOperar ? 'Mi caja' : 'Caja del departamento'}>
       <header className="flex flex-wrap items-start justify-between gap-2">
-        <div><h2 className="text-lg font-semibold">Mi caja</h2><p className={secundario}>{caja.nombre} · {area.nombre}</p></div>
+        <div><h2 className="text-lg font-semibold">{puedeOperar ? 'Mi caja' : 'Caja del departamento'}</h2><p className={secundario}>{caja.nombre} · {area.nombre}</p></div>
         <EstadoSiga tono={turno ? 'ok' : caja.ocupada ? 'pendiente' : 'neutro'}>
           {turno ? 'Caja abierta · Mi turno' : caja.ocupada ? 'Caja ocupada por otro usuario' : caja.ultimo_corte ? 'Turno finalizado' : 'Caja disponible'}
         </EstadoSiga>
@@ -201,9 +202,9 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
       </>}
       <div className="flex flex-wrap gap-2">
         {observado && <button type="button" className={boton} disabled={ocupado} onClick={() => verMovimientos(observado)}>Ver movimientos</button>}
-        {turno && formulario !== 'cerrar' && <button type="button" className={principal} onClick={iniciarArqueo}>Realizar corte</button>}
-        {turno && <button type="button" className={principal} onClick={registrarPago}>Registrar pago</button>}
-        {!turno && !caja.ocupada && <button type="button" className={principal} onClick={abrirCaja}>{caja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
+        {puedeOperar && turno && formulario !== 'cerrar' && <button type="button" className={principal} onClick={iniciarArqueo}>Realizar corte</button>}
+        {puedeOperar && turno && <button type="button" className={principal} onClick={registrarPago}>Registrar pago</button>}
+        {puedeOperar && !turno && !caja.ocupada && <button type="button" className={principal} onClick={abrirCaja}>{caja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
         {!turno && caja.ultimo_corte && <button type="button" className={boton} onClick={consultarUltimoCorte}>Consultar último corte</button>}
         <button type="button" className={boton} onClick={actualizar}>Actualizar caja</button>
       </div>
@@ -211,7 +212,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
       {error && <p role="alert" className="text-sm text-[color:var(--accent-warning-ui)]">{error}</p>}
       {confirmacion && <p role="status" className="text-sm text-[color:var(--accent-success-ui)]">{confirmacion}</p>}
 
-      {formulario === 'cerrar' && turno?.id === arqueo?.id && turno &&
+      {puedeOperar && formulario === 'cerrar' && turno?.id === arqueo?.id && turno &&
         <form onSubmit={guardar} className="space-y-3 border-t border-[var(--surface-border)] pt-4">
           <h3 className="font-semibold">Arqueo y cierre de turno</h3>
           {turno.esperado_centavos !== arqueo.esperado_centavos && <p role="status" className={secundario}>El saldo cambió durante el arqueo. Antes de cerrar, cancela y vuelve a contar con el saldo actualizado.</p>}
@@ -253,7 +254,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
 
     <section className={panel} aria-label="Cortes de caja">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">{area.gestionar ? 'Cortes del departamento' : 'Mis cortes'}</h2>
+        <h2 className="font-semibold">{(area.gestionar || area.consulta_departamental) ? 'Cortes del departamento' : 'Mis cortes'}</h2>
         <button type="button" className={boton} disabled={ocupado} onClick={() => verCortes()}>{cortes ? 'Consultar todos los cortes' : 'Consultar cortes'}</button>
       </div>
       {cortes?.cortes.length === 0 && <p className={secundario}>Todavía no hay cortes registrados.</p>}
@@ -283,6 +284,15 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
           {movimientos.devoluciones.map(salida => <li key={salida.id} className="flex justify-between gap-3 py-2 text-sm">
             <span>{salida.folio} · {salida.usuario} · {fecha(salida.fecha)}{salida.motivo === 'REGULARIZACION' && ' · Regularización'}</span>
             <strong>−{dinero(salida.importe_centavos)}</strong>
+          </li>)}
+        </ul>
+      </div>}
+      {!!movimientos.rectificaciones?.length && <div>
+        <h3 className="font-semibold">Recepción rectificada</h3>
+        <ul className="divide-y divide-[var(--surface-border)]">
+          {movimientos.rectificaciones.map(rectificacion => <li key={rectificacion.id} className="flex justify-between gap-3 py-2 text-sm">
+            <span>{rectificacion.folio} · {rectificacion.usuario} · {fecha(rectificacion.fecha)}</span>
+            <strong>{dinero(rectificacion.importe_centavos)} no recibidos</strong>
           </li>)}
         </ul>
       </div>}

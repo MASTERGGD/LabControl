@@ -16,7 +16,7 @@ jest.mock('../hooks/useApi', () => ({ __esModule: true, default: { get: jest.fn(
 test.each([
   ['captura', ['inventario:write'], [], {}, ['Capturar activos'], ['Registrar pago', 'Validaciones pendientes']],
   ['inventario', ['inventario:validar'], [], { inventario_global: true }, ['Consultar inventario institucional'], ['Registrar pago', 'Capturar activos']],
-  ['cobranza', ['cobranza:operar'], ['/admin/cobranza'], {}, ['Registrar pago', 'Mi actividad de cobranza', 'Ingresos vigentes de hoy'], ['Tabulador', 'Validaciones pendientes']],
+  ['cobranza', ['cobranza:operar'], ['/admin/cobranza'], {}, ['Registrar pago', 'Mi actividad de cobranza', 'Ingresos recibidos de hoy'], ['Tabulador', 'Validaciones pendientes']],
   ['responsable', ['cobranza:operar', 'inventario:validar'], ['/admin/cobranza', '/admin/comunicados'], { responsable_departamento: true },
     ['Permisos del departamento', 'Tabulador', 'Validaciones pendientes', 'Cobranza del departamento', 'Emitir comunicado'], ['Mis cobros de hoy']],
 ])('presenta las herramientas del perfil de %s', async (_perfil, permisos, rutas, contexto, visibles, ocultos) => {
@@ -27,7 +27,7 @@ test.each([
     ? { data: [{ id: 5, gestionar: Boolean(contexto.responsable_departamento) }] }
     : { data: { alcance_departamental: Boolean(contexto.responsable_departamento),
       resumen: { importe_centavos: 15000, cantidad: 30 },
-      vigencia: { ingresos_centavos: 10000, efectivo_centavos: 4000, transferencias_centavos: 6000,
+      ingresos: { bruto_centavos: 10000, efectivo_centavos: 4000, transferencias_centavos: 6000,
         operaciones_efectivo: 1, operaciones_transferencia: 2 },
       recibos: Array.from({ length: 5 }, (_, i) => ({ id: i, concepto: 'Servicio ' + i,
         folio: 'Folio-prueba-' + i, medio: 'EFECTIVO', importe_centavos: 4000 })),

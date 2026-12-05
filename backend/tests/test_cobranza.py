@@ -15,7 +15,9 @@ from models.catalogo import CatalogoAlumno
 from models.cobranza import PagoServicio
 from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
-from routers import cobranza, departamentos
+from models.usuario_permiso import UsuarioPermiso
+from routers import cobranza, departamentos, usuarios
+from services.user_permissions import permisos_efectivos
 from services.timezone import today_mx
 
 
@@ -137,9 +139,10 @@ def test_caja_valida_permiso_importe_y_reintento(db, monkeypatch):
         actor = cajero
         assert client.get(ruta + "/pagos").json()["recibos"] == [recibo]
         actor = responsable
+        assert client.patch(permisos, json={"usuario_id": responsable.id, "permiso": "cobranza:operar", "activo": True}).status_code == 200
         otro_recibo = client.post(ruta + "/pagos", json={**pago, "operacion": str(uuid4())}).json()
         assert otro_recibo["id"] != recibo["id"]
-        assert client.get(ruta + "/pagos", params={"rango": "hoy"}).json()["resumen"]["cantidad"] == 1
+        assert client.get(ruta + "/pagos", params={"rango": "hoy"}).json()["resumen"]["cantidad"] == 2
         assert client.patch(permisos, json={"usuario_id": responsable.id,
                             "permiso": "cobranza:consultar_departamento", "activo": True}).status_code == 200
         assert client.get(ruta + "/pagos", params={"rango": "hoy"}).json()["resumen"]["cantidad"] == 2
@@ -173,7 +176,8 @@ def test_caja_valida_permiso_importe_y_reintento(db, monkeypatch):
         cambios = db.query(AuditLog).filter_by(accion="CAMBIAR_PERMISO_DEPARTAMENTO", recurso_id=area.id).all()
         cambios = [registro for registro in cambios if registro.detalle["permiso"] == "cobranza:operar"]
         assert [(r.usuario_id, r.detalle["usuario_id"], r.detalle["activo"]) for r in cambios] == [
-            (responsable.id, cajero.id, True), (responsable.id, cajero.id, False),
+            (responsable.id, cajero.id, True), (responsable.id, responsable.id, True),
+            (responsable.id, cajero.id, False),
         ]
         actor = cajero
         assert client.get(ruta + "/pagos").status_code == 403
@@ -193,6 +197,7 @@ def test_observacion_del_recibo_persiste_y_se_reimprime_sin_edicion(db, monkeypa
     db.add_all([operador, alumno])
     db.flush()
     area.responsable_id = operador.id
+    db.add(UsuarioPermiso(usuario_id=operador.id, departamento_id=area.id, permiso="cobranza:operar", activo=True))
     db.commit()
     monkeypatch.setattr(cobranza, "_requiere_turno", lambda: False)
 
@@ -245,7 +250,7 @@ def test_observacion_del_recibo_persiste_y_se_reimprime_sin_edicion(db, monkeypa
         assert "observacion_recibo" not in client.get("/cobranza/verificar/" + codigo).json()
 
 
-def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch):
+def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch, admin_user):
     area = Departamento(nombre="Finanzas", clave="DAF")
     db.add(area)
     db.flush()
@@ -255,7 +260,9 @@ def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch):
                      rol=RolUsuario.ADMINISTRATIVO, departamento_id=area.id)
     alumno = CatalogoAlumno(matricula="CAJA001", nombres="Alumno", apellido_paterno="Prueba", apellido_materno="Caja",
                             carrera="Sistemas", cuatrimestre=1, grupo="A", periodo="SEP-DIC 2026")
-    db.add_all([responsable, cajero, alumno])
+    suplente = Usuario(nombre="Suplente", email="suplente@prueba.test", password_hash="test",
+                       rol=RolUsuario.ADMINISTRATIVO, departamento_id=area.id)
+    db.add_all([responsable, cajero, suplente, alumno])
     db.flush()
     area.responsable_id = responsable.id
     db.commit()
@@ -264,6 +271,7 @@ def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch):
     app = FastAPI()
     app.include_router(cobranza.router)
     app.include_router(departamentos.router)
+    app.include_router(usuarios.router)
     app.dependency_overrides[get_db] = lambda: db
     actor = responsable
     app.dependency_overrides[get_current_user] = lambda: actor
@@ -273,7 +281,14 @@ def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch):
         asignacion = {"usuario_id": cajero.id, "permiso": "cobranza:operar", "activo": True}
         assert client.patch(f"/departamentos/{area.id}/permisos", json=asignacion).status_code == 200
         concepto = client.post(ruta + "/conceptos", json={"nombre": "Constancia", "importe_centavos": 15000}).json()
+        assert client.get("/cobranza").json()[0]["puede_operar"] is False
+        assert "cobranza:supervisar" in permisos_efectivos(db, responsable)
+        assert "cobranza:operar" not in permisos_efectivos(db, responsable)
+        assert client.post(ruta + "/caja/abrir", json={
+            "operacion": str(uuid4()), "fondo_centavos": 0,
+        }).status_code == 403
         actor = cajero
+        assert "cobranza:operar" in permisos_efectivos(db, cajero)
         pago = {"operacion": str(uuid4()), "alumno_id": alumno.id, "concepto_id": concepto["id"],
                 "medio": "EFECTIVO", "importe_centavos": 15000, "recibido_centavos": 20000, "turno_id": None}
         assert client.post(ruta + "/pagos", json=pago).json()["turno_id"] is None
@@ -299,12 +314,34 @@ def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch):
         assert state.headers["cache-control"] == "no-store"
         assert state.json()["turno_departamental"]["id"] == turno["id"]
         assert state.json()["ultimo_corte"] is None
+        permisos = f"/departamentos/{area.id}/permisos"
+        assert client.patch(permisos, json={**asignacion, "activo": False}).status_code == 409
+        assert client.patch(permisos, json={**asignacion, "usuario_id": suplente.id}).status_code == 200
+        assert client.get(ruta + f"/pagos/{recibo['id']}/recibo.pdf").status_code == 200
+        actor = suplente
+        assert client.post(ruta + "/caja/abrir", json={
+            "operacion": str(uuid4()), "fondo_centavos": 0,
+        }).status_code == 409
+        actor = admin_user
+        assert "cobranza:operar" in permisos_efectivos(db, admin_user)
+        assert client.post(ruta + "/caja/abrir", json={
+            "operacion": str(uuid4()), "fondo_centavos": 0,
+        }).status_code == 409
+        assert client.delete(f"/usuarios/{cajero.id}").status_code == 409
+        assert client.put(f"/usuarios/{cajero.id}", json={"activo": False}).status_code == 409
+        otra_area = client.post("/departamentos", json={"nombre": "Otra área", "clave": "OTRA"})
+        assert otra_area.status_code == 201
+        assert client.put(f"/usuarios/{cajero.id}", json={
+            "departamento_id": otra_area.json()["id"],
+        }).status_code == 409
+        assert client.delete(f"/departamentos/{area.id}").status_code == 409
+        actor = responsable
         monkeypatch.delenv("COBRANZA_REQUIERE_TURNO")
-        assert client.post(ruta + "/pagos", json={**pago, "turno_id": None, "operacion": str(uuid4())}).status_code == 409
+        assert client.post(ruta + "/pagos", json={**pago, "turno_id": None, "operacion": str(uuid4())}).status_code == 403
         monkeypatch.setenv("COBRANZA_REQUIERE_TURNO", "1")
         assert client.get(base_turno + "/movimientos").json()["recibos"] == [recibo]
         cierre = {"esperado_centavos": 65000, "denominaciones": {"50000": 1, "10000": 1}}
-        assert client.post(base_turno + "/cerrar", json=cierre).status_code == 404
+        assert client.post(base_turno + "/cerrar", json=cierre).status_code == 403
         actor = cajero
         assert client.post(base_turno + "/cerrar", json={**cierre, "esperado_centavos": 50000}).status_code == 409
         assert client.post(base_turno + "/cerrar", json=cierre).status_code == 422
@@ -319,6 +356,12 @@ def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch):
         assert client.get(ruta + "/caja/cortes").json()["cortes"] == [corte]
         actor = responsable
         assert client.get(ruta + "/caja/cortes").json()["cortes"] == [corte]
+        assert client.patch(permisos, json={**asignacion, "activo": False}).status_code == 200
+        assert "cobranza:operar" not in permisos_efectivos(db, cajero)
+        actor = suplente
+        assert client.post(ruta + "/caja/abrir", json={
+            "operacion": str(uuid4()), "fondo_centavos": 0,
+        }).status_code == 200
 
 
 def test_beneficios_de_reinscripcion_se_aplican_una_vez_por_cuatrimestre(db, monkeypatch):
@@ -331,6 +374,7 @@ def test_beneficios_de_reinscripcion_se_aplican_una_vez_por_cuatrimestre(db, mon
     db.add(responsable)
     db.flush()
     area.responsable_id = responsable.id
+    db.add(UsuarioPermiso(usuario_id=responsable.id, departamento_id=area.id, permiso="cobranza:operar", activo=True))
     alumnos = [CatalogoAlumno(matricula=f"BECA{i}", nombres="Alumno", apellido_paterno="Prueba",
                               apellido_materno="Beca", carrera="Sistemas", cuatrimestre=1, grupo="A",
                               periodo="SEP-DIC 2026") for i in range(5)]
@@ -401,8 +445,17 @@ def test_beneficios_de_reinscripcion_se_aplican_una_vez_por_cuatrimestre(db, mon
         assert recibos[3]["medio"] == "EXENTO"
         historial = client.get(ruta + "/pagos").json()
         assert historial["resumen"]["importe_centavos"] == 446250
-        assert historial["ingresos"] == {"efectivo_centavos": 150000, "transferencias_centavos": 296250}
+        assert historial["ingresos"]["efectivo_centavos"] == 150000
+        assert historial["ingresos"]["transferencias_centavos"] == 296250
+        assert historial["ingresos"]["bruto_centavos"] == 446250
         assert historial["beneficios"] == {"exenciones": 1, "descuento_centavos": 303750, "tarifa_centavos": 750000}
+        assert client.post(ruta + f"/conceptos/{concepto['id']}/tarifas", json={
+            "importe_centavos": 170000, "inicio": (today_mx() + timedelta(days=1)).isoformat(),
+        }).status_code == 201
+        historial_beca = client.get(ruta + "/pagos", params={"q": recibos[1]["folio"]}).json()
+        assert historial_beca["recibos"][0]["beneficio"]["tarifa_centavos"] == 150000
+        assert historial_beca["recibos"][0]["beneficio"]["descuento_centavos"] == 45000
+        assert historial_beca["ingresos"]["bruto_centavos"] == 105000
         assert client.patch(f"/departamentos/{area.id}/permisos", json={
             "usuario_id": responsable.id, "permiso": "cobranza:solicitar_cancelacion", "activo": True,
         }).status_code == 200
@@ -539,6 +592,13 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert client.post(segundo_url + "/eventos/autorizar_ajuste", json={**nota, "importe_centavos": 24500}).status_code == 200
         actor = cajero
         assert client.post(segundo_url + "/eventos/devolver", json=nota).status_code == 409
+        sin_efectivo = client.post(ruta + "/caja/abrir", json={"operacion": str(uuid4()), "fondo_centavos": 0}).json()
+        rechazo = client.post(segundo_url + "/eventos/devolver", json=nota)
+        assert rechazo.status_code == 409
+        assert "insuficiente" in rechazo.json()["detail"]
+        assert client.post(ruta + f"/caja/{sin_efectivo['id']}/cerrar", json={
+            "esperado_centavos": 0, "contado_centavos": 0,
+        }).status_code == 200
         siguiente = client.post(ruta + "/caja/abrir", json={"operacion": str(uuid4()), "fondo_centavos": 50000}).json()
         devuelto = client.post(segundo_url + "/eventos/devolver", json=nota).json()
         assert devuelto["eventos"][-1]["turno_id"] == siguiente["id"]
@@ -571,7 +631,8 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert filtro_transferencias["recibos"] == [transferencia_registrada]
         assert filtro_transferencias["vigencia"]["operaciones_transferencia"] == 1
         assert filtro_transferencias["vigencia"]["operaciones_efectivo"] == 0
-        assert filtro_transferencias["ingresos"] == {"efectivo_centavos": 0, "transferencias_centavos": 35000}
+        assert filtro_transferencias["ingresos"]["efectivo_centavos"] == 0
+        assert filtro_transferencias["ingresos"]["transferencias_centavos"] == 35000
         url_banco = ruta + f"/pagos/{transferencia_registrada['id']}"
         assert client.get(url_banco + "/recibo.pdf").content.startswith(b"%PDF-")
         assert client.post(url_banco + "/eventos/solicitar", json=datos).status_code == 200
@@ -649,8 +710,8 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert historico["vigencia"]["devoluciones_pendientes_centavos"] == 0
         assert client.post(url_incidencia + "/eventos/devolver", json=nota).status_code == 409
         assert client.post(ruta + f"/caja/{turno_incidencia['id']}/cerrar", json={
-            "esperado_centavos": 15000, "contado_centavos": 0, "nota": "Incidencia asentada",
-        }).json()["diferencia_centavos"] == -15000
+            "esperado_centavos": 0, "contado_centavos": 0,
+        }).json()["diferencia_centavos"] == 0
         actor = SimpleNamespace(rol=RolUsuario.SUPER_ADMIN)
         cambiar_responsable = f"/departamentos/{area.id}/responsable"
         assert client.patch(cambiar_responsable, json={"responsable_id": cajero.id}).status_code == 200
@@ -694,6 +755,11 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert client.post(financiera + "/autorizar", json=devolver_saldo).status_code == 200
         actor = cajero
         assert client.post(url_origen + "/eventos/devolver_banco", json=devolucion).json()["finanzas"]["pendiente_centavos"] == 0
+        original_monetario = client.get(ruta + "/pagos", params={"q": origen["folio"]}).json()["ingresos"]
+        assert (original_monetario["bruto_centavos"], original_monetario["devuelto_centavos"],
+                original_monetario["neto_centavos"]) == (35000, 17500, 17500)
+        corregido_monetario = client.get(ruta + "/pagos", params={"q": nuevo.json()["folio"]}).json()["ingresos"]
+        assert (corregido_monetario["bruto_centavos"], corregido_monetario["reaplicados_centavos"]) == (0, 17500)
 
         entrada_error = client.post(ruta + "/pagos", json={
             **transferencia, "operacion": str(uuid4()), "referencia": "RECTIFICACION-PRUEBA",

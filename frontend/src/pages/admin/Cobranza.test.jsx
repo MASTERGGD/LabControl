@@ -460,6 +460,8 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     return Promise.resolve({ data: { recibos: [recibo], siguiente: 12, conceptos: [{ id: 8, nombre: 'Reinscripción' }],
       facultades: { solicitar: true },
       resumen: { cantidad: 31, importe_centavos: 465000, promedio_centavos: 15000 },
+      ingresos: { bruto_centavos: 27500, efectivo_centavos: 27500, transferencias_centavos: 0,
+        devuelto_centavos: 5000, neto_centavos: 22500 },
       beneficios: { descuento_centavos: 15000, exenciones: 1 } } });
   });
   const host = document.createElement('div');
@@ -481,8 +483,12 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     expect(avanzados.hidden).toBe(false);
     await act(async () => boton('Más filtros').click());
     expect(host.textContent).toContain('Descuentos vigentes');
+    expect(host.textContent).toContain('$275.00');
+    expect(host.textContent).toContain('$225.00');
+    expect(host.textContent).toContain('Devoluciones ejecutadas');
+    expect(host.textContent).not.toContain('$4,650.00');
     expect([...host.querySelectorAll('h3')].map(el => el.textContent)).toEqual([
-      'Ingresos vigentes', 'Operaciones vigentes', 'Becas y descuentos', 'Cancelaciones',
+      'Ingresos recibidos', 'Recibos vigentes', 'Becas y descuentos', 'Cancelaciones',
     ]);
     await act(async () => boton('Solo cancelados').click());
     expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', {
@@ -575,5 +581,37 @@ test('la caja disponible abre el diálogo y la caja ocupada bloquea el cobro', a
   } finally {
     await act(async () => root.unmount());
     HTMLDialogElement.prototype.showModal = abrirAnterior;
+  }
+});
+
+test('la supervisora abre caja en consulta y conserva el tabulador sin acciones de cobro', async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  mockParametros = 'vista=caja';
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const clave = 'siga:cobranza:4:1';
+  sessionStorage.setItem(clave, JSON.stringify({ operacion: 'pendiente' }));
+  api.get.mockImplementation(async url => ({ data: url === '/cobranza' ? [
+    { id: 1, nombre: 'Finanzas', gestionar: true, puede_operar: false, puede_consultar: true, control_caja: true },
+  ] : url.endsWith('/caja') ? { nombre: 'Caja principal', ocupada: true, requiere_turno: true,
+    turno_departamental: { id: 7, folio: 'TC-000007', cajero: 'Caja', abierto_en: '2026-11-30T14:00:00Z' },
+  } : [] }));
+  const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent === texto);
+  try {
+    await act(async () => root.render(<Cobranza />));
+    expect(host.textContent).toContain('TC-000007');
+    expect(boton('Ver movimientos')).toBeDefined();
+    expect(boton('Consultar cortes')).toBeDefined();
+    for (const accion of ['Registrar pago', 'Abrir caja', 'Realizar corte']) {
+      expect(boton(accion)).toBeUndefined();
+    }
+    await act(async () => boton('Tabulador').click());
+    expect(boton('Nuevo concepto')).toBeDefined();
+    expect(boton('Becas y descuentos')).toBeDefined();
+    expect(api.get).toHaveBeenCalledWith('/cobranza/1/conceptos');
+  } finally {
+    act(() => root.unmount());
+    sessionStorage.removeItem(clave);
+    mockParametros = '';
   }
 });

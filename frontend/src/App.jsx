@@ -197,7 +197,7 @@ function AppRoutes() {
         }
       />
       <Route path="/admin/cobranza" element={
-        <RutaProtegida rolesPermitidos={['SUPER_ADMIN']} permisosPermitidos={['cobranza:operar', 'cobranza:consultar_departamento', 'cobranza:autorizar_cancelacion']}>
+        <RutaProtegida rolesPermitidos={['SUPER_ADMIN']} permisosPermitidos={['cobranza:operar', 'cobranza:supervisar', 'cobranza:consultar_departamento', 'cobranza:autorizar_cancelacion']}>
           <Cobranza />
         </RutaProtegida>
       } />

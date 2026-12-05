@@ -313,7 +313,7 @@ const NAV_ITEMS = [
     icon: <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7h18M5 7v10a2 2 0 002 2h10a2 2 0 002-2V7M8 11h3m-3 4h3m3-4h2m-2 4h2"/></svg>,
   },
   {
-    label: 'Cobranza', path: '/admin/cobranza', roles: ['SUPER_ADMIN'], permiso: ['cobranza:operar', 'cobranza:consultar_departamento', 'cobranza:autorizar_cancelacion'],
+    label: 'Cobranza', path: '/admin/cobranza', roles: ['SUPER_ADMIN'], permiso: ['cobranza:operar', 'cobranza:supervisar', 'cobranza:consultar_departamento', 'cobranza:autorizar_cancelacion'],
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-5 w-5"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18m-14 5h4" /></svg>,
   },
   {
