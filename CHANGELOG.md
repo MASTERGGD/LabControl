@@ -8,7 +8,7 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 Los turnos nuevos abren con $0.00. El diálogo muestra el fondo fijo y permite una observación opcional. La API rechaza un fondo distinto de cero al crear un turno y conserva tanto la lectura de fondos históricos como la respuesta a un reintento válido de una apertura previa. Siguen vigentes el turno único por departamento, la titularidad y las reglas de efectivo, transferencia y exención.
 
-Pasaron 8 pruebas de backend en SQLite, 4 de concurrencia en PostgreSQL 18.7 aislado, 14 de frontend y la compilación Vite. Sin migraciones ni cambios de configuración. Pendientes la aceptación operativa y la autorización de publicación. La preparación y reversión se describen en el [plan maestro](PLAN_MAESTRO_COBRANZA_SIGA.md#preparación-de-la-etapa-3).
+Pasaron 8 pruebas de backend en SQLite, 4 de concurrencia en PostgreSQL 18.7 aislado, 14 de frontend y la compilación Vite. Después se aprobó el escenario de ciclo completo con autenticación, reinicio de la aplicación y conexiones, dos jornadas, transferencias, exención, supervisión, cierre y reapertura. Sin migraciones ni cambios de configuración. La publicación autorizada requiere respaldo actualizado restaurado. La preparación y reversión se describen en el [plan maestro](PLAN_MAESTRO_COBRANZA_SIGA.md#preparación-de-la-etapa-3).
 
 ---
 

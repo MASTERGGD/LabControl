@@ -2,6 +2,8 @@
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
+from datetime import datetime, timedelta, timezone
 from threading import Barrier
 from uuid import uuid4
 
@@ -13,13 +15,13 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from database import Base, get_db
-from dependencies import get_current_user
+from dependencies import get_current_user, hashear_password
 from models.catalogo import CatalogoAlumno
-from models.cobranza import ConceptoCobro, TarifaCobro
+from models.cobranza import BeneficioCobro, ConceptoCobro, PagoServicio, TarifaCobro, TurnoCaja
 from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
 from models.usuario_permiso import UsuarioPermiso
-from routers import cobranza, departamentos, usuarios
+from routers import auth, cobranza, departamentos, usuarios
 from services.timezone import today_mx
 
 
@@ -103,6 +105,119 @@ def caja_pg(monkeypatch):
 
 def _para(usuario):
     return {"x-prueba-actor": str(usuario)}
+
+
+def test_ciclo_real_de_sesion_y_caja_entre_jornadas(caja_pg, monkeypatch):
+    fixture, ruta, area, cajero, supervisora, _, alumno, concepto = caja_pg
+    clave = "Clave-local-sintetica-2026!"
+    with closing(fixture.app.dependency_overrides[get_db]()) as sesiones:
+        db = next(sesiones)
+        url = db.get_bind().url
+        esquema = db.scalar(text("SELECT current_schema()"))
+        hash_clave = hashear_password(clave)
+        for usuario_id in (cajero, supervisora):
+            db.get(Usuario, usuario_id).password_hash = hash_clave
+        db.get(Departamento, area).responsable_id = supervisora
+        suplencia = db.query(UsuarioPermiso).filter_by(usuario_id=supervisora, permiso="cobranza:operar").one()
+        suplencia.activo = False
+        db.add(UsuarioPermiso(usuario_id=cajero, departamento_id=area, permiso="cobranza:aplicar_beca", activo=True))
+        beca = BeneficioCobro(concepto_id=concepto, clave="TOTAL", nombre="Beca sintética",
+                             puntos_base=10000, area_responsable="Finanzas", inicio=today_mx())
+        db.add(beca)
+        db.flush()
+        beneficio = beca.id
+        db.commit()
+
+    @contextmanager
+    def iniciar_backend():
+        motor = create_engine(url, connect_args={"options": f"-csearch_path={esquema}"})
+        app = FastAPI()
+        app.include_router(auth.router)
+        app.include_router(cobranza.router)
+
+        def nueva_sesion():
+            with Session(motor) as db:
+                yield db
+
+        app.dependency_overrides[get_db] = nueva_sesion
+        try:
+            with TestClient(app) as client:
+                yield client
+        finally:
+            motor.dispose()
+
+    def entrar(client, cuenta):
+        respuesta = client.post("/auth/login", data={"username": f"{cuenta}@example.test", "password": clave})
+        assert respuesta.status_code == 200, respuesta.text
+        return {"Authorization": "Bearer " + respuesta.json()["access_token"]}
+
+    def pagar(client, identidad, **datos):
+        return client.post(ruta + "/pagos", headers=identidad, json={
+            "operacion": str(uuid4()), "alumno_id": alumno, "concepto_id": concepto,
+            "medio": "EFECTIVO", "importe_centavos": 27500, "recibido_centavos": 27500, **datos,
+        })
+
+    def transferir(client, identidad, referencia):
+        return pagar(client, identidad, medio="TRANSFERENCIA", recibido_centavos=None,
+                     transferido_centavos=27500, referencia=referencia, transferencia_verificada=True)
+
+    def estado(client, identidad):
+        respuesta = client.get(ruta + "/caja", headers=identidad)
+        assert respuesta.status_code == 200, respuesta.text
+        return respuesta.json()
+
+    with iniciar_backend() as client:
+        identidad = entrar(client, "caja")
+        assert estado(client, identidad)["requiere_turno"] is True
+        assert pagar(client, identidad).status_code == 409
+        transferencia = transferir(client, identidad, "FUERA-DE-TURNO")
+        assert transferencia.status_code == 200, transferencia.text
+        assert transferencia.json()["turno_id"] is None
+        exencion = pagar(client, identidad, importe_centavos=0, recibido_centavos=0, beneficio={"id": beneficio})
+        assert exencion.status_code == 200, exencion.text
+        assert (exencion.json()["medio"], exencion.json()["turno_id"]) == ("EXENTO", None)
+
+        apertura = client.post(ruta + "/caja/abrir", headers=identidad, json={"operacion": str(uuid4())})
+        assert apertura.status_code == 200, apertura.text
+        turno = apertura.json()["id"]
+        assert apertura.json()["fondo_centavos"] == apertura.json()["esperado_centavos"] == 0
+        primer_pago = pagar(client, identidad, turno_id=turno)
+        assert primer_pago.status_code == 200, primer_pago.text
+        assert client.post("/auth/sessions/logout", headers=identidad, json={"session_id": "prueba"}).status_code == 200
+        assert client.get(ruta + "/caja", headers=identidad).status_code == 401
+        identidad = entrar(client, "caja")
+        assert estado(client, identidad)["turno"]["id"] == turno
+
+    with closing(fixture.app.dependency_overrides[get_db]()) as sesiones:
+        db = next(sesiones)
+        jornada_previa = datetime.now(timezone.utc) - timedelta(days=1)
+        db.get(TurnoCaja, turno).abierto_en = jornada_previa
+        db.get(PagoServicio, primer_pago.json()["id"]).creado_en = jornada_previa
+        db.commit()
+
+    with iniciar_backend() as client:
+        restaurado = estado(client, identidad)["turno"]
+        assert (restaurado["id"], restaurado["esperado_centavos"]) == (turno, 27500)
+        assert pagar(client, identidad, turno_id=turno).status_code == 200
+        transferencia = transferir(client, identidad, "DENTRO-DE-TURNO")
+        assert transferencia.status_code == 200, transferencia.text
+        assert transferencia.json()["turno_id"] == turno
+        suma = estado(client, identidad)["turno"]
+        assert (suma["esperado_centavos"], suma["transferencias_centavos"]) == (55000, 27500)
+
+        supervisar = entrar(client, "suplente")
+        consulta = estado(client, supervisar)
+        assert consulta["turno"] is None and consulta["turno_departamental"]["id"] == turno
+        assert pagar(client, supervisar, turno_id=turno).status_code == 403
+        assert client.post(ruta + "/caja/abrir", headers=supervisar, json={"operacion": str(uuid4())}).status_code == 403
+        cierre = f"{ruta}/caja/{turno}/cerrar"
+        arqueo = {"esperado_centavos": 55000, "contado_centavos": 55000}
+        assert client.post(cierre, headers=supervisar, json=arqueo).status_code == 403
+        assert client.post(cierre, headers=identidad, json=arqueo).status_code == 200
+        assert estado(client, identidad)["ultimo_corte"]["id"] == turno
+        nuevo = client.post(ruta + "/caja/abrir", headers=identidad, json={"operacion": str(uuid4())})
+        assert nuevo.status_code == 200, nuevo.text
+        assert nuevo.json()["id"] != turno and nuevo.json()["esperado_centavos"] == 0
 
 
 def _abrir(client, ruta, usuario):
