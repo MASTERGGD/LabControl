@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Candidata incremental de Cobranza 01 — 2026-12-04
+
+La rama de trabajo había quedado detrás de producción y combinaba desarrollos locales. Se integraron en un worktree independiente la operación y supervisión de Cobranza, las protecciones de caja abierta y el cálculo de ingresos, rectificaciones y reaplicaciones. Se conservaron los flujos publicados de recibos y el esquema existente.
+
+Pasaron 270 pruebas de frontend, la compilación Vite y cuatro casos concurrentes en PostgreSQL 18.7 aislado. En SQLite pasaron 83 de 84 pruebas; el único fallo de Inventario se reprodujo en la base exacta de producción. Quedan pendientes la transición aprobada de permisos institucionales, el respaldo restaurable y la autorización de promoción. Sin publicación.
+
+---
+
 ## [Preparado localmente] — Refinamiento final del calendario académico — 2026-12-04
 
 El mes y año se muestran una sola vez y abren un selector accesible. Próximas actividades distingue vigentes y futuras de todo el periodo, con fechas compactas y avisos relativos a Hoy. Agenda agrupa por fecha y conserva cada actividad continua una sola vez. La leyenda muestra las categorías visibles y se reutilizan los iconos de SIGA. El detalle distingue las propiedades registradas de la regla efectiva por fecha.

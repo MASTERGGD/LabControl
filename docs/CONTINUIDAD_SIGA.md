@@ -20,6 +20,16 @@ Las sesiones de autenticación persistentes se introdujeron con la migración `c
 4. Instalar las dependencias del backend desde `backend/requirements.txt` y las del frontend con su lockfile. Ejecutar pruebas dirigidas al cambio y la compilación del frontend.
 5. Revisar migraciones, persistencia y respaldo antes de publicar. Registrar el resultado real y los pendientes.
 
+## Publicaciones incrementales de SIGA
+
+1. Iniciar cada desarrollo desde una base estable actualizada. Comparar la rama de trabajo con el SHA corroborado de GitHub y de los servicios activos en Railway.
+2. Usar una rama o worktree por funcionalidad. Inventariar y respaldar el trabajo local previo si existen cambios pendientes. Conservar el alcance del incremento sin mezclar desarrollos de otros módulos.
+3. Registrar commits identificables y pequeños por incremento funcional. Revisar el diff con producción, incluyendo interfaces compartidas, permisos, cambios de esquema y configuración.
+4. Ejecutar las pruebas y compilaciones sobre el SHA candidato exacto en entornos aislados. Validar impactos, recuperación y compatibilidad con datos existentes antes de integrar.
+5. Programar puntos de integración al terminar cada incremento. Solicitar autorización expresa del SHA antes de promoverlo a producción o a una rama con autodespliegue.
+6. Confirmar SHA y estado de frontend y backend, validar el comportamiento publicado y registrar el resultado y el procedimiento de reversión. Iniciar el siguiente desarrollo desde la base estable actualizada.
+
+El [primer incremento de Cobranza](cobranza/CANDIDATA_PUBLICACION_01.md) documenta este flujo, la transición de cuentas y las comprobaciones de datos previas a promoción.
 ## Qué registrar por mejora
 
 Fecha y módulo; problema observado; decisión y motivo; comportamiento nuevo; pruebas y sus resultados; estado de publicación y limitaciones. El código y sus diferencias quedan en Git; aquí se conserva la explicación. No reconstruir fechas o resultados que no estén documentados: marcar cualquier reconstrucción como tal.
