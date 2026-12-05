@@ -2,6 +2,19 @@
 
 Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al código. No dependen del historial de un chat ni de un equipo concreto. Solo quedan protegidos frente a la pérdida del equipo cuando sus commits se suben al repositorio remoto.
 
+## Versión estable verificada · 5 de diciembre de 2026
+
+- Railway producción y rama `codex/demo-railway`: `f493a805d2f1d76ab4cd2ace2d913862bd6da9dc`. LabControl y dazzling-trust están operativos.
+- Publicación 01 completada con Etapas 1 y 2 de Cobranza. Base de datos de origen PostgreSQL 18.6, Alembic verificado antes de promover `e3f07cb39a61`. El control obligatorio de caja quedó desactivado.
+- Evidencias y comprobaciones pendientes en [Control de publicación 01](cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026).
+- Siguiente incremento: Etapa 3 de Cobranza desde el SHA estable. El criterio funcional está en el [plan maestro](../PLAN_MAESTRO_COBRANZA_SIGA.md#9-etapas-dependencias-y-criterios-de-aceptación).
+
+### Inventario breve de trabajos locales
+
+- Integrados por ascendencia: `codex/cobranza-release-01`, `codex/expediente-tutorado`, `codex/publicar-reportes-recibidos` y el commit del worktree de observaciones de recibo. La referencia local antigua de `codex/demo-railway` queda sustituida como base de trabajo por la versión remota verificada.
+- Pendientes de selección: las ramas de clase actual, historial de clases, Mis pendientes y reservaciones contienen parches que Git no reconoce como equivalentes a la base estable. Verificar cada funcionalidad por separado antes de incorporarla. El árbol principal también contiene cambios locales de distintos módulos.
+- Los archivos de trabajo, pruebas auxiliares y salidas locales se conservan aparte. No se confirmó ningún cambio adicional como duplicado u obsoleto con evidencia suficiente para retirarlo.
+
 ## Estado de referencia: 5 de noviembre de 2026
 
 SIGA tiene un backend FastAPI/SQLAlchemy/Alembic y un frontend React con Vite. Las pruebas del frontend usan Jest. En Railway, ambos servicios se construyen desde la rama `codex/demo-railway`, con raíces `backend` y `frontend` del repositorio `MASTERGGD/LabControl`.

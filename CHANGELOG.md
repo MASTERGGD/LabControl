@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Publicado] — Etapas 1 y 2 de Cobranza — 2026-12-05
+
+La Publicación 01 separa la supervisión de la operación de Cobranza y corrige el efectivo esperado y los agregados ante rectificaciones y reaplicaciones. LabControl y dazzling-trust quedaron operativos en `f493a805d2f1d76ab4cd2ace2d913862bd6da9dc` desde `codex/demo-railway`.
+
+Se aprobó la concurrencia en PostgreSQL 18. El respaldo institucional cifrado pasó la verificación SHA-256 y la restauración aislada. Después de publicar respondieron la portada, `/health` y `/health/db`. En la sesión supervisora se observó Historial y acceso al Tabulador sin Registrar pago. Quedan pendientes una sesión nueva de la operadora, la revisión del contenido del tabulador, PDF y QR de un recibo existente y los módulos académicos con sesión autenticada. [Control de publicación](docs/cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026)
+
+---
+
 ## [Preparado] — Candidata incremental de Cobranza 01 — 2026-12-04
 
 La rama de trabajo había quedado detrás de producción y combinaba desarrollos locales. Se integraron en un worktree independiente la operación y supervisión de Cobranza, las protecciones de caja abierta y el cálculo de ingresos, rectificaciones y reaplicaciones. Se conservaron los flujos publicados de recibos y el esquema existente.

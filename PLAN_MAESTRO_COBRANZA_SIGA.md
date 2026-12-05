@@ -6,6 +6,12 @@ SIGA ya cubre la captura de pagos, la emisión de recibos y el ciclo básico de 
 
 El plan toma como procedimiento objetivo una sola caja física, una operadora habitual, una supervisora, alrededor de diez operaciones diarias, apertura en $0 y corte manual cuando Finanzas lo decida. El ciclo puede durar varios días o repetirse el mismo día.
 
+## Estado vigente · 5 de diciembre de 2026
+
+Las etapas 1 y 2 están publicadas en Railway en `f493a80`. El [control de publicación](docs/cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026) conserva el resultado de producción y sus pendientes. Las observaciones del diagnóstico original se conservan como referencia histórica.
+
+El siguiente incremento es la Etapa 3. Se prepara desde la versión estable, con apertura nueva en $0, lectura compatible de fondos históricos, recuperación del turno y validación de efectivo según titularidad. Conservar `COBRANZA_REQUIERE_TURNO` desactivado en producción hasta que se autorice su activación. La Etapa 4 comienza después de que la Etapa 3 quede publicada y validada en línea.
+
 ## 1. Base del diagnóstico y alcance de la evidencia
 
 Se revisó el árbol local de la rama `codex/beneficios-reinscripcion`, en `79cd49b`, con cambios previos sin confirmar en Cobranza y otros módulos. Las líneas citadas corresponden al árbol revisado. El [historial de cambios](CHANGELOG.md#changelog--labcontrol-utecan) y la [continuidad de SIGA](docs/CONTINUIDAD_SIGA.md#cómo-retomar-siga) sirven de referencia para publicaciones anteriores. La versión activa en Railway, su variable de caja, el esquema desplegado y los permisos efectivos de las cuentas institucionales quedan por comprobar. Las capturas compartidas anteriormente ilustran la matriz visible en ese momento.

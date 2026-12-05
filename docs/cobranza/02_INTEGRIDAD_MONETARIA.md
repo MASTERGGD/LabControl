@@ -1,5 +1,7 @@
 # Etapa 2 · Integridad monetaria de Cobranza
 
+Publicada en Railway el 5 de diciembre de 2026 como parte de la Publicación 01. La concurrencia en PostgreSQL 18 fue aprobada. Las secciones de validación local conservan sus resultados históricos. [Resultado en producción](CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026)
+
 **4 de diciembre de 2026 · Preparación local**
 
 ## Diagnóstico y reproducción

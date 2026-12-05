@@ -4,6 +4,16 @@
 
 Las etapas 1 y 2 pueden publicarse como un incremento de Cobranza independiente. La integración requiere partir del código desplegado y trasladar solo los cambios funcionales y de pruebas de esas etapas. La rama de trabajo está 29 commits detrás de producción y su árbol local incluye otros desarrollos. Copiar archivos completos o publicar la rama actual podría retirar mejoras que SIGA ya tiene en producción. La revisión fue de solo lectura hasta la elaboración de este documento y la actualización del plan maestro.
 
+## Resultado en producción · 5 de diciembre de 2026
+
+Se promovió `f493a805d2f1d76ab4cd2ace2d913862bd6da9dc` por avance rápido de `codex/demo-railway`. Railway confirmó ambos despliegues en estado SUCCESS: LabControl `f7e6678a-5758-4013-a830-2d07bedafd3e` y dazzling-trust `e2545493-ac69-4f4e-bf92-7f991cd30583`. No fue necesario revertir.
+
+Antes de promover se verificó que los dos servicios partían de `d6a139f`, que el indicador `COBRANZA_REQUIERE_TURNO` estaba ausente y que las huellas de los dos archivos cifrados coincidían con las del respaldo ya restaurado. La consulta institucional confirmó una sola cuenta afectada, la supervisora de Finanzas, cero turnos abiertos, PostgreSQL 18.6 y Alembic `e3f07cb39a61`. No se editaron permisos, tabulador ni datos institucionales.
+
+En producción respondieron con HTTP 200 la portada, `/health` y `/health/db`. La sesión supervisora mostró Historial y Tabulador sin Registrar pago. La sesión de operación volvió a la pantalla de acceso al recargar. Quedan pendientes su validación con sesión nueva, el contenido del Tabulador y sus beneficios, la reimpresión y QR de un recibo existente y la consulta autenticada de los módulos académicos.
+
+Las secciones siguientes conservan las evidencias y decisiones de preparación en su contexto histórico.
+
 ## Git y diferencia con producción
 
 | Verificación | Resultado |
