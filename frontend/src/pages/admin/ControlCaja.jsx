@@ -42,19 +42,17 @@ export function AperturaCaja({ base, area, caja, responsable, actualizar, cerrar
   const dialogo = useRef(null);
   const intento = useRef(null);
   const enCurso = useRef(false);
-  const [monto, setMonto] = useState('');
   const [nota, setNota] = useState('');
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
-  const fondo = aCentavos(monto);
   const disponible = !caja.turno && !caja.ocupada;
   useEffect(() => { dialogo.current.showModal(); }, []);
 
   async function abrir(e) {
     e.preventDefault();
-    if (enCurso.current || fondo === null || !disponible) return;
-    if (!intento.current || intento.current.fondo_centavos !== fondo || intento.current.nota !== nota) {
-      intento.current = { fondo_centavos: fondo, nota, operacion: crypto.randomUUID() };
+    if (enCurso.current || !disponible) return;
+    if (!intento.current || intento.current.nota !== nota) {
+      intento.current = { fondo_centavos: 0, nota, operacion: crypto.randomUUID() };
     }
     enCurso.current = true;
     setOcupado(true);
@@ -81,11 +79,7 @@ export function AperturaCaja({ base, area, caja, responsable, actualizar, cerrar
         <p className="font-semibold">{caja.nombre}</p><p className={secundario}>{area.nombre}</p>
       </div>
       <p className={secundario}>Responsable del turno <strong className="block text-[color:var(--text-primary)]">{responsable}</strong></p>
-      <label className="block text-sm">Fondo inicial (MXN)
-        <input className="input-dark mt-1" type="number" min="0" max="1000000" step="0.01" required
-          placeholder="0.00" value={monto} onChange={e => setMonto(e.target.value)} />
-      </label>
-      <p className={secundario}>{fondo !== null && <strong className="block">{dinero(fondo)} MXN</strong>}Efectivo disponible para dar cambio. Se registra como fondo, separado de los ingresos por cobros.</p>
+      <p className={secundario}>Fondo inicial <strong className="block">{dinero(0)} MXN</strong></p>
       <label className="block text-sm">Observación (opcional)
         <textarea className="input-dark mt-1" maxLength={500} value={nota} onChange={e => setNota(e.target.value)} />
       </label>
@@ -94,7 +88,7 @@ export function AperturaCaja({ base, area, caja, responsable, actualizar, cerrar
       </p>}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className={boton} disabled={ocupado} onClick={() => dialogo.current.close()}>Cancelar</button>
-        <button type="submit" className={principal} disabled={ocupado || fondo === null || !disponible}>Confirmar apertura</button>
+        <button type="submit" className={principal} disabled={ocupado || !disponible}>Confirmar apertura</button>
       </div>
     </form>
   </dialog>;

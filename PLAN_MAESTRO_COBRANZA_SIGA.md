@@ -12,6 +12,14 @@ Las etapas 1 y 2 están publicadas en Railway en `f493a80`. El [control de publi
 
 El siguiente incremento es la Etapa 3. Se prepara desde la versión estable, con apertura nueva en $0, lectura compatible de fondos históricos, recuperación del turno y validación de efectivo según titularidad. Conservar `COBRANZA_REQUIERE_TURNO` desactivado en producción hasta que se autorice su activación. La Etapa 4 comienza después de que la Etapa 3 quede publicada y validada en línea.
 
+### Preparación de la Etapa 3
+
+La rama temporal `codex/cobranza-etapa-3` parte de `f493a80`. El incremento aplica el fondo inicial cero en servidor e interfaz y conserva las reglas vigentes de acceso y persistencia. No contiene migraciones ni configuración de Railway.
+
+Antes de promover, confirmar la base activa en ambos servicios, la candidata exacta, los turnos abiertos, el respaldo recuperable y la ventana acordada. Ensayar con la bandera activa en un entorno aislado el flujo con los perfiles previstos, incluida la recuperación tras volver a iniciar sesión o reiniciar. La publicación del código mantiene la bandera ausente en producción. La habilitación del control requiere autorización específica.
+
+Con autorización de publicación, promover por avance rápido a `codex/demo-railway`, confirmar el mismo SHA y salud de ambos servicios y verificar la navegación y el historial con datos existentes. Si hay un fallo crítico, volver al par `f493a80` desde Railway y verificar salud. No restaurar datos para revertir esta versión de aplicación.
+
 ## 1. Base del diagnóstico y alcance de la evidencia
 
 Se revisó el árbol local de la rama `codex/beneficios-reinscripcion`, en `79cd49b`, con cambios previos sin confirmar en Cobranza y otros módulos. Las líneas citadas corresponden al árbol revisado. El [historial de cambios](CHANGELOG.md#changelog--labcontrol-utecan) y la [continuidad de SIGA](docs/CONTINUIDAD_SIGA.md#cómo-retomar-siga) sirven de referencia para publicaciones anteriores. La versión activa en Railway, su variable de caja, el esquema desplegado y los permisos efectivos de las cuentas institucionales quedan por comprobar. Las capturas compartidas anteriormente ilustran la matriz visible en ese momento.

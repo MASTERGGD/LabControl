@@ -1008,7 +1008,7 @@ def verificar_recibo(respuesta: Response, codigo: str = Path(pattern=r"^[A-Za-z0
 
 class AperturaIn(BaseModel):
     operacion: UUID
-    fondo_centavos: int = Field(ge=0, le=MAX_CENTAVOS, strict=True)
+    fondo_centavos: int = Field(default=0, ge=0, le=MAX_CENTAVOS, strict=True)
     nota: str | None = Field(default=None, max_length=500)
 
 
@@ -1116,10 +1116,12 @@ def abrir_caja(dep_id: int, data: AperturaIn, db: Session = Depends(get_db), usu
         if (anterior.cajero_id, anterior.fondo_centavos, anterior.nota_apertura) != (usuario.id, data.fondo_centavos, nota):
             raise HTTPException(409, "La referencia de apertura ya está en uso")
         return _serializar_turno(db, anterior)
+    if data.fondo_centavos != 0:
+        raise HTTPException(422, "Los turnos nuevos deben abrir con un fondo inicial de $0.00")
     if _turno_abierto(db, dep_id):
         raise HTTPException(409, "La caja principal ya tiene un turno abierto")
     turno = TurnoCaja(departamento_id=dep_id, cajero_id=usuario.id, cajero=usuario.nombre,
-                      operacion=str(data.operacion), fondo_centavos=data.fondo_centavos,
+                       operacion=str(data.operacion), fondo_centavos=0,
                       nota_apertura=nota, abierto_en=datetime.now(timezone.utc))
     db.add(turno)
     try:

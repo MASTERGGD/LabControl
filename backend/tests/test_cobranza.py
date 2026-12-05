@@ -295,8 +295,10 @@ def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch, admin_user
         monkeypatch.setenv("COBRANZA_REQUIERE_TURNO", "1")
         pago["operacion"] = str(uuid4())
         assert client.post(ruta + "/pagos", json=pago).status_code == 409
-        apertura = {"operacion": str(uuid4()), "fondo_centavos": 50000}
+        apertura = {"operacion": str(uuid4())}
+        assert client.post(ruta + "/caja/abrir", json={**apertura, "fondo_centavos": 50000}).status_code == 422
         turno = client.post(ruta + "/caja/abrir", json=apertura).json()
+        assert turno["fondo_centavos"] == turno["esperado_centavos"] == 0
         assert client.post(ruta + "/caja/abrir", json=apertura).json() == turno
         assert client.post(ruta + "/caja/abrir", json={**apertura, "operacion": str(uuid4())}).status_code == 409
         assert client.post(ruta + "/pagos", json=pago).status_code == 409
@@ -305,7 +307,7 @@ def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch, admin_user
         assert recibo["cambio_centavos"] == 5000
         assert recibo["turno_id"] == turno["id"]
         caja = client.get(ruta + "/caja").json()
-        assert caja["turno"]["esperado_centavos"] == 65000
+        assert caja["turno"]["esperado_centavos"] == 15000
         assert caja["turno"]["recibos"] == 1
 
         base_turno = ruta + f"/caja/{turno['id']}"
@@ -340,7 +342,7 @@ def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch, admin_user
         assert client.post(ruta + "/pagos", json={**pago, "turno_id": None, "operacion": str(uuid4())}).status_code == 403
         monkeypatch.setenv("COBRANZA_REQUIERE_TURNO", "1")
         assert client.get(base_turno + "/movimientos").json()["recibos"] == [recibo]
-        cierre = {"esperado_centavos": 65000, "denominaciones": {"50000": 1, "10000": 1}}
+        cierre = {"esperado_centavos": 15000, "denominaciones": {"10000": 1}}
         assert client.post(base_turno + "/cerrar", json=cierre).status_code == 403
         actor = cajero
         assert client.post(base_turno + "/cerrar", json={**cierre, "esperado_centavos": 50000}).status_code == 409
@@ -348,7 +350,7 @@ def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch, admin_user
         cierre["nota"] = "Diferencia observada durante el conteo"
         corte = client.post(base_turno + "/cerrar", json=cierre).json()
         assert corte["diferencia_centavos"] == -5000
-        assert corte["contado_centavos"] == 60000
+        assert corte["contado_centavos"] == 10000
         assert client.get(ruta + "/caja").json()["ultimo_corte"] == corte
         assert client.post(base_turno + "/cerrar", json=cierre).json() == corte
         assert client.post(ruta + "/pagos", json=pago).json() == recibo
@@ -467,6 +469,7 @@ def test_beneficios_de_reinscripcion_se_aplican_una_vez_por_cuatrimestre(db, mon
 
 
 def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypatch):
+    from models.cobranza import TurnoCaja
     monkeypatch.setenv("COBRANZA_REQUIERE_TURNO", "true")
     area = Departamento(nombre="Dirección de Administración y Finanzas", clave="DAF")
     db.add(area)
@@ -514,7 +517,10 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         }).json()
         actor = cajero
         assert client.put(ruta_pin, json={"contrasena": clave_pruebas, "pin": pin_anterior}).status_code == 403
-        turno = client.post(ruta + "/caja/abrir", json={"operacion": str(uuid4()), "fondo_centavos": 100000}).json()
+        turno = client.post(ruta + "/caja/abrir", json={"operacion": str(uuid4())}).json()
+        # Reproduce un turno histórico abierto antes del cambio de política.
+        db.get(TurnoCaja, turno["id"]).fondo_centavos = 100000
+        db.commit()
         solicitud = {"operacion": str(uuid4()), "alumno_id": alumno.id, "concepto_id": concepto["id"],
                      "importe_centavos": 24500, "recibido_centavos": 24500, "medio": "EFECTIVO",
                      "beneficio": {"id": beneficio["id"]}}
@@ -599,7 +605,9 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert client.post(ruta + f"/caja/{sin_efectivo['id']}/cerrar", json={
             "esperado_centavos": 0, "contado_centavos": 0,
         }).status_code == 200
-        siguiente = client.post(ruta + "/caja/abrir", json={"operacion": str(uuid4()), "fondo_centavos": 50000}).json()
+        siguiente = client.post(ruta + "/caja/abrir", json={"operacion": str(uuid4())}).json()
+        db.get(TurnoCaja, siguiente["id"]).fondo_centavos = 50000
+        db.commit()
         devuelto = client.post(segundo_url + "/eventos/devolver", json=nota).json()
         assert devuelto["eventos"][-1]["turno_id"] == siguiente["id"]
         assert devuelto["eventos"][-1]["motivo"] == "REGULARIZACION"

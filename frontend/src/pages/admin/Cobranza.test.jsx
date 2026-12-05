@@ -572,7 +572,9 @@ test('la caja disponible abre el diálogo y la caja ocupada bloquea el cobro', a
     expect(host.textContent).toContain('No tienes una caja abierta');
     expect(host.querySelector('form')).toBeNull();
     await act(async () => boton('Abrir caja').click());
-    expect(host.querySelector('dialog[open]').textContent).toContain('Fondo inicial (MXN)');
+    const apertura = host.querySelector('dialog[open]');
+    expect(apertura.textContent).toContain('Fondo inicial $0.00 MXN');
+    expect(apertura.querySelector('input[type="number"]')).toBeNull();
     ocupada = true;
     await act(async () => window.dispatchEvent(new Event('focus')));
     expect(host.textContent).toContain('Caja ocupada por otro usuario');
