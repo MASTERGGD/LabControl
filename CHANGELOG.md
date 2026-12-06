@@ -4,11 +4,11 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Refinamiento de Reportes de Cobranza · Etapa 6.1.1 — 2026-12-06
+## [Publicado] — Refinamiento de Reportes de Cobranza · Etapa 6.1.1 — 2026-12-06
 
 El resumen y los filtros aprovechan mejor el ancho en escritorio. El botón Consultar reporte y el indicador de neto usan el par de colores primario y de texto sobre primario de cada tema. El flujo muestra barras por fecha, deja huecos en días sin importes y representa el neto negativo bajo cero. Conceptos y áreas usan un eje de cero proporcional. Se aclararon las etiquetas de cortes y de servicios con exención del 100 %.
 
-Pasaron 20 pruebas Jest y la compilación Vite. Coincidieron los valores de los indicadores de las seis vistas con datos sintéticos. Se verificaron contraste y ausencia de desbordamiento en cuatro anchos. Pendientes la autorización y la comprobación autenticada en Railway.
+Pasaron 20 pruebas Jest y la compilación Vite. Coincidieron los valores de los indicadores de las seis vistas con datos sintéticos. Se verificaron contraste y ausencia de desbordamiento en cuatro anchos. Railway confirmó ambos servicios en `1019c9c`, el nuevo paquete frontend y HTTP 200 en portada y salud. Reportes y ambas exportaciones respondieron HTTP 401 sin sesión. Queda la comprobación autenticada.
 
 ---
 

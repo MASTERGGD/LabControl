@@ -37,6 +37,8 @@ Con autorización expresa, confirmar el SHA de ambos servicios y la rama remota 
 
 ## Refinamiento 6.1.1
 
+Publicado el 6 de diciembre de 2026 en `1019c9c`. Railway confirmó ambos servicios en línea, el paquete con las nuevas barras y la salud de la API y de PostgreSQL. Queda la revisión autenticada por Finanzas.
+
 GitHub y ambos servicios de Railway coincidieron en `9db00e8`. Se incorporó `06f9964` como antecedente documental. El cambio compacta filtros, encabezado e indicadores, incorpora barras por fecha que preservan huecos en el calendario y adapta el cero de conceptos y áreas a los valores disponibles. Se omiten clasificaciones con menos de dos grupos o sin importe. El indicador de Beneficios cuenta el medio `EXENTO` y el registro de importe cero exige un beneficio de 10,000 puntos base. Por ello, la etiqueta de pantalla especifica «Servicios con exención del 100 %».
 
 Cambios en `ReportesCobranza.jsx`, `ReportesCobranzaAnalisis.jsx`, `ReportesCobranza.css` y `ReportesCobranza.test.jsx`. El backend, los contratos API y los generadores de archivos coinciden con la versión publicada.
