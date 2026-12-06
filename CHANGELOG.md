@@ -4,11 +4,11 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Supervisión de Control de caja — 2026-12-05
+## [Publicado] — Supervisión de Control de caja — 2026-12-05
 
 El frontend reconoce las facultades de Cobranza devueltas por el servidor. La supervisión distingue caja activa, ausencia de un turno y error de consulta, y ofrece «Actualizar información» con icono. La actualización, los cortes y los movimientos se consultan por GET. Las asignaciones, la autorización del servidor y las reglas monetarias se conservan.
 
-Pasaron 19 pruebas dirigidas de frontend y la compilación Vite. Pendiente publicación desde la base estable `7fc02ca`. Sin migraciones, cambios de datos ni de configuración.
+Pasaron 19 pruebas dirigidas de frontend y la compilación Vite. Railway confirmó ambos servicios operativos en `ff8fd21`. La portada, `/health` y `/health/db` respondieron HTTP 200 y se verificaron los textos nuevos en el paquete público. Pendiente la revisión autenticada de Finanzas en línea. Sin migraciones, cambios de datos ni de configuración.
 
 ---
 

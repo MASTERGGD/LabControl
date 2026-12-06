@@ -22,9 +22,9 @@ La apertura fija $0 y el turno se recupera entre sesiones y jornadas. El indicad
 
 Si requiere revertirse la activación, desactivar el indicador en LabControl y verificar el nuevo arranque. Para una reversión de aplicación, recuperar el par `f493a80`. Ambos procedimientos preservan la base y el volumen.
 
-### Ajuste de supervisión preparado
+### Ajuste de supervisión publicado
 
-La corrección parte de `7fc02ca` y se limita al frontend. Antes de promover, confirmar el SHA estable de ambos servicios y conservar `COBRANZA_REQUIERE_TURNO=1`. El alcance prescinde de un nuevo ensayo de respaldo de PostgreSQL.
+La corrección de frontend se publicó el 5 de diciembre de 2026 en `ff8fd21`, desde `7fc02ca`. LabControl y dazzling-trust quedaron operativos en el mismo SHA con `COBRANZA_REQUIERE_TURNO=1`. Se comprobó la salud y la entrega del paquete nuevo. El alcance prescindió de un nuevo ensayo de respaldo de PostgreSQL.
 
 Tras la promoción autorizada, comprobar salud y SHA de ambos servicios. Con las sesiones de supervisión y operación, verificar la consulta del estado, cortes y movimientos, la ausencia del aviso de permisos conocido y que las acciones de apertura y cierre sigan restringidas. Usar el estado real de producción sin generar operaciones de prueba. Si se requiere revertir, recuperar los despliegues de `7fc02ca` con el indicador activo.
 
