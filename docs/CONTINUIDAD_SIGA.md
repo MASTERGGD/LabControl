@@ -2,16 +2,16 @@
 
 Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al código. No dependen del historial de un chat ni de un equipo concreto. Solo quedan protegidos frente a la pérdida del equipo cuando sus commits se suben al repositorio remoto.
 
-## Versión estable verificada · 5 de diciembre de 2026
+## Versión estable verificada · 6 de diciembre de 2026
 
-- Railway producción y rama `codex/demo-railway`: `2f1dcbfb76546035a076995df8806f520a92bb05`. LabControl y dazzling-trust operativos. El paquete público incluye Reportes financieros.
-- Etapas 1 a 5 publicadas. Control de caja activo en LabControl. La portada, `/health` y `/health/db` respondieron HTTP 200. La Etapa 5 conserva la revisión de cortes `41c4a5e8d912` y prescinde de migraciones.
+- Railway producción y rama `codex/demo-railway` en `b4ea58f66af677e1c290931ccfa3403600c41efb`. LabControl y dazzling-trust operativos. El paquete público incluye las exportaciones operativas.
+- Etapas 1 a 5.1 publicadas. Control de caja activo en LabControl según la configuración previa. La portada, `/health` y `/health/db` respondieron HTTP 200. Las etapas 5 y 5.1 prescinden de migraciones.
 - Evidencias y comprobaciones pendientes en [Control de publicación 01](cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026).
-- Siguiente actividad: verificar en línea el alcance por perfil, filtros y exportaciones de la [Etapa 5 · Reportes financieros](cobranza/05_REPORTES_FINANCIEROS.md) con registros existentes.
+- Siguiente actividad: verificar en línea las exportaciones operativas y de [Reportes financieros](cobranza/05_REPORTES_FINANCIEROS.md) con ambos perfiles y registros existentes.
 
 ### Inventario breve de trabajos locales
 
-- La rama `codex/cobranza-exportaciones-operativas` contiene la Etapa 5.1 preparada sobre `2f1dcbf` y su documentación `19922db`. Las seis consultas ofrecen PDF y Excel mediante las rutas y permisos existentes. Pasaron las pruebas dirigidas y la compilación. La promoción a `codex/demo-railway` queda pendiente de autorización.
+- La rama `codex/cobranza-exportaciones-operativas` preparó la Etapa 5.1 sobre `2f1dcbf` y su documentación `19922db`. Se promovió `b4ea58f` a `codex/demo-railway` después de aprobar las pruebas dirigidas y la compilación.
 - Integrados por ascendencia: `codex/cobranza-release-01`, `codex/expediente-tutorado`, `codex/publicar-reportes-recibidos` y el commit del worktree de observaciones de recibo. La referencia local antigua de `codex/demo-railway` queda sustituida como base de trabajo por la versión remota verificada.
 - Pendientes de selección: las ramas de clase actual, historial de clases, Mis pendientes y reservaciones contienen parches que Git no reconoce como equivalentes a la base estable. Verificar cada funcionalidad por separado antes de incorporarla. El árbol principal también contiene cambios locales de distintos módulos.
 - Los archivos de trabajo, pruebas auxiliares y salidas locales se conservan aparte. No se confirmó ningún cambio adicional como duplicado u obsoleto con evidencia suficiente para retirarlo.
