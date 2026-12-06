@@ -1,5 +1,4 @@
 from io import BytesIO
-from pathlib import Path
 from xml.sax.saxutils import escape
 
 from reportlab.graphics.barcode.qr import QrCodeWidget
@@ -10,9 +9,9 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Image, KeepInFrame, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from services.identidad_institucional import LOGO, UNIVERSIDAD
 from services.timezone import as_mx
 
-LOGO = Path(__file__).resolve().parents[1] / "assets" / "tutoria" / "utecan_logo.jpg"
 MARGEN_CORTE = 12
 PAPELES_TRIPLES = {"a4-triple": A4, "carta-triple": LETTER}
 ALTO_COMENTARIOS = 16
@@ -163,7 +162,7 @@ def _generar_recibo_pdf(recibo, formato, factor_texto):
         bottomMargin=(29 if cancelado or reimpresion else 19) if triple
         else (29 if compacto else 52) + (0 if observacion else ALTO_COMENTARIOS),
         title=f"Recibo de pago {recibo['folio']}",
-        author="Universidad Tecnológica de Candelaria",
+        author=UNIVERSIDAD,
     )
     normal = ParagraphStyle("Recibo", fontName="Helvetica", fontSize=9.5 if triple else (9 if compacto else 11),
                             leading=11 if compacto else 14, textColor=TEXTO)
@@ -223,7 +222,7 @@ def _generar_recibo_pdf(recibo, formato, factor_texto):
     if not departamento or departamento.casefold() == "direccion de administracion y finanzas":
         departamento = "Dirección de Administración y Finanzas"
     encabezado = tabla(
-        [[logo, [p("Universidad Tecnológica de Candelaria", universidad),
+        [[logo, [p(UNIVERSIDAD, universidad),
                  p(departamento, etiqueta)],
           recuadro([p("FOLIO DE RECIBO", centro), p(recibo["folio"], folio)], ancho * .22 - 12, marco=True)]],
         [.23, .55, .22],
@@ -249,7 +248,7 @@ def _generar_recibo_pdf(recibo, formato, factor_texto):
     if triple:
         encabezado = tabla(
             [[logo,
-              [p("RECIBO DE PAGO", titulo), p("Universidad Tecnológica de Candelaria", universidad),
+              [p("RECIBO DE PAGO", titulo), p(UNIVERSIDAD, universidad),
                p(departamento, etiqueta)],
               [p(recibo["folio"], folio), estado_visual, p(fecha, centro)]]],
             [.19, .55, .26],

@@ -7,7 +7,8 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from services.recibo_cobranza import BORDE, CLARO, LOGO, SECUNDARIO, TEXTO, VERDE
+from services.identidad_institucional import FINANZAS, LOGO, SISTEMA, UNIVERSIDAD
+from services.recibo_cobranza import BORDE, CLARO, SECUNDARIO, TEXTO, VERDE
 from services.timezone import as_mx
 
 
@@ -28,7 +29,7 @@ def generar_corte_pdf(corte):
     salida = BytesIO()
     folio = corte["folio"]
     doc = SimpleDocTemplate(salida, pagesize=LETTER, leftMargin=42, rightMargin=42,
-                            topMargin=37, bottomMargin=45, title=f"Corte de caja {folio}")
+                            topMargin=37, bottomMargin=45, title=f"Corte de caja {folio}", author=UNIVERSIDAD)
     normal = ParagraphStyle("Normal", fontName="Helvetica", fontSize=9, leading=13, textColor=TEXTO)
     titulo = ParagraphStyle("Título", parent=normal, fontName="Helvetica-Bold", fontSize=22, leading=27, textColor=VERDE)
     seccion = ParagraphStyle("Sección", parent=normal, fontName="Helvetica-Bold", fontSize=11, leading=15, textColor=VERDE)
@@ -51,8 +52,7 @@ def generar_corte_pdf(corte):
                                ("LEFTPADDING", (0, 0), (-1, -1), 9)]))
         return t
 
-    encabezado = [parrafo("Universidad Tecnológica de Cancún", seccion),
-                  parrafo("SIGA UTECAN · Dirección de Administración y Finanzas")]
+    encabezado = [parrafo(UNIVERSIDAD, seccion), parrafo(f"{SISTEMA} · {FINANZAS}")]
     membrete = KeepTogether(encabezado)
     if LOGO.is_file():
         ancho, alto = ImageReader(str(LOGO)).getSize()

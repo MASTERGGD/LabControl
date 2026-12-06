@@ -11,6 +11,7 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ### Inventario breve de trabajos locales
 
+- La rama `codex/cobranza-identidad-documentos` prepara la Etapa 5.2 desde `b4ea58f` e integra el registro de publicación `d040204`. La revisión sintética cubrió la identidad en recibos y cortes, las seis vistas de Reportes y las seis consultas operativas. Quedan la autorización y la comprobación autenticada en Railway.
 - La rama `codex/cobranza-exportaciones-operativas` preparó la Etapa 5.1 sobre `2f1dcbf` y su documentación `19922db`. Se promovió `b4ea58f` a `codex/demo-railway` después de aprobar las pruebas dirigidas y la compilación.
 - Integrados por ascendencia: `codex/cobranza-release-01`, `codex/expediente-tutorado`, `codex/publicar-reportes-recibidos` y el commit del worktree de observaciones de recibo. La referencia local antigua de `codex/demo-railway` queda sustituida como base de trabajo por la versión remota verificada.
 - Pendientes de selección: las ramas de clase actual, historial de clases, Mis pendientes y reservaciones contienen parches que Git no reconoce como equivalentes a la base estable. Verificar cada funcionalidad por separado antes de incorporarla. El árbol principal también contiene cambios locales de distintos módulos.
