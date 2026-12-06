@@ -4,11 +4,11 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Identidad y presentación de documentos de Cobranza · Etapa 5.2 — 2026-12-06
+## [Publicado] — Identidad y presentación de documentos de Cobranza · Etapa 5.2 — 2026-12-06
 
 Los exportadores compartidos y el PDF individual de corte mostraban un nombre institucional incorrecto. Recibos, cortes y exportaciones de Cobranza usan ahora la misma referencia a la Universidad Tecnológica de Candelaria. Los PDF de consulta incorporan el logotipo, un resumen compacto, columnas proporcionales y encabezados que se repiten al paginar. Excel conserva las hojas, filtros, fechas e importes tipados y mejora la consulta y la impresión. Los comprobantes individuales conservan su diseño.
 
-Pasaron cinco pruebas de Cobranza en PostgreSQL 18.7 y la compilación Vite. Se verificaron 16 PDF y 14 archivos Excel sintéticos, incluidas las seis vistas de Reportes y las seis consultas operativas. El resumen de cuatro registros y concepto extenso cabe en una página. Pendientes la revisión de las muestras, la autorización y la comprobación en Railway. Sin migraciones, cambios de permisos ni cambios en las reglas monetarias.
+Pasaron cinco pruebas de Cobranza en PostgreSQL 18.7 y la compilación Vite. Se verificaron 16 PDF y 14 archivos Excel sintéticos, incluidas las seis vistas de Reportes y las seis consultas operativas. El resumen de cuatro registros y concepto extenso cabe en una página. Railway confirmó ambos servicios en `e7ced6b`, con HTTP 200 en portada y salud y HTTP 401 en las rutas documentales comprobadas sin sesión. Pendiente la comprobación autenticada con Finanzas. Sin migraciones, cambios de permisos ni cambios en las reglas monetarias.
 
 ---
 
