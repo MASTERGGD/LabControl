@@ -203,6 +203,8 @@ La Etapa 0 fue aprobada. La Etapa 1 está preparada localmente y se documenta en
 
 ## 11. Publicaciones incrementales
 
+La Etapa 6.1 se publicó el 6 de diciembre de 2026. Railway confirmó LabControl y dazzling-trust en `9db00e8`. Queda la comprobación autenticada de consultas y exportaciones con Finanzas.
+
 La Etapa 5.2 se publicó el 6 de diciembre de 2026 tras revisar muestras sintéticas de las seis vistas de Reportes y las seis consultas operativas. Railway confirmó LabControl y dazzling-trust en `e7ced6b`. Queda pendiente revisar una descarga autenticada por perfil con registros existentes.
 
 La Etapa 5.1 se publicó el 6 de diciembre de 2026. Railway confirmó LabControl y dazzling-trust en `b4ea58f`; queda pendiente la comprobación autenticada con ambos perfiles. Antes de este cambio, Reportes ya exportaba consultas completas a PDF y Excel. Los recibos y los cortes ya tenían comprobantes PDF individuales. Se conservan esas acciones y se agregan descargas de la consulta desde Historial de pagos, Movimientos, Historial de cortes, Cancelaciones y devoluciones, Servicios y tarifas, y Becas y descuentos. Los movimientos de la caja activa se identifican como consulta fechada. El tabulador aplica área, estado y concepto con la fecha de referencia de las tarifas. Para verificar la promoción, confirmar el mismo SHA en ambos servicios, comprobar salud y descargar una consulta con cada alcance usando registros existentes.

@@ -31,4 +31,6 @@ El alcance departamental y el individual se representaron con sesiones sintétic
 
 ## Publicación y reversión
 
+Publicada el 6 de diciembre de 2026 en `9db00e8`. LabControl y dazzling-trust quedaron operativos en el mismo SHA. Se verificó la portada, el paquete del nuevo Resumen y las rutas de salud, además de los rechazos esperados al consultar o exportar Reportes sin sesión. Pendiente la comprobación autenticada con Finanzas.
+
 Con autorización expresa, confirmar el SHA de ambos servicios y la rama remota antes de promocionar la candidata. Verificar salud y probar consultas y descargas con registros existentes por ambos perfiles. Si hay un fallo crítico, revertir el commit funcional mediante un nuevo commit en la rama de producción y verificar ambos servicios. El incremento es de frontend y prescinde de migraciones y restauraciones.

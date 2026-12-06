@@ -4,14 +4,14 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ## Versión estable verificada · 6 de diciembre de 2026
 
-- Railway producción y rama `codex/demo-railway` en `e7ced6b5b17f18fe5c1063e6509676bc55613d7d`. LabControl y dazzling-trust operativos. La Etapa 5.2 actualiza la identidad y presentación de los documentos de Cobranza.
-- Etapas 1 a 5.2 publicadas. Control de caja activo en LabControl según la configuración previa. La portada, `/health` y `/health/db` respondieron HTTP 200. Las etapas 5 a 5.2 prescinden de migraciones.
+- Railway producción y rama `codex/demo-railway` en `9db00e80d87f8d10045be586773a19fe1dc0ac14`. LabControl y dazzling-trust operativos. La Etapa 6.1 actualiza la experiencia de consulta de Reportes.
+- Etapas 1 a 5.2 y 6.1 publicadas. Control de caja activo en LabControl según la configuración previa. La portada, `/health` y `/health/db` respondieron HTTP 200. La Etapa 6.1 prescinde de migraciones.
 - Evidencias y comprobaciones pendientes en [Control de publicación 01](cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026).
 - Siguiente actividad: verificar en línea las exportaciones operativas y de [Reportes financieros](cobranza/05_REPORTES_FINANCIEROS.md) con ambos perfiles y registros existentes.
 
 ### Inventario breve de trabajos locales
 
-- La rama `codex/cobranza-ux-reportes` prepara la Etapa 6.1 sobre `e7ced6b` e integra el registro de publicación `320a639`. Se limita a la experiencia de Reportes. [Diseño, pruebas y reversión](cobranza/06_1_UX_UI_REPORTES.md). Quedan la autorización y la validación autenticada en Railway.
+- La rama `codex/cobranza-ux-reportes` preparó la Etapa 6.1 sobre `e7ced6b` e integró el registro de publicación `320a639`. Se promovió `9db00e8` a `codex/demo-railway`. Queda la validación autenticada con Finanzas. [Diseño, pruebas y reversión](cobranza/06_1_UX_UI_REPORTES.md).
 - La rama `codex/cobranza-identidad-documentos` preparó la Etapa 5.2 desde `b4ea58f` e integró el registro de publicación `d040204`. Se promovió `e7ced6b` a `codex/demo-railway` tras la revisión sintética. Queda la comprobación autenticada en Railway.
 - La rama `codex/cobranza-exportaciones-operativas` preparó la Etapa 5.1 sobre `2f1dcbf` y su documentación `19922db`. Se promovió `b4ea58f` a `codex/demo-railway` después de aprobar las pruebas dirigidas y la compilación.
 - Integrados por ascendencia: `codex/cobranza-release-01`, `codex/expediente-tutorado`, `codex/publicar-reportes-recibidos` y el commit del worktree de observaciones de recibo. La referencia local antigua de `codex/demo-railway` queda sustituida como base de trabajo por la versión remota verificada.
