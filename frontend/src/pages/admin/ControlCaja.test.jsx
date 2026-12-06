@@ -18,7 +18,8 @@ test('la operadora consulta una caja nueva y sus movimientos sin perder acceso a
     abrirCaja={abrirCaja} />));
   api.get.mockResolvedValueOnce({ data: { recibos: [] } }).mockResolvedValueOnce({ data: {
     recibos: [{ id: 1, folio: 'CJ-SINTETICO', concepto: 'Servicio de prueba', importe_centavos: 8000, fecha: turno.abierto_en }],
-  } });
+  } }).mockResolvedValueOnce({ data: { ...turno, esperado_centavos: 8000, version_corte: 'a'.repeat(64),
+    preparado_en: turno.abierto_en, rectificaciones_efectivo_centavos: 0, cantidad_movimientos: 1 } });
   try {
     await mostrar(null);
     expect(host.textContent).toContain('Caja disponible');
@@ -48,6 +49,9 @@ test('calcula el faltante y pide observación antes de cerrar', async () => {
   const turno = { id: 7, folio: 'TC-000007', cajero: 'Caja', abierto_en: '2026-11-30T14:00:00Z',
     fondo_centavos: 50000, cobros_centavos: 15000, esperado_centavos: 65000, recibos: 1 };
   const actualizar = jest.fn();
+  const version = 'b'.repeat(64);
+  api.get.mockResolvedValueOnce({ data: { ...turno, version_corte: version, preparado_en: turno.abierto_en,
+    rectificaciones_efectivo_centavos: 0, cantidad_movimientos: 1 } });
   api.post.mockResolvedValue({ data: turno });
   const boton = texto => [...host.querySelectorAll('button')].find(b => b.textContent === texto);
   const escribir = (elemento, texto) => {
@@ -59,14 +63,49 @@ test('calcula el faltante y pide observación antes de cerrar', async () => {
       caja={{ nombre: 'Caja principal', turno, requiere_turno: false }} actualizar={actualizar} />));
     await act(async () => boton('Realizar corte').click());
     await act(async () => escribir(host.querySelector('input[type="number"]'), '600'));
-    expect(host.textContent).toContain('Faltante $50.00');
+    expect(host.textContent).toContain('Faltante de efectivo $50.00');
     expect(boton('Guardar corte y cerrar turno').disabled).toBe(true);
     await act(async () => escribir(host.querySelector('textarea'), 'Diferencia durante el conteo'));
     await act(async () => host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     expect(api.post).toHaveBeenCalledWith('/cobranza/1/caja/7/cerrar', {
-      esperado_centavos: 65000, contado_centavos: 60000, nota: 'Diferencia durante el conteo',
+      esperado_centavos: 65000, version_corte: version, contado_centavos: 60000, nota: 'Diferencia durante el conteo',
     });
     expect(actualizar).toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  }
+});
+
+test('consulta el historial, filtra el resultado y abre los movimientos congelados', async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const corte = { id: 7, folio: 'TC-000007', cajero: 'Titular', abierto_en: '2026-11-30T14:00:00Z',
+    cerrado_en: '2026-12-02T16:00:00Z', fondo_centavos: 0, cobros_centavos: 15000,
+    esperado_centavos: 15000, contado_centavos: 15000, diferencia_centavos: 0, recibos: 1 };
+  api.get.mockResolvedValueOnce({ data: { cortes: [corte] } })
+    .mockResolvedValueOnce({ data: { cortes: [corte] } })
+    .mockResolvedValueOnce({ data: { recibos: [] } });
+  api.post.mockClear();
+  const boton = texto => [...host.querySelectorAll('button')].find(b => b.textContent === texto);
+  try {
+    await act(async () => root.render(<ControlCaja base="/cobranza/1"
+      area={{ nombre: 'Finanzas', gestionar: true, puede_operar: false }} caja={{ nombre: 'Caja principal' }} />));
+    await act(async () => boton('Consultar cortes').click());
+    expect(host.querySelector('table tbody').textContent).toContain(corte.folio);
+    const resultado = host.querySelector('select');
+    await act(async () => {
+      resultado.value = 'cuadrada';
+      resultado.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/caja/cortes', { params: { resultado: 'cuadrada' } });
+    await act(async () => boton('Detalle').click());
+    expect(boton('Descargar PDF')).toBeDefined();
+    await act(async () => boton('Ver movimientos de TC-000007').click());
+    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/caja/7/movimientos', { params: { al_cierre: true } });
+    expect(api.post).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     delete global.IS_REACT_ACT_ENVIRONMENT;

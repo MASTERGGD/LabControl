@@ -1054,8 +1054,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
     </section>}
     {vista === 'caja' && <ControlCaja base={base} area={area} caja={estadoCaja} actualizar={consultarCaja} errorCaja={errorCaja}
       ultimaConsulta={ultimaConsultaCaja}
-      abrirCaja={() => setMostrarApertura(true)} registrarPago={() => setVista('pago')}
-      consultarUltimoCorte={() => setUltimoCorte(estadoCaja.ultimo_corte)} />}
+      abrirCaja={() => setMostrarApertura(true)} registrarPago={() => setVista('pago')} />}
     {vista === 'pago' && !operacion && !recibo && <>
       {controlCaja && ((!estadoCaja || errorCaja) ? <section className={panel} aria-label="Estado de caja">
         <p role="status">{errorCaja ? 'No se pudo consultar el estado de caja.' : 'Consultando el estado de caja…'}</p>

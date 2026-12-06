@@ -67,12 +67,18 @@ def test_rectificacion_corrige_efectivo_abierto_y_conserva_corte(db, caja):
     assert client.get(ruta + "/caja").json()["turno"]["esperado_centavos"] == 0
     assert client.get(ruta + "/pagos").json()["ingresos"]["efectivo_centavos"] == 0
     assert client.get(f"{ruta}/caja/{turno}/movimientos").json()["devoluciones"] == []
-    assert client.post(f"{ruta}/caja/{turno}/cerrar", json={"esperado_centavos": 0, "contado_centavos": 0}).status_code == 200
+    version = client.get(f"{ruta}/caja/{turno}/preparar-corte").json()["version_corte"]
+    assert client.post(f"{ruta}/caja/{turno}/cerrar", json={
+        "esperado_centavos": 0, "contado_centavos": 0, "version_corte": version,
+    }).status_code == 200
 
     turno = abrir()
     pago = registrar(fecha, turno_id=turno, estado="CANCELADO")
     transferencia = registrar(fecha, turno_id=turno, estado="CANCELADO", medio="TRANSFERENCIA")
-    corte = client.post(f"{ruta}/caja/{turno}/cerrar", json={"esperado_centavos": 27500, "contado_centavos": 27500}).json()
+    version = client.get(f"{ruta}/caja/{turno}/preparar-corte").json()["version_corte"]
+    corte = client.post(f"{ruta}/caja/{turno}/cerrar", json={
+        "esperado_centavos": 27500, "contado_centavos": 27500, "version_corte": version,
+    }).json()
     posterior = datetime.fromisoformat(corte["cerrado_en"]) + timedelta(seconds=1)
     evento(pago, "RECTIFICACION", posterior)
     evento(transferencia, "RECTIFICACION", posterior)
@@ -82,6 +88,7 @@ def test_rectificacion_corrige_efectivo_abierto_y_conserva_corte(db, caja):
     assert client.get(ruta + "/pagos").json()["ingresos"]["transferencias_centavos"] == 0
     rectificaciones = client.get(f"{ruta}/caja/{turno}/movimientos").json()["rectificaciones"]
     assert [(r["tipo"], r["importe_centavos"]) for r in rectificaciones] == [("RECTIFICACION", 27500)] * 2
+    assert client.get(f"{ruta}/caja/{turno}/movimientos", params={"al_cierre": True}).json()["rectificaciones"] == []
 
 
 def test_reaplicacion_conserva_recibos_y_reconoce_el_ingreso_en_la_fecha_original(caja):
@@ -92,6 +99,7 @@ def test_reaplicacion_conserva_recibos_y_reconoce_el_ingreso_en_la_fecha_origina
                          medio="TRANSFERENCIA", recibido_centavos=27500, turno_id=turno["id"])
     corte = client.post(f"{ruta}/caja/{turno['id']}/cerrar", json={
         "esperado_centavos": 0, "contado_centavos": 0,
+        "version_corte": client.get(f"{ruta}/caja/{turno['id']}/preparar-corte").json()["version_corte"],
     }).json()
     corregido = registrar(frontera, medio="TRANSFERENCIA", recibido_centavos=27500,
                           reaplicado=True, reemplaza_id=original.id)

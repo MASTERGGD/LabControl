@@ -34,6 +34,10 @@ El cambio de interfaz parte de `ff8fd21`. La hora de actualización se registra 
 
 Se publicó `0af9868` el 5 de diciembre de 2026. Se verificaron los dos servicios operativos en el mismo SHA, el indicador de caja presente, las rutas públicas de salud y la entrega del paquete con los textos del refinamiento. Queda pendiente revisar las vistas autenticadas con el estado real, sin generar pagos de prueba. El alcance de frontend no requirió repetir el respaldo de PostgreSQL. Si hay que revertir, recuperar `ff8fd21` con el indicador activo.
 
+### Etapa 4 preparada
+
+La candidata añade preparación versionada, persistencia del resumen confirmado, comprobante en PDF e historial de solo consulta. Las reglas de efectivo y la separación de facultades de las etapas 1 a 3 siguen vigentes. [Implementación, validación y publicación de la Etapa 4](docs/cobranza/04_CORTES_DE_CAJA.md).
+
 ## 1. Base del diagnóstico y alcance de la evidencia
 
 Se revisó el árbol local de la rama `codex/beneficios-reinscripcion`, en `79cd49b`, con cambios previos sin confirmar en Cobranza y otros módulos. Las líneas citadas corresponden al árbol revisado. El [historial de cambios](CHANGELOG.md#changelog--labcontrol-utecan) y la [continuidad de SIGA](docs/CONTINUIDAD_SIGA.md#cómo-retomar-siga) sirven de referencia para publicaciones anteriores. La versión activa en Railway, su variable de caja, el esquema desplegado y los permisos efectivos de las cuentas institucionales quedan por comprobar. Las capturas compartidas anteriormente ilustran la matriz visible en ese momento.

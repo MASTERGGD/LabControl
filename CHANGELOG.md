@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Cortes de caja, comprobante PDF e historial — 2026-12-05
+
+El cierre prepara y confirma la composición del turno, conserva el resumen y sus movimientos en el momento de cerrar y rechaza cambios concurrentes que mantengan el mismo saldo. La titular captura efectivo contado y justifica las diferencias. El historial admite filtros, detalle y descarga institucional tamaño carta.
+
+Se verificó la revisión aditiva `41c4a5e8d912` en PostgreSQL 18.7. Pasaron 9 casos de PostgreSQL, 8 de SQLite, 17 de frontend y la compilación. Se revisaron comprobantes sintéticos de una y dos páginas. Pendientes respaldo institucional actualizado restaurado y autorización de promoción. [Etapa 4](docs/cobranza/04_CORTES_DE_CAJA.md)
+
+---
+
 ## [Publicado] — Refinamiento de Control de caja — 2026-12-05
 
 El botón de consulta se coloca junto al estado y se muestra la hora de la última respuesta válida. La supervisión identifica el acceso de solo lectura y la persona titular. La caja activa destaca el efectivo esperado que devuelve la API y presenta los datos de apertura, el tiempo transcurrido y los movimientos. Las transferencias se muestran por separado. Un fallo de comunicación conserva la hora de la última consulta exitosa y deja el estado sin confirmar.

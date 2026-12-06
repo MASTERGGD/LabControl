@@ -20,15 +20,16 @@ function diferenciaTexto(diferencia) {
   return diferencia < 0 ? 'Faltante' : 'Sobrante';
 }
 
-function TiempoAbierto({ apertura }) {
+function TiempoAbierto({ apertura, hasta }) {
   const [ahora, setAhora] = useState(Date.now);
   useEffect(() => {
+    if (hasta) return;
     const intervalo = setInterval(() => setAhora(Date.now()), 1000 * 60);
     return () => clearInterval(intervalo);
-  }, []);
+  }, [hasta]);
   const inicio = Date.parse(apertura);
   if (!Number.isFinite(inicio)) return '—';
-  const minutos = Math.max(0, Math.floor((ahora - inicio) / 60000));
+  const minutos = Math.max(0, Math.floor(((hasta ? Date.parse(hasta) : ahora) - inicio) / 60000));
   const dias = Math.floor(minutos / 1440);
   const horas = Math.floor(minutos / 60) % 24;
   return [dias && dias + ' d', horas && horas + ' h', (minutos % 60) + ' min'].filter(Boolean).join(' ');
@@ -121,13 +122,17 @@ export function AperturaCaja({ base, area, caja, responsable, actualizar, cerrar
   </dialog>;
 }
 
-export default function ControlCaja({ base, area, caja, actualizar, errorCaja, ultimaConsulta, abrirCaja, registrarPago, consultarUltimoCorte }) {
+export default function ControlCaja({ base, area, caja, actualizar, errorCaja, ultimaConsulta, abrirCaja, registrarPago }) {
   const [formulario, setFormulario] = useState('');
   const [monto, setMonto] = useState('');
   const [nota, setNota] = useState('');
   const [porDenominaciones, setPorDenominaciones] = useState(false);
   const [cantidades, setCantidades] = useState({});
   const [cortes, setCortes] = useState(null);
+  const [filtrosCorte, setFiltrosCorte] = useState({ desde: '', hasta: '', titular: '', resultado: '' });
+  const [detalleCorte, setDetalleCorte] = useState(null);
+  const [cargandoCortes, setCargandoCortes] = useState(false);
+  const [errorCortes, setErrorCortes] = useState('');
   const [movimientos, setMovimientos] = useState(null);
   const [error, setError] = useState('');
   const [confirmacion, setConfirmacion] = useState('');
@@ -163,16 +168,43 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
   };
 
   const verCortes = (antes = null) => ejecutar(async () => {
-    const { data } = await api.get(base + '/caja/cortes', { params: antes ? { antes } : {} });
-    setCortes(prev => ({ ...data, cortes: antes ? [...prev.cortes, ...data.cortes] : data.cortes }));
+    const filtros = antes ? cortes.filtros : Object.fromEntries(Object.entries(filtrosCorte).filter(([, valor]) => valor.trim()));
+    setCargandoCortes(true);
+    setErrorCortes('');
+    try {
+      const { data } = await api.get(base + '/caja/cortes', { params: antes ? { ...filtros, antes } : filtros });
+      setCortes(prev => ({ ...data, filtros, cortes: antes ? [...prev.cortes, ...data.cortes] : data.cortes }));
+      if (!antes) setDetalleCorte(null);
+    } catch (e) {
+      const detalle = e.response?.data?.detail;
+      setErrorCortes(typeof detalle === 'string' ? detalle : 'No se pudo consultar el historial de cortes.');
+    } finally {
+      setCargandoCortes(false);
+    }
+  });
+
+  const descargarCorte = corte => ejecutar(async () => {
+    const { data } = await api.get(base + '/caja/' + corte.id + '/corte.pdf', { responseType: 'blob' });
+    const url = URL.createObjectURL(data);
+    const enlace = document.createElement('a');
+    enlace.href = url;
+    enlace.download = 'Corte_' + corte.folio + '.pdf';
+    document.body.append(enlace);
+    enlace.click();
+    enlace.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 
   const verMovimientos = (seleccion, antes = null) => ejecutar(async () => {
-    const { data } = await api.get(base + '/caja/' + seleccion.id + '/movimientos', { params: antes ? { antes } : {} });
+    const { data } = await api.get(base + '/caja/' + seleccion.id + '/movimientos', {
+      params: { ...(antes ? { antes } : {}), ...(seleccion.cerrado_en ? { al_cierre: true } : {}) },
+    });
     setMovimientos(prev => ({ ...data, turno: seleccion, recibos: antes ? [...prev.recibos, ...data.recibos] : data.recibos }));
   });
 
-  const iniciarArqueo = () => {
+  const iniciarArqueo = () => ejecutar(async () => {
+    const { data } = await api.get(base + '/caja/' + turno.id + '/preparar-corte');
+    setArqueo(data);
     setFormulario('cerrar');
     setMonto('');
     setNota('');
@@ -180,20 +212,21 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
     setPorDenominaciones(false);
     setError('');
     setConfirmacion('');
-    setArqueo({ id: turno.id, esperado_centavos: turno.esperado_centavos });
-  };
+  });
 
   const guardar = e => {
     e.preventDefault();
-    if (turno && turno.id === arqueo?.id && turno.esperado_centavos === arqueo.esperado_centavos && diferencia !== null) {
+    if (puedeOperar && turno?.id === arqueo?.id && arqueo?.version_corte && diferencia !== null &&
+        contado >= 0 && contado <= 10000000000 && (diferencia === 0 || nota.trim())) {
       ejecutar(async () => {
         const { data } = await api.post(base + '/caja/' + turno.id + '/cerrar', {
-          esperado_centavos: arqueo.esperado_centavos, nota,
+          esperado_centavos: arqueo.esperado_centavos, version_corte: arqueo.version_corte, nota,
           ...(porDenominaciones ? { denominaciones: cantidades } : { contado_centavos: contado }),
         });
         setFormulario('');
         setConfirmacion('Corte ' + data.folio + ' guardado. Turno cerrado.');
-        setCortes({ cortes: [data], siguiente: null });
+        setCortes({ cortes: [data], siguiente: null, filtros: {} });
+        setDetalleCorte(data);
         await actualizar();
       });
     }
@@ -252,10 +285,10 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
       </>}
       <div className="flex flex-wrap gap-2">
         {observado && <button type="button" className={boton} disabled={ocupado} onClick={() => verMovimientos(observado)}>Ver movimientos</button>}
-        {puedeOperar && turno && formulario !== 'cerrar' && <button type="button" className={principal} onClick={iniciarArqueo}>Realizar corte</button>}
+        {puedeOperar && turno && formulario !== 'cerrar' && <button type="button" className={principal} disabled={ocupado} onClick={iniciarArqueo}>Realizar corte</button>}
         {puedeOperar && turno && <button type="button" className={principal} onClick={registrarPago}>Registrar pago</button>}
         {puedeOperar && !turno && !caja.ocupada && <button type="button" className={principal} onClick={abrirCaja}>{caja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
-        {!turno && caja.ultimo_corte && <button type="button" className={boton} onClick={consultarUltimoCorte}>Consultar último corte</button>}
+        {!turno && caja.ultimo_corte && <button type="button" className={boton} onClick={() => setDetalleCorte(caja.ultimo_corte)}>Consultar último corte</button>}
       </div>
       {caja.ocupada && !turno && <p className={secundario}>La persona que abrió el turno debe realizar su corte.</p>}
       {error && <p role="alert" className="text-sm text-[color:var(--accent-warning-ui)]">{error}</p>}
@@ -264,7 +297,11 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
       {puedeOperar && formulario === 'cerrar' && turno?.id === arqueo?.id && turno &&
         <form onSubmit={guardar} className="space-y-3 border-t border-[var(--surface-border)] pt-4">
           <h3 className="font-semibold">Arqueo y cierre de turno</h3>
-          {turno.esperado_centavos !== arqueo.esperado_centavos && <p role="status" className={secundario}>El saldo cambió durante el arqueo. Antes de cerrar, cancela y vuelve a contar con el saldo actualizado.</p>}
+          <p>{arqueo.folio} · {arqueo.departamento} · {arqueo.cajero}</p>
+          <p className={secundario}>Apertura {fecha(arqueo.abierto_en)} · Preparación {fecha(arqueo.preparado_en)} · Duración <TiempoAbierto apertura={arqueo.abierto_en} hasta={arqueo.preparado_en} /></p>
+          <Metricas turno={arqueo} activo />
+          <p className={secundario}>Rectificaciones de recepción en efectivo {dinero(arqueo.rectificaciones_efectivo_centavos)} · {arqueo.cantidad_movimientos} recibos y movimientos asociados</p>
+          {turno.esperado_centavos !== arqueo.esperado_centavos && <p role="status" className={secundario}>El saldo cambió. Actualiza el resumen del corte y vuelve a contar.</p>}
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={porDenominaciones} onChange={e => setPorDenominaciones(e.target.checked)} />
             Contar billetes y monedas por denominación
@@ -285,17 +322,19 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
           </div>}
           {diferencia !== null && <div role="status" className="rounded-lg bg-emerald-500/10 p-3">
             <p>Contado <strong>{dinero(contado)}</strong></p>
-            <p>{diferenciaTexto(diferencia)} <strong>{dinero(Math.abs(diferencia))}</strong></p>
+            <p>{diferencia === 0 ? 'Caja cuadrada' : diferenciaTexto(diferencia) + ' de efectivo'} <strong>{dinero(Math.abs(diferencia))}</strong></p>
           </div>}
           <label className="block text-sm">
             {diferencia ? 'Observación de la diferencia (obligatoria)' : 'Observación (opcional)'}
             <textarea className="input-dark mt-1" maxLength={500} required={Boolean(diferencia)}
               value={nota} onChange={e => setNota(e.target.value)} />
           </label>
+          <p className={secundario}>Al confirmar se guardará el corte y se cerrará este turno. Para volver a cobrar efectivo, abre un turno nuevo.</p>
           <div className="flex flex-wrap gap-2">
-            <button type="submit" className={principal} disabled={ocupado || turno.esperado_centavos !== arqueo.esperado_centavos || diferencia === null || (diferencia !== 0 && !nota.trim())}>
+            <button type="submit" className={principal} disabled={ocupado || turno.esperado_centavos !== arqueo.esperado_centavos || diferencia === null || contado > 10000000000 || (diferencia !== 0 && !nota.trim())}>
               Guardar corte y cerrar turno
             </button>
+            <button type="button" className={boton} disabled={ocupado} onClick={iniciarArqueo}>Actualizar resumen del corte</button>
             <button type="button" className={boton} disabled={ocupado} onClick={() => setFormulario('')}>Cancelar</button>
           </div>
         </form>}
@@ -309,18 +348,60 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
         </div>
         <button type="button" className={boton} disabled={ocupado} onClick={() => verCortes()}>{cortes ? 'Consultar todos los cortes' : 'Consultar cortes'}</button>
       </div>
-      {cortes?.cortes.length === 0 && <p className={secundario}>Todavía no hay cortes registrados.</p>}
-      {cortes?.cortes.map(corte => <details key={corte.id} className="rounded-lg border border-[var(--surface-border)] p-3">
-        <summary className="cursor-pointer text-sm font-semibold">{corte.folio} · {corte.cajero} · {fecha(corte.cerrado_en)} · {diferenciaTexto(corte.diferencia_centavos)}</summary>
-        <div className="space-y-3 pt-3">
+      {cortes && <form className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); verCortes(); }}>
+        {[['desde', 'Cierre desde', 'date'], ['hasta', 'Cierre hasta', 'date'], ['titular', 'Titular', 'search']].map(([clave, etiqueta, tipo]) =>
+          <label key={clave} className="block text-sm">{etiqueta}
+            <input type={tipo} className="input-dark mt-1" maxLength={tipo === 'search' ? 200 : undefined} value={filtrosCorte[clave]}
+              onChange={e => setFiltrosCorte({ ...filtrosCorte, [clave]: e.target.value })} />
+          </label>
+        )}
+        <label className="block text-sm">Resultado
+          <select className="input-dark mt-1" value={filtrosCorte.resultado}
+            onChange={e => setFiltrosCorte({ ...filtrosCorte, resultado: e.target.value })}>
+            <option value="">Todos</option><option value="cuadrada">Caja cuadrada</option>
+            <option value="faltante">Faltante</option><option value="sobrante">Sobrante</option>
+          </select>
+        </label>
+        <button type="submit" className={boton} disabled={ocupado}>Filtrar cortes</button>
+      </form>}
+      {cargandoCortes && <p role="status" className={secundario}>Consultando cortes…</p>}
+      {errorCortes && <p role="alert" className={secundario}>{errorCortes}</p>}
+      {!cargandoCortes && !errorCortes && cortes?.cortes.length === 0 && <p className={secundario}>
+        {Object.keys(cortes.filtros).length ? 'No hay cortes para los filtros seleccionados.' : 'Todavía no hay cortes registrados.'}
+      </p>}
+      {!!cortes?.cortes.length && <div className="overflow-x-auto" role="region" aria-label="Historial de cortes" tabIndex={0}>
+        <table className="w-full min-w-[56rem] text-left text-sm">
+          <thead><tr>{['Folio', 'Titular', 'Apertura', 'Cierre', 'Esperado', 'Contado', 'Diferencia', 'Resultado', 'Acciones'].map(campo =>
+            <th key={campo} scope="col" className="p-2">{campo}</th>)}</tr></thead>
+          <tbody>{cortes.cortes.map(corte => <tr key={corte.id} className="border-t border-[var(--surface-border)]">
+            {[corte.folio, corte.cajero, fecha(corte.abierto_en), fecha(corte.cerrado_en), dinero(corte.esperado_centavos),
+              dinero(corte.contado_centavos), dinero(corte.diferencia_centavos), diferenciaTexto(corte.diferencia_centavos)].map((dato, indice) =>
+              <td key={indice} className="p-2">{dato}</td>)}
+            <td className="space-x-2 whitespace-nowrap p-2">
+              <button type="button" className={boton} onClick={() => setDetalleCorte(corte)}>Detalle</button>
+              <button type="button" className={boton} disabled={ocupado} onClick={() => descargarCorte(corte)}>PDF</button>
+            </td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+      {detalleCorte && (() => {
+        const corte = detalleCorte;
+        return <div className="space-y-3 rounded-lg border border-[var(--surface-border)] p-3">
+          <h3 className="font-semibold">Detalle de {corte.folio} · {corte.cajero}</h3>
+          {corte.historico_incompleto && <p className={secundario}>Corte histórico sin resumen congelado. Algunos datos se reconstruyen desde los registros disponibles.</p>}
+          <p className={secundario}>{corte.departamento || area.nombre} · Apertura {fecha(corte.abierto_en)} · Cierre {fecha(corte.cerrado_en)}</p>
+          {corte.periodo && <p className={secundario}>Periodo escolar {corte.periodo}</p>}
           <Metricas turno={corte} />
+          {corte.cantidad_movimientos != null && <p className={secundario}>Rectificaciones de recepción en efectivo {dinero(corte.rectificaciones_efectivo_centavos)} · {corte.cantidad_movimientos} recibos y movimientos asociados</p>}
           <p>Contado {dinero(corte.contado_centavos)} · {diferenciaTexto(corte.diferencia_centavos)} {dinero(Math.abs(corte.diferencia_centavos))}</p>
           {corte.nota_apertura && <p className={secundario}>Apertura · {corte.nota_apertura}</p>}
           {corte.nota_corte && <p className={secundario}>Corte · {corte.nota_corte}</p>}
           {corte.denominaciones && <p className={secundario}>{Object.entries(corte.denominaciones).map(([valor, cantidad]) => cantidad + ' × ' + dinero(Number(valor))).join(' · ') || 'Sin billetes ni monedas'}</p>}
           <button type="button" className={boton} disabled={ocupado} onClick={() => verMovimientos(corte)}>Ver movimientos de {corte.folio}</button>
-        </div>
-      </details>)}
+          <button type="button" className={boton} disabled={ocupado} onClick={() => descargarCorte(corte)}>Descargar PDF</button>
+          <button type="button" className={boton} onClick={() => setDetalleCorte(null)}>Cerrar detalle</button>
+        </div>;
+      })()}
       {cortes?.siguiente && <button type="button" className={boton} disabled={ocupado} onClick={() => verCortes(cortes.siguiente)}>Más cortes</button>}
     </section>
 

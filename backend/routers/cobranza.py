@@ -1,4 +1,6 @@
 from datetime import date, datetime, time, timedelta, timezone
+from hashlib import sha256
+import json
 import os
 import unicodedata
 from secrets import token_urlsafe
@@ -6,9 +8,10 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, SecretStr, ValidationError, field_validator
-from sqlalchemy import String, case, cast, func, literal, or_
+from sqlalchemy import BigInteger, String, case, cast, func, literal, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.attributes import set_committed_value
@@ -20,6 +23,7 @@ from models.cobranza import BeneficioCobro, ConceptoCobro, EventoCobranza, PagoS
 from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
 from services.auditoria import registrar as auditar, Recurso
+from services.corte_cobranza import generar_corte_pdf
 from services.recibo_cobranza import MEDIOS, generar_recibo_pdf, importe_con_letra
 from services.timezone import MEXICO_TZ, today_mx
 from services.rate_limit import clear_login_failures, ensure_login_not_locked, register_login_failure
@@ -1013,7 +1017,8 @@ class AperturaIn(BaseModel):
 
 
 class CierreIn(BaseModel):
-    esperado_centavos: int = Field(ge=0, strict=True)
+    esperado_centavos: int = Field(strict=True)
+    version_corte: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     contado_centavos: int | None = Field(default=None, ge=0, le=MAX_ARQUEO_CENTAVOS, strict=True)
     denominaciones: dict[int, int] | None = Field(default=None, max_length=len(DENOMINACIONES))
     nota: str | None = Field(default=None, max_length=500)
@@ -1048,6 +1053,8 @@ def _fecha_utc(valor):
 
 
 def _serializar_turno(db, turno):
+    if turno.corte_snapshot:
+        return turno.corte_snapshot["resumen"]
     efectivo, cantidad, transferencias, descuentos, exenciones = db.query(
         _suma(_importe_recibido("EFECTIVO")), func.count(PagoServicio.id),
         _suma(_importe_recibido("TRANSFERENCIA", turno.cerrado_en)),
@@ -1072,6 +1079,7 @@ def _serializar_turno(db, turno):
         "diferencia_centavos": turno.contado_centavos - esperado if turno.cerrado_en else None,
         "nota_apertura": turno.nota_apertura, "nota_corte": turno.nota_corte,
         "denominaciones": turno.denominaciones,
+        "historico_incompleto": bool(turno.cerrado_en),
     }
 
 
@@ -1094,15 +1102,36 @@ def caja_actual(dep_id: int, respuesta: Response, db: Session = Depends(get_db),
 
 
 @router.get("/{dep_id}/caja/cortes")
-def cortes_caja(dep_id: int, antes: int | None = Query(None, gt=0),
+def cortes_caja(dep_id: int, respuesta: Response, antes: int | None = Query(None, gt=0),
+                desde: date | None = None, hasta: date | None = None,
+                titular: str | None = Query(None, min_length=1, max_length=200),
+                resultado: Literal["cuadrada", "faltante", "sobrante"] | None = None,
                 db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     gestionar = _acceso(db, usuario, dep_id, consultar=True)
     consulta = db.query(TurnoCaja).filter(TurnoCaja.departamento_id == dep_id, TurnoCaja.cerrado_en.isnot(None))
     if not gestionar:
         consulta = consulta.filter_by(cajero_id=usuario.id)
+    if desde and hasta and desde > hasta:
+        raise HTTPException(422, "La fecha inicial es posterior a la final")
+    if desde:
+        consulta = consulta.filter(TurnoCaja.cerrado_en >= datetime.combine(desde, time.min, MEXICO_TZ))
+    if hasta and hasta < date.max:
+        consulta = consulta.filter(TurnoCaja.cerrado_en < datetime.combine(hasta + timedelta(days=1), time.min, MEXICO_TZ))
+    if titular:
+        consulta = consulta.filter(func.lower(TurnoCaja.cajero).contains(titular.strip().lower(), autoescape=True))
+    if resultado:
+        devuelto = db.query(func.coalesce(func.sum(EventoCobranza.importe_centavos), 0)).filter(
+            EventoCobranza.turno_id == TurnoCaja.id, EventoCobranza.tipo == "DEVOLUCION",
+        ).correlate(TurnoCaja).scalar_subquery()
+        diferencia = func.coalesce(
+            cast(TurnoCaja.corte_snapshot["resumen"]["diferencia_centavos"].as_string(), BigInteger),
+            TurnoCaja.contado_centavos - TurnoCaja.fondo_centavos - TurnoCaja.cobros_corte_centavos + devuelto,
+        )
+        consulta = consulta.filter({"cuadrada": diferencia == 0, "faltante": diferencia < 0, "sobrante": diferencia > 0}[resultado])
     if antes:
         consulta = consulta.filter(TurnoCaja.id < antes)
     filas = consulta.order_by(TurnoCaja.id.desc()).limit(21).all()
+    respuesta.headers["Cache-Control"] = "no-store"
     return {"cortes": [_serializar_turno(db, turno) for turno in filas[:20]],
             "siguiente": filas[19].id if len(filas) > 20 else None}
 
@@ -1140,20 +1169,31 @@ def _obtener_turno(db, dep_id, turno_id, usuario, gestionar=False):
 
 
 @router.get("/{dep_id}/caja/{turno_id}/movimientos")
-def movimientos_turno(dep_id: int, turno_id: int, antes: int | None = Query(None, gt=0),
+def movimientos_turno(dep_id: int, turno_id: int, respuesta: Response, antes: int | None = Query(None, gt=0),
+                      al_cierre: bool = False,
                       db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     gestionar = _acceso(db, usuario, dep_id, consultar=True)
-    _obtener_turno(db, dep_id, turno_id, usuario, gestionar)
+    turno = _obtener_turno(db, dep_id, turno_id, usuario, gestionar)
+    respuesta.headers["Cache-Control"] = "no-store"
+    if al_cierre and turno.corte_snapshot:
+        movimientos = turno.corte_snapshot["movimientos"]
+        filas = [p for p in movimientos["recibos"] if antes is None or p["id"] < antes][:31]
+        return {**movimientos, "recibos": filas[:30], "siguiente": filas[29]["id"] if len(filas) > 30 else None}
     consulta = db.query(PagoServicio).filter_by(departamento_id=dep_id, turno_id=turno_id)
     if antes:
         consulta = consulta.filter(PagoServicio.id < antes)
     filas = consulta.order_by(PagoServicio.id.desc()).limit(31).all()
+    return {**_movimientos_corte(db, turno_id, [_recibo(pago) for pago in filas[:30]]),
+            "siguiente": filas[29].id if len(filas) > 30 else None}
+
+
+def _movimientos_corte(db, turno_id, recibos):
     devoluciones = db.query(EventoCobranza).filter_by(turno_id=turno_id, tipo="DEVOLUCION").order_by(EventoCobranza.id).all()
     pagos_rectificados = or_(
         (PagoServicio.medio == "EFECTIVO") & _recepcion_rectificada("EFECTIVO"),
         (PagoServicio.medio == "TRANSFERENCIA") & _recepcion_rectificada("TRANSFERENCIA"),
     )
-    rectificaciones = db.query(EventoCobranza, PagoServicio.importe_centavos).join(
+    rectificaciones = db.query(EventoCobranza, PagoServicio.importe_centavos, PagoServicio.medio).join(
         PagoServicio, PagoServicio.id == EventoCobranza.pago_id,
     ).filter(
         PagoServicio.turno_id == turno_id, pagos_rectificados,
@@ -1162,13 +1202,61 @@ def movimientos_turno(dep_id: int, turno_id: int, antes: int | None = Query(None
             (EventoCobranza.tipo == "AUTORIZACION") & ~_existe_evento("RECTIFICACION"),
         ),
     ).order_by(EventoCobranza.id).all()
-    return {"recibos": [_recibo(pago) for pago in filas[:30]],
+    return {"recibos": recibos,
             "rectificaciones": [{"id": e.id, "folio": f"CJ-{e.pago_id:08d}", "fecha": _fecha_utc(e.fecha),
-                                 "tipo": e.tipo, "importe_centavos": importe, "usuario": e.usuario}
-                                for e, importe in rectificaciones],
+                                 "tipo": e.tipo, "medio": medio, "importe_centavos": importe, "usuario": e.usuario}
+                                for e, importe, medio in rectificaciones],
             "devoluciones": [{"id": e.id, "folio": f"CJ-{e.pago_id:08d}", "fecha": _fecha_utc(e.fecha), "motivo": e.motivo,
-                              "importe_centavos": e.importe_centavos, "usuario": e.usuario} for e in devoluciones],
-            "siguiente": filas[29].id if len(filas) > 30 else None}
+                              "importe_centavos": e.importe_centavos, "usuario": e.usuario} for e in devoluciones]}
+
+
+def _composicion_corte(db, turno):
+    resumen = _serializar_turno(db, turno)
+    pagos = db.query(PagoServicio).filter_by(turno_id=turno.id).order_by(PagoServicio.id.desc()).all()
+    campos = ("id", "folio", "fecha", "concepto", "medio", "importe_centavos", "estado", "periodo")
+    recibos = [{campo: recibo[campo] for campo in campos} for recibo in map(_recibo, pagos)]
+    movimientos = _movimientos_corte(db, turno.id, recibos)
+    periodos = {pago.periodo for pago in pagos if pago.periodo}
+    resumen.update(
+        departamento=db.get(Departamento, turno.departamento_id).nombre,
+        periodo=next(iter(periodos)) if len(periodos) == 1 and all(p.periodo for p in pagos) else None,
+        rectificaciones_efectivo_centavos=sum(e["importe_centavos"] for e in movimientos["rectificaciones"] if e["medio"] == "EFECTIVO"),
+        cantidad_movimientos=sum(len(filas) for filas in movimientos.values()),
+    )
+    eventos = db.query(EventoCobranza.id).filter(or_(
+        EventoCobranza.turno_id == turno.id,
+        EventoCobranza.pago_id.in_(db.query(PagoServicio.id).filter_by(turno_id=turno.id)),
+    )).order_by(EventoCobranza.id).all()
+    composicion = jsonable_encoder({"resumen": resumen, "movimientos": movimientos,
+                                   "eventos": [fila.id for fila in eventos]})
+    version = sha256(json.dumps(composicion, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    composicion["resumen"]["version_corte"] = version
+    return composicion
+
+
+@router.get("/{dep_id}/caja/{turno_id}/preparar-corte")
+def preparar_corte(dep_id: int, turno_id: int, respuesta: Response, db: Session = Depends(get_db),
+                   usuario: Usuario = Depends(get_current_user)):
+    _bloquear_caja(db, usuario, dep_id, operar=True)
+    turno = _obtener_turno(db, dep_id, turno_id, usuario)
+    if turno.cerrado_en:
+        raise HTTPException(409, "El turno ya tiene un corte registrado")
+    respuesta.headers["Cache-Control"] = "no-store"
+    return {**_composicion_corte(db, turno)["resumen"], "preparado_en": datetime.now(timezone.utc)}
+
+
+@router.get("/{dep_id}/caja/{turno_id}/corte.pdf")
+def descargar_corte(dep_id: int, turno_id: int, db: Session = Depends(get_db),
+                    usuario: Usuario = Depends(get_current_user)):
+    gestionar = _acceso(db, usuario, dep_id, consultar=True)
+    turno = _obtener_turno(db, dep_id, turno_id, usuario, gestionar)
+    if not turno.cerrado_en:
+        raise HTTPException(404, "El turno todavía no tiene un corte")
+    resumen = _serializar_turno(db, turno)
+    return Response(generar_corte_pdf(resumen), media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="Corte_{resumen["folio"]}.pdf"',
+        "Cache-Control": "private, no-store",
+    })
 
 
 @router.post("/{dep_id}/caja/{turno_id}/cerrar")
@@ -1189,13 +1277,17 @@ def cerrar_caja(dep_id: int, turno_id: int, data: CierreIn,
     if contado is None or contado > MAX_ARQUEO_CENTAVOS:
         raise HTTPException(422, "Captura un total contado válido")
     nota = (data.nota or "").strip() or None
-    resumen = _serializar_turno(db, turno)
-    if resumen["esperado_centavos"] != data.esperado_centavos:
-        raise HTTPException(409, "El efectivo esperado cambió. Revisa los movimientos y vuelve a contar.")
     if turno.cerrado_en:
+        resumen = _serializar_turno(db, turno)
+        if (resumen.get("version_corte"), resumen["esperado_centavos"]) != (data.version_corte, data.esperado_centavos):
+            raise HTTPException(409, "El turno ya tiene un corte registrado")
         if (contado, denominaciones, nota) != (turno.contado_centavos, turno.denominaciones, turno.nota_corte):
             raise HTTPException(409, "El turno ya tiene un corte registrado")
         return resumen
+    composicion = _composicion_corte(db, turno)
+    resumen = composicion["resumen"]
+    if (resumen["version_corte"], resumen["esperado_centavos"]) != (data.version_corte, data.esperado_centavos):
+        raise HTTPException(409, "Cambió el contenido del corte o falta su preparación. Actualiza y vuelve a confirmar.")
     if contado != data.esperado_centavos and not nota:
         raise HTTPException(422, "Anota la diferencia encontrada durante el arqueo")
     turno.cobros_corte_centavos = resumen["cobros_centavos"]
@@ -1204,6 +1296,9 @@ def cerrar_caja(dep_id: int, turno_id: int, data: CierreIn,
     turno.nota_corte = nota
     turno.denominaciones = denominaciones
     turno.cerrado_en = datetime.now(timezone.utc)
+    resumen.update(cerrado_en=turno.cerrado_en.isoformat(), contado_centavos=contado,
+                   diferencia_centavos=contado - resumen["esperado_centavos"], nota_corte=nota, denominaciones=denominaciones)
+    turno.corte_snapshot = composicion
     db.commit()
     return _serializar_turno(db, turno)
 

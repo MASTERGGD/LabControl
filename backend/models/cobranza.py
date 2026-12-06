@@ -59,6 +59,7 @@ class TurnoCaja(Base):
     contado_centavos = Column(BigInteger, nullable=True)
     nota_corte = Column(String(500), nullable=True)
     denominaciones = Column(JSON, nullable=True)
+    corte_snapshot = Column(JSON, nullable=True)
 
 
 class BeneficioCobro(Base):

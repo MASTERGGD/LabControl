@@ -345,6 +345,7 @@ def test_control_caja_reconcilia_y_conserva_el_corte(db, monkeypatch, admin_user
         cierre = {"esperado_centavos": 15000, "denominaciones": {"10000": 1}}
         assert client.post(base_turno + "/cerrar", json=cierre).status_code == 403
         actor = cajero
+        cierre["version_corte"] = client.get(base_turno + "/preparar-corte").json()["version_corte"]
         assert client.post(base_turno + "/cerrar", json={**cierre, "esperado_centavos": 50000}).status_code == 409
         assert client.post(base_turno + "/cerrar", json=cierre).status_code == 422
         cierre["nota"] = "Diferencia observada durante el conteo"
@@ -592,6 +593,7 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         }).status_code == 200
         cierre = ruta + f"/caja/{turno['id']}/cerrar"
         arqueo = {"esperado_centavos": 124500, "contado_centavos": 124500}
+        arqueo["version_corte"] = client.get(cierre.replace("/cerrar", "/preparar-corte")).json()["version_corte"]
         corte = client.post(cierre, json=arqueo).json()
         actor = responsable
         assert client.post(segundo_url + "/eventos/autorizar", json=nota).status_code == 200
@@ -604,6 +606,7 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert "insuficiente" in rechazo.json()["detail"]
         assert client.post(ruta + f"/caja/{sin_efectivo['id']}/cerrar", json={
             "esperado_centavos": 0, "contado_centavos": 0,
+            "version_corte": client.get(ruta + f"/caja/{sin_efectivo['id']}/preparar-corte").json()["version_corte"],
         }).status_code == 200
         siguiente = client.post(ruta + "/caja/abrir", json={"operacion": str(uuid4())}).json()
         db.get(TurnoCaja, siguiente["id"]).fondo_centavos = 50000
@@ -670,6 +673,7 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert client.get(ruta + "/caja").json()["turno"]["esperado_centavos"] == 25500
         segundo_cierre = ruta + f"/caja/{siguiente['id']}/cerrar"
         conteo = {"esperado_centavos": 25500, "contado_centavos": 25500}
+        conteo["version_corte"] = client.get(segundo_cierre.replace("/cerrar", "/preparar-corte")).json()["version_corte"]
         segundo_corte = client.post(segundo_cierre, json=conteo).json()
         assert segundo_corte["transferencias_centavos"] == 35000
         assert segundo_corte["esperado_centavos"] == 25500
@@ -719,6 +723,7 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert client.post(url_incidencia + "/eventos/devolver", json=nota).status_code == 409
         assert client.post(ruta + f"/caja/{turno_incidencia['id']}/cerrar", json={
             "esperado_centavos": 0, "contado_centavos": 0,
+            "version_corte": client.get(ruta + f"/caja/{turno_incidencia['id']}/preparar-corte").json()["version_corte"],
         }).json()["diferencia_centavos"] == 0
         actor = SimpleNamespace(rol=RolUsuario.SUPER_ADMIN)
         cambiar_responsable = f"/departamentos/{area.id}/responsable"

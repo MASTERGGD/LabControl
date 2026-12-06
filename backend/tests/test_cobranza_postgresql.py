@@ -212,6 +212,7 @@ def test_ciclo_real_de_sesion_y_caja_entre_jornadas(caja_pg, monkeypatch):
         assert client.post(ruta + "/caja/abrir", headers=supervisar, json={"operacion": str(uuid4())}).status_code == 403
         cierre = f"{ruta}/caja/{turno}/cerrar"
         arqueo = {"esperado_centavos": 55000, "contado_centavos": 55000}
+        arqueo["version_corte"] = client.get(cierre.replace("/cerrar", "/preparar-corte"), headers=identidad).json()["version_corte"]
         assert client.post(cierre, headers=supervisar, json=arqueo).status_code == 403
         assert client.post(cierre, headers=identidad, json=arqueo).status_code == 200
         assert estado(client, identidad)["ultimo_corte"]["id"] == turno
@@ -237,6 +238,98 @@ def _en_paralelo(primera, segunda):
         return tuple(tarea.result(timeout=25) for tarea in tareas)
 
 
+@pytest.mark.parametrize(("contado", "resultado"), [(0, "cuadrada"), (30000, "sobrante"), (15000, "faltante")])
+def test_corte_confirmado_pdf_e_historial(caja_pg, contado, resultado):
+    client, ruta, _, caja, suplente, admin, alumno, concepto = caja_pg
+    identidad = _para(caja)
+    apertura = _abrir(client, ruta, caja).json()
+    path = f"{ruta}/caja/{apertura['id']}"
+    if resultado != "cuadrada":
+        cobro = client.post(ruta + "/pagos", headers=identidad, json={
+            "operacion": str(uuid4()), "alumno_id": alumno, "concepto_id": concepto,
+            "turno_id": apertura["id"], "medio": "EFECTIVO", "importe_centavos": 27500, "recibido_centavos": 27500,
+        })
+        assert cobro.status_code == 200, cobro.text
+    preparar = client.get(path + "/preparar-corte", headers=identidad)
+    assert preparar.status_code == 200, preparar.text
+    resumen = preparar.json()
+    datos = {"esperado_centavos": resumen["esperado_centavos"], "version_corte": resumen["version_corte"],
+             "contado_centavos": contado}
+    assert client.post(path + "/cerrar", headers=identidad, json={**datos, "contado_centavos": -1}).status_code == 422
+    assert client.post(path + "/cerrar", headers=identidad, json={**datos, "version_corte": None}).status_code == 409
+    if resultado != "cuadrada":
+        assert client.post(path + "/cerrar", headers=identidad, json=datos).status_code == 422
+        datos["nota"] = "Diferencia sintética registrada"
+    primero, segundo = _en_paralelo(
+        lambda: client.post(path + "/cerrar", headers=identidad, json=datos),
+        lambda: client.post(path + "/cerrar", headers=identidad, json=datos),
+    )
+    assert primero.status_code == segundo.status_code == 200, (primero.text, segundo.text)
+    assert primero.json() == segundo.json()
+    corte = primero.json()
+    assert corte["diferencia_centavos"] == contado - resumen["esperado_centavos"]
+    assert (corte["fondo_centavos"], corte["recibos"]) == (0, 0 if resultado == "cuadrada" else 1)
+    assert client.get(path + "/corte.pdf", headers=_para(suplente)).status_code == 404
+    fecha_cierre = today_mx().isoformat()
+    for perfil in (identidad, _para(admin)):
+        historial = client.get(ruta + "/caja/cortes", headers=perfil,
+                               params={"resultado": resultado, "desde": fecha_cierre, "hasta": fecha_cierre, "titular": "Caja"})
+        assert historial.status_code == 200, historial.text
+        assert historial.json()["cortes"] == [corte]
+        pdf = client.get(path + "/corte.pdf", headers=perfil)
+        assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+        assert corte["folio"] in pdf.headers["content-disposition"]
+    assert _abrir(client, ruta, caja).json()["id"] != apertura["id"]
+
+
+def test_corte_rechaza_cambios_en_operaciones_con_o_sin_cambio_de_efectivo(caja_pg):
+    client, ruta, _, caja, _, _, alumno, concepto = caja_pg
+    identidad = _para(caja)
+    turno = _abrir(client, ruta, caja).json()["id"]
+    path = f"{ruta}/caja/{turno}"
+
+    def preparar():
+        return client.get(path + "/preparar-corte", headers=identidad).json()
+
+    def cobrar(**datos):
+        return client.post(ruta + "/pagos", headers=identidad, json={
+            "operacion": str(uuid4()), "alumno_id": alumno, "concepto_id": concepto, "turno_id": turno,
+            "importe_centavos": 27500, **datos,
+        })
+
+    for medio, datos in (
+        ("TRANSFERENCIA", {"transferido_centavos": 27500, "referencia": "TRANSFERENCIA-ENSAYO", "transferencia_verificada": True}),
+        ("EFECTIVO", {"recibido_centavos": 27500}),
+    ):
+        antes = preparar()
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            alta = executor.submit(cobrar, medio=medio, **datos).result(timeout=25)
+        assert alta.status_code == 200, alta.text
+        despues = preparar()
+        assert despues["version_corte"] != antes["version_corte"]
+        assert despues["esperado_centavos"] == antes["esperado_centavos"] + (27500 if medio == "EFECTIVO" else 0)
+        stale = client.post(path + "/cerrar", headers=identidad, json={
+            "version_corte": antes["version_corte"], "esperado_centavos": antes["esperado_centavos"],
+            "contado_centavos": antes["esperado_centavos"],
+        })
+        assert stale.status_code == 409, stale.text
+    assert client.get(ruta + "/caja", headers=identidad).json()["turno"]["id"] == turno
+    resumen = preparar()
+    ingreso, cierre = _en_paralelo(
+        lambda: cobrar(medio="TRANSFERENCIA", transferido_centavos=27500,
+                       referencia="TRANSFERENCIA-SIMULTANEA", transferencia_verificada=True),
+        lambda: client.post(path + "/cerrar", headers=identidad, json={
+            "version_corte": resumen["version_corte"], "esperado_centavos": resumen["esperado_centavos"],
+            "contado_centavos": resumen["esperado_centavos"],
+        }),
+    )
+    assert sorted([ingreso.status_code, cierre.status_code]) == [200, 409]
+    if cierre.status_code == 200:
+        assert cierre.json()["transferencias_centavos"] == 27500
+    else:
+        assert preparar()["transferencias_centavos"] == 55000
+
+
 def test_aperturas_simultaneas_y_titularidad(caja_pg):
     client, ruta, _, caja, suplente, _, _, _ = caja_pg
     primero, segundo = _en_paralelo(
@@ -248,6 +341,7 @@ def test_aperturas_simultaneas_y_titularidad(caja_pg):
     assert client.get(ruta + "/caja", headers=_para(otra)).json()["ocupada"] is True
     cierre = f"{ruta}/caja/{turno['id']}/cerrar"
     conteo = {"esperado_centavos": 0, "contado_centavos": 0}
+    conteo["version_corte"] = client.get(cierre.replace("/cerrar", "/preparar-corte"), headers=_para(titular)).json()["version_corte"]
     assert client.post(cierre, headers=_para(otra), json=conteo).status_code == 404
     assert client.post(cierre, headers=_para(titular), json=conteo).status_code == 200
 
@@ -270,6 +364,7 @@ def test_apertura_se_serializa_con_cambio_de_acceso(caja_pg, cambio):
         assert turno["id"] == apertura.json()["id"]
         assert client.post(f"{ruta}/caja/{turno['id']}/cerrar", headers=_para(caja), json={
             "esperado_centavos": 0, "contado_centavos": 0,
+            "version_corte": client.get(f"{ruta}/caja/{turno['id']}/preparar-corte", headers=_para(caja)).json()["version_corte"],
         }).status_code == 200
     else:
         assert mutacion.status_code == 200, mutacion.text
@@ -301,6 +396,7 @@ def test_cobros_y_devoluciones_concurrentes_conservan_corte(caja_pg):
     assert uno.json()["cambio_centavos"] == 22500
     conteo = {"esperado_centavos": 27500, "contado_centavos": 27500}
     corte_ruta = f"{ruta}/caja/{turno}/cerrar"
+    conteo["version_corte"] = client.get(corte_ruta.replace("/cerrar", "/preparar-corte"), headers=headers).json()["version_corte"]
     corte = client.post(corte_ruta, headers=headers, json=conteo)
     assert corte.status_code == 200, corte.text
 
