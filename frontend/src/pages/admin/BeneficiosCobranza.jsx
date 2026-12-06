@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import api from '../../hooks/useApi';
+import ExportarConsultaCobranza from './ExportarConsultaCobranza';
 import { todayISOInMexico } from '../../utils/timezone';
 
 const boton = 'rounded-lg border border-[var(--surface-border)] px-3 py-2 text-sm font-semibold';
+const filtrosCatalogo = { administrar: true };
+const consultarCatalogo = base => api.get(base + '/beneficios', { params: { ...filtrosCatalogo, exportable: true } });
 const baseForm = () => ({ concepto_id: '', clave: '', nombre: '', porcentaje: '', variable: false,
   area_responsable: 'Servicios Escolares', requisitos: '', inicio: todayISOInMexico(), fin: '', activo: true });
 
@@ -15,14 +18,19 @@ export function puntosBase(valor) {
 
 export default function BeneficiosCobranza({ base, conceptos }) {
   const [beneficios, setBeneficios] = useState([]);
+  const [version, setVersion] = useState(null);
   const [modelos, setModelos] = useState([]);
   const [formulario, setFormulario] = useState(null);
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
   useEffect(() => {
     let vigente = true;
-    api.get(base + '/beneficios', { params: { administrar: true } }).then(({ data }) => {
-      if (vigente) setBeneficios(data);
+    setVersion(null);
+    consultarCatalogo(base).then(({ data }) => {
+      if (vigente) {
+        setBeneficios(data.registros ?? data);
+        setVersion(data.version_consulta);
+      }
     }).catch(() => { if (vigente) setError('No se pudo consultar el catálogo de beneficios.'); });
     api.get(base + '/beneficios/modelos').then(({ data }) => {
       if (vigente && Array.isArray(data)) setModelos(data);
@@ -43,6 +51,11 @@ export default function BeneficiosCobranza({ base, conceptos }) {
       const { data } = id ? await api.put(base + '/beneficios/' + id, payload) : await api.post(base + '/beneficios', payload);
       setBeneficios(prev => id ? prev.map(b => b.id === id ? data : b) : [...prev, data]);
       setFormulario(null);
+      setVersion(null);
+      await consultarCatalogo(base).then(({ data: catalogo }) => {
+        setBeneficios(catalogo.registros ?? catalogo);
+        setVersion(catalogo.version_consulta);
+      }).catch(() => setError('El beneficio se guardó. Vuelve a abrir el catálogo para actualizar la consulta.'));
     } catch (e) {
       const detalle = e.response?.data?.detail;
       setError(typeof detalle === 'string' ? detalle : 'No se pudo guardar el beneficio.');
@@ -54,6 +67,8 @@ export default function BeneficiosCobranza({ base, conceptos }) {
   return <section className="space-y-4 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-4">
     <header className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-lg font-semibold">Beneficios institucionales</h2>
+      <ExportarConsultaCobranza ruta={base + '/beneficios'} nombre="Cobranza_beneficios"
+        filtros={filtrosCatalogo} version={version} deshabilitado={ocupado} />
       <button type="button" className={boton + ' bg-emerald-700 text-white'} onClick={() => setFormulario(baseForm())}>Nuevo beneficio</button>
     </header>
     {error && <p role="alert">{error}</p>}

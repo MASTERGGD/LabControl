@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '../../hooks/useApi';
 import { dinero, fecha } from '../../utils/presentacionSiga';
+import ExportarConsultaCobranza, { descargarConsulta } from './ExportarConsultaCobranza';
 
 const vistas = { resumen: 'Resumen', conceptos: 'Conceptos', areas: 'Áreas', cortes: 'Cortes de caja',
   cancelaciones: 'Cancelaciones y devoluciones', beneficios: 'Becas y descuentos' };
@@ -145,17 +146,7 @@ export default function ReportesCobranza({ base, periodos, periodoSeleccionado }
   }
 
   function guardar(ruta, nombre, params) {
-    return ejecutar(async () => {
-      const { data } = await api.get(ruta, { params, responseType: 'blob' });
-      const url = URL.createObjectURL(data);
-      const enlace = document.createElement('a');
-      enlace.href = url;
-      enlace.download = nombre;
-      document.body.append(enlace);
-      enlace.click();
-      enlace.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    });
+    return ejecutar(() => descargarConsulta(ruta, nombre, params));
   }
 
   function consultarCorte(corte, antes) {
@@ -207,12 +198,8 @@ export default function ReportesCobranza({ base, periodos, periodoSeleccionado }
           <div><h2 className="text-lg font-semibold">{reporte.titulo}</h2>
             <p className={nota}>{reporte.departamento} · Alcance {reporte.alcance.toLowerCase()}</p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={boton} disabled={ocupado}
-              onClick={() => guardar(base + '/reportes', 'Cobranza_' + vista + '.xlsx', { ...consulta, version: reporte.version, formato: 'excel' })}>Exportar Excel</button>
-            <button type="button" className={boton} disabled={ocupado}
-              onClick={() => guardar(base + '/reportes', 'Cobranza_' + vista + '.pdf', { ...consulta, version: reporte.version, formato: 'pdf' })}>Exportar PDF</button>
-          </div>
+          <ExportarConsultaCobranza ruta={base + '/reportes'} nombre={'Cobranza_' + vista}
+            filtros={consulta} version={reporte.version} deshabilitado={ocupado} />
         </div>
         <p className={nota}>{Object.entries(reporte.filtros).map(([k, v]) => k + ' · ' + v).join('  |  ')}</p>
         {reporte.notas.map(texto => <p key={texto} className={nota}>{texto}</p>)}

@@ -11,6 +11,7 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ### Inventario breve de trabajos locales
 
+- La rama `codex/cobranza-exportaciones-operativas` contiene la Etapa 5.1 preparada sobre `2f1dcbf` y su documentación `19922db`. Las seis consultas ofrecen PDF y Excel mediante las rutas y permisos existentes. Pasaron las pruebas dirigidas y la compilación. La promoción a `codex/demo-railway` queda pendiente de autorización.
 - Integrados por ascendencia: `codex/cobranza-release-01`, `codex/expediente-tutorado`, `codex/publicar-reportes-recibidos` y el commit del worktree de observaciones de recibo. La referencia local antigua de `codex/demo-railway` queda sustituida como base de trabajo por la versión remota verificada.
 - Pendientes de selección: las ramas de clase actual, historial de clases, Mis pendientes y reservaciones contienen parches que Git no reconoce como equivalentes a la base estable. Verificar cada funcionalidad por separado antes de incorporarla. El árbol principal también contiene cambios locales de distintos módulos.
 - Los archivos de trabajo, pruebas auxiliares y salidas locales se conservan aparte. No se confirmó ningún cambio adicional como duplicado u obsoleto con evidencia suficiente para retirarlo.

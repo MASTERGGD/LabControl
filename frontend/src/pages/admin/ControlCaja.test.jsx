@@ -100,11 +100,11 @@ test('consulta el historial, filtra el resultado y abre los movimientos congelad
       resultado.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await act(async () => host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
-    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/caja/cortes', { params: { resultado: 'cuadrada' } });
+    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/caja/cortes', { params: { resultado: 'cuadrada', exportable: true } });
     await act(async () => boton('Detalle').click());
     expect(boton('Descargar PDF')).toBeDefined();
     await act(async () => boton('Ver movimientos de TC-000007').click());
-    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/caja/7/movimientos', { params: { al_cierre: true } });
+    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/caja/7/movimientos', { params: { al_cierre: true, exportable: true } });
     expect(api.post).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());

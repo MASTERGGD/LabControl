@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import api from '../../hooks/useApi';
+import ExportarConsultaCobranza from './ExportarConsultaCobranza';
 import { dinero, fecha } from '../../utils/presentacionSiga';
 import { EstadoSiga } from '../../components/ControlesSiga';
 import { IconoSiga } from '../../components/IconoSiga';
@@ -172,8 +173,9 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
     setCargandoCortes(true);
     setErrorCortes('');
     try {
-      const { data } = await api.get(base + '/caja/cortes', { params: antes ? { ...filtros, antes } : filtros });
-      setCortes(prev => ({ ...data, filtros, cortes: antes ? [...prev.cortes, ...data.cortes] : data.cortes }));
+      const { data } = await api.get(base + '/caja/cortes', { params: { ...filtros, ...(antes && { antes }), exportable: true } });
+      setCortes(prev => ({ ...data, filtros, version_consulta: antes ? prev.version_consulta : data.version_consulta,
+        cortes: antes ? [...prev.cortes, ...data.cortes] : data.cortes }));
       if (!antes) setDetalleCorte(null);
     } catch (e) {
       const detalle = e.response?.data?.detail;
@@ -197,9 +199,10 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
 
   const verMovimientos = (seleccion, antes = null) => ejecutar(async () => {
     const { data } = await api.get(base + '/caja/' + seleccion.id + '/movimientos', {
-      params: { ...(antes ? { antes } : {}), ...(seleccion.cerrado_en ? { al_cierre: true } : {}) },
+      params: { ...(antes ? { antes } : {}), ...(seleccion.cerrado_en ? { al_cierre: true } : {}), exportable: true },
     });
-    setMovimientos(prev => ({ ...data, turno: seleccion, recibos: antes ? [...prev.recibos, ...data.recibos] : data.recibos }));
+    setMovimientos(prev => ({ ...data, turno: seleccion, version_consulta: antes ? prev.version_consulta : data.version_consulta,
+      recibos: antes ? [...prev.recibos, ...data.recibos] : data.recibos }));
   });
 
   const iniciarArqueo = () => ejecutar(async () => {
@@ -347,6 +350,8 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
           {(area.gestionar || area.consulta_departamental) && <p className={secundario}>Consulta el historial de cierres de caja</p>}
         </div>
         <button type="button" className={boton} disabled={ocupado} onClick={() => verCortes()}>{cortes ? 'Consultar todos los cortes' : 'Consultar cortes'}</button>
+        <ExportarConsultaCobranza ruta={base + '/caja/cortes'} nombre="Cobranza_cortes"
+          filtros={cortes?.filtros} version={cortes?.version_consulta} deshabilitado={ocupado} />
       </div>
       {cortes && <form className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); verCortes(); }}>
         {[['desde', 'Cierre desde', 'date'], ['hasta', 'Cierre hasta', 'date'], ['titular', 'Titular', 'search']].map(([clave, etiqueta, tipo]) =>
@@ -408,6 +413,8 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
     {movimientos && <section className={panel} aria-label="Movimientos del turno">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Movimientos de {movimientos.turno.folio}</h2>
+        <ExportarConsultaCobranza ruta={base + '/caja/' + movimientos.turno.id + '/movimientos'} nombre="Cobranza_movimientos"
+          filtros={movimientos.turno.cerrado_en ? { al_cierre: true } : {}} version={movimientos.version_consulta} deshabilitado={ocupado} />
         <button type="button" className={boton} onClick={() => setMovimientos(null)}>Cerrar movimientos</button>
       </header>
       {movimientos.recibos.length === 0 && <p className={secundario}>Este turno aún no tiene cobros.</p>}

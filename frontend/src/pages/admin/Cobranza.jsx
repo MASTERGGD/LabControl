@@ -1,6 +1,7 @@
 import BeneficiosCobranza, { puntosBase } from './BeneficiosCobranza';
 import ControlCaja, { AperturaCaja } from './ControlCaja';
 import ReportesCobranza from './ReportesCobranza';
+import ExportarConsultaCobranza from './ExportarConsultaCobranza';
 import { IconoSiga as Icono } from '../../components/IconoSiga';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -283,7 +284,7 @@ function Recibo({ recibo, descargar, imprimir, ocupado, iniciarOtro, irAlHistori
   </section>;
 }
 
-function Tabulador({ base, conceptos, departamentos, actualizar }) {
+function Tabulador({ base, conceptos, departamentos, actualizar, version }) {
   const [busqueda, setBusqueda] = useState('');
   const [area, setArea] = useState('');
   const [estado, setEstado] = useState('');
@@ -337,7 +338,7 @@ function Tabulador({ base, conceptos, departamentos, actualizar }) {
       }
       setConfirmacion(modo === 'tarifa' ? 'Tarifa guardada.' : 'Concepto guardado.');
       dialogo.current.close();
-      const { data } = await api.get(ruta);
+      const { data } = await api.get(ruta, { params: { exportable: true } });
       actualizar(data);
     } catch (e) {
       const detalle = e.response?.data?.detail;
@@ -350,7 +351,12 @@ function Tabulador({ base, conceptos, departamentos, actualizar }) {
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div><h2 className="text-lg font-bold">Tabulador institucional</h2>
         <p className="text-sm text-[color:var(--text-secondary)]">Servicios y tarifas autorizadas</p></div>
-      <button type="button" className={botonPrincipal} onClick={() => empezar('nuevo')}>Nuevo concepto</button>
+      <div className="flex flex-wrap gap-2">
+        <ExportarConsultaCobranza ruta={base + '/conceptos'} nombre="Cobranza_tabulador"
+          filtros={Object.fromEntries(Object.entries({ q: busqueda.trim(), area, estado }).filter(([, valor]) => valor))}
+          version={version} deshabilitado={ocupado} />
+        <button type="button" className={botonPrincipal} onClick={() => empezar('nuevo')}>Nuevo concepto</button>
+      </div>
     </div>
     <Indicadores filas={[
       ['servicio', 'Conceptos registrados', conceptos.length],
@@ -488,6 +494,11 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
   const [errorCaja, setErrorCaja] = useState(false);
   const [vista, setVista] = useState(() => area.puede_operar !== false && leerOperacion(claveOperacion) ? 'pago' : vistaInicial);
   const [conceptos, setConceptos] = useState([]);
+  const [versionConceptos, setVersionConceptos] = useState(null);
+  const actualizarConceptos = useCallback(data => {
+    setConceptos(data.registros ?? data);
+    setVersionConceptos(data.version_consulta ?? null);
+  }, []);
   const [departamentos, setDepartamentos] = useState(null);
   const [busqueda, setBusqueda] = useState('');
   const [resultado, setResultado] = useState(null);
@@ -527,6 +538,7 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
   const selectorMedio = useRef(null);
   const ayudaEfectivo = useId();
   const [historial, setHistorial] = useState([]);
+  const [exportacionHistorial, setExportacionHistorial] = useState(null);
   const tablaHistorial = useRef(null);
   const [resumenHistorial, setResumenHistorial] = useState(null);
   const [conceptosHistorial, setConceptosHistorial] = useState([]);
@@ -677,13 +689,13 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
   useEffect(() => {
     if (area.puede_operar === false && !area.gestionar) return;
     let activa = true;
-    api.get(base + '/conceptos').then(({ data }) => {
-      if (activa) setConceptos(data);
+    api.get(base + '/conceptos', area.gestionar ? { params: { exportable: true } } : undefined).then(({ data }) => {
+      if (activa) actualizarConceptos(data);
     }).catch(() => {
       if (activa) setError('No se pudo cargar el tabulador.');
     });
     return () => { activa = false; };
-  }, [base, area.puede_operar, area.gestionar]);
+  }, [base, area.puede_operar, area.gestionar, actualizarConceptos]);
 
   useEffect(() => {
     if (!area.gestionar || vista !== 'tabulador') return;
@@ -827,9 +839,8 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
       delete params.cajero;
       params[tipo === '#' ? 'cajero_id' : 'cajero'] = valor;
     }
-    params.pagina = pagina;
-    params.por_pagina = tamano;
-    const { data } = await api.get(base + '/pagos', { params });
+    const { data } = await api.get(base + '/pagos', { params: { ...params, pagina, por_pagina: tamano, exportable: true } });
+    setExportacionHistorial({ filtros: params, version: data.version_consulta });
     setResumenHistorial({ ...(data.resumen ?? resumenVacio), beneficios: data.beneficios, ingresos: data.ingresos, vigencia: data.vigencia });
     setFiltrosAplicados(criterios);
     setHistorial(data.recibos);
@@ -908,8 +919,9 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
   };
 
   const consultarCancelaciones = async (estado = estadoSolicitud, antes) => {
-    const { data } = await api.get(base + '/cancelaciones', { params: { estado, ...(antes && { antes }) } });
-    setBandeja(prev => ({ ...data, solicitudes: antes ? [...prev.solicitudes, ...data.solicitudes] : data.solicitudes }));
+    const { data } = await api.get(base + '/cancelaciones', { params: { estado, ...(antes && { antes }), exportable: true } });
+    setBandeja(prev => ({ ...data, estadoConsulta: estado, version_consulta: antes ? prev.version_consulta : data.version_consulta,
+      solicitudes: antes ? [...prev.solicitudes, ...data.solicitudes] : data.solicitudes }));
     setFacultades(data.facultades ?? {});
   };
 
@@ -1310,10 +1322,15 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
         <button type="button" aria-pressed={!tabBeneficios} className={!tabBeneficios ? botonTonal : boton} onClick={() => setTabBeneficios(false)}>Servicios y tarifas</button>
         <button type="button" aria-pressed={tabBeneficios} className={tabBeneficios ? botonTonal : boton} onClick={() => setTabBeneficios(true)}>Becas y descuentos</button>
       </nav>
-      {tabBeneficios ? <BeneficiosCobranza base={base} conceptos={conceptos} /> : <Tabulador base={base} conceptos={conceptos} departamentos={departamentos} actualizar={setConceptos} />}
+      {tabBeneficios ? <BeneficiosCobranza base={base} conceptos={conceptos} /> : <Tabulador base={base} conceptos={conceptos}
+        departamentos={departamentos} actualizar={actualizarConceptos} version={versionConceptos} />}
     </div>}
     {vista === 'historial' && <section className={panel + ' [container-type:inline-size] !space-y-3 !p-3 sm:!p-4'}>
-      <h2 className="text-xl font-bold">Historial de pagos</h2>
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <h2 className="text-xl font-bold">Historial de pagos</h2>
+        <ExportarConsultaCobranza ruta={base + '/pagos'} nombre="Cobranza_historial"
+          filtros={exportacionHistorial?.filtros} version={exportacionHistorial?.version} deshabilitado={ocupado} />
+      </header>
       {resumenHistorial && <Indicadores compacto filas={[
         ['pago', 'Ingresos recibidos', resumenHistorial.ingresos ? dinero(resumenHistorial.ingresos.bruto_centavos) : '—', [
           ['Efectivo', dinero(resumenHistorial.ingresos?.efectivo_centavos ?? 0)],
@@ -1491,9 +1508,13 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
     {vista === 'cancelaciones' && bandeja && <section className={panel} aria-label="Solicitudes de cancelación">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-bold">{facultades.autorizar ? 'Solicitudes de cancelación' : 'Mis solicitudes de cancelación'}</h2>
-        {area.puede_configurar_pin && <button type="button" className={boton} disabled={ocupado} onClick={() => {
-          setAvisoPin(''); setErrorPin(''); setMostrarPin(false); setAyudaPin(null); setConfigurandoPin(true);
-        }}>{pinConfigurado ? 'Cambiar PIN de cancelación' : 'Configurar PIN de cancelación'}</button>}
+        <div className="flex flex-wrap gap-2">
+          <ExportarConsultaCobranza ruta={base + '/cancelaciones'} nombre="Cobranza_cancelaciones"
+            filtros={{ estado: bandeja.estadoConsulta }} version={bandeja.version_consulta} deshabilitado={ocupado} />
+          {area.puede_configurar_pin && <button type="button" className={boton} disabled={ocupado} onClick={() => {
+            setAvisoPin(''); setErrorPin(''); setMostrarPin(false); setAyudaPin(null); setConfigurandoPin(true);
+          }}>{pinConfigurado ? 'Cambiar PIN de cancelación' : 'Configurar PIN de cancelación'}</button>}
+        </div>
       </div>
       {avisoPin && <p role="status">{avisoPin}</p>}
       <div className="grid gap-2 sm:grid-cols-3" aria-label="Estado de las solicitudes">

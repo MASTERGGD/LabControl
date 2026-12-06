@@ -250,6 +250,79 @@ def _abrir(client, ruta, usuario):
                        json={"operacion": str(uuid4()), "fondo_centavos": 0})
 
 
+def test_exportaciones_operativas_respetan_version_alcance_y_paginacion(caja_pg):
+    from io import BytesIO
+    from openpyxl import load_workbook
+
+    client, ruta, area, caja, suplente, admin, alumno, concepto = caja_pg
+    operadora, supervisar = _para(caja), _para(admin)
+    turno = _abrir(client, ruta, caja).json()["id"]
+    movimientos = f"/caja/{turno}/movimientos"
+
+    def cobrar():
+        respuesta = client.post(ruta + "/pagos", headers=operadora, json={
+            "operacion": str(uuid4()), "alumno_id": alumno, "turno_id": turno, "medio": "EFECTIVO",
+            "concepto_id": concepto, "importe_centavos": 27500, "recibido_centavos": 27500,
+        })
+        assert respuesta.status_code == 200, respuesta.text
+        return respuesta.json()["id"]
+
+    def consultar(consulta, perfil=supervisar, **filtros):
+        respuesta = client.get(ruta + consulta, headers=perfil, params={"exportable": True, **filtros})
+        assert respuesta.status_code == 200, respuesta.text
+        return respuesta.json()
+
+    def descargar(consulta, version, perfil=supervisar, **filtros):
+        return client.get(ruta + consulta, headers=perfil, params={
+            "formato": "excel", "version": version, **filtros,
+        })
+
+    def hoja(respuesta):
+        assert respuesta.status_code == 200, respuesta.text
+        excel = load_workbook(BytesIO(respuesta.content))
+        detalle = excel["Detalle del reporte"]
+        assert detalle.auto_filter.ref
+        return list(detalle.values)
+
+    version_anterior = consultar(movimientos)["version_consulta"]
+    for _ in range(31):
+        recibido = cobrar()
+    assert descargar(movimientos, version_anterior).status_code == 409
+    consulta = consultar(movimientos)
+    assert len(consulta["recibos"]) < 31
+    assert len(hoja(descargar(movimientos, consulta["version_consulta"]))) == 32
+    assert client.get(ruta + movimientos, headers=_para(suplente), params={"exportable": True}).status_code in (403, 404)
+    historial = consultar("/pagos", medio="EFECTIVO", por_pagina=10)
+    filas = hoja(descargar("/pagos", historial["version_consulta"], medio="EFECTIVO"))
+    assert len(filas) == 32 and isinstance(filas[1][0], datetime) and filas[1][8] == 275
+    assert "PG001" not in str(filas) and "Estudiante" not in str(filas)
+    assert len(hoja(descargar("/pagos", consultar("/pagos", _para(suplente))["version_consulta"], _para(suplente)))) == 1
+    preparado = client.get(ruta + f"/caja/{turno}/preparar-corte", headers=operadora).json()
+    cierre = client.post(ruta + f"/caja/{turno}/cerrar", headers=operadora, json={
+        "esperado_centavos": 31 * 27500, "contado_centavos": 31 * 27500,
+        "version_corte": preparado["version_corte"],
+    })
+    assert cierre.status_code == 200, cierre.text
+    solicitud = client.post(ruta + f"/pagos/{recibido}/eventos/solicitar", headers=operadora, json={
+        "nota": "Observación sintética privada", "motivo": "ALUMNO_INCORRECTO", "dinero_recibido": True,
+    })
+    assert solicitud.status_code == 200, solicitud.text
+    with closing(client.app.dependency_overrides[get_db]()) as sesiones:
+        db = next(sesiones)
+        db.add(BeneficioCobro(concepto_id=concepto, clave="TEST", nombre="Beca sintética",
+                             puntos_base=1250, area_responsable="Finanzas", inicio=today_mx()))
+        db.commit()
+    for consulta, filtros, esperado in (
+        ("/cancelaciones", {"estado": "PENDIENTE"}, 2),
+        ("/cancelaciones", {"estado": "RECHAZADA"}, 1),
+        ("/caja/cortes", {"resultado": "cuadrada"}, 2),
+        ("/conceptos", {"q": "Servicio", "estado": "activo", "area": "sin-area"}, 2),
+        ("/beneficios", {"administrar": True}, 2),
+    ):
+        version = consultar(consulta, **filtros)["version_consulta"]
+        assert len(hoja(descargar(consulta, version, **filtros))) == esperado
+
+
 def test_reportes_financieros_separan_flujo_cortes_y_alcance(caja_pg):
     from io import BytesIO
 
@@ -336,7 +409,7 @@ def test_reportes_financieros_separan_flujo_cortes_y_alcance(caja_pg):
     excel = load_workbook(BytesIO(reporte("resumen", primera, formato="excel", version=recibido["version"]).content), read_only=True)
     assert dict(list(excel["Indicadores"].values)[1:])["Ingresos netos"] == 1500
     assert len(list(excel["Detalle del reporte"].values)) == 12
-    assert excel["Detalle del reporte"]["A2"].value == primera.strftime("%d/%m/%Y") + " 06:00"
+    assert excel["Detalle del reporte"]["A2"].value == datetime.combine(primera, datetime.min.time()).replace(hour=6)
     assert client.get(ruta + "/reportes", headers=supervisar,
                       params={"formato": "excel", "version": "0" * 64}).status_code == 409
     assert client.get("/cobranza/999999/reportes", headers=identidad).status_code == 404

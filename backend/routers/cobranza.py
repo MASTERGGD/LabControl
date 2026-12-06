@@ -24,7 +24,11 @@ from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
 from services.auditoria import registrar as auditar, Recurso
 from services.corte_cobranza import generar_corte_pdf
-from services.exportar_reportes_cobranza import reporte_excel, reporte_pdf
+from services.exportar_consultas_cobranza import (
+    bandeja_operativa, beneficios_operativos, cortes_operativos, historial_operativo, movimientos_operativos,
+    tabulador_operativo,
+)
+from services.exportar_reportes_cobranza import ConsultaExportable, descargar_reporte, version_consulta
 from services.recibo_cobranza import MEDIOS, generar_recibo_pdf, importe_con_letra
 from services.reportes_cobranza import TITULOS, intervalo, operaciones_reporte, reporte_cortes
 from services.timezone import MEXICO_TZ, now_mx, today_mx
@@ -40,6 +44,14 @@ router = APIRouter(prefix="/cobranza", tags=["Cobranza"])
 MAX_CENTAVOS = 100_000_000
 MAX_ARQUEO_CENTAVOS = 10_000_000_000
 DENOMINACIONES = (100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5)
+
+
+def _exportar_operacion(exportacion, nombre, datos, db, usuario, dep_id, departamental, huella=None):
+    contexto = {"departamento": db.get(Departamento, dep_id).nombre,
+                "alcance": "Departamental" if departamental else "Individual"}
+    return exportacion.responder("Cobranza_" + nombre, datos | contexto, generador=usuario.nombre,
+                                 generado=now_mx().strftime("%d/%m/%Y %H:%M h (Ciudad de México)"),
+                                 huella=version_consulta([huella, contexto]) if huella else None)
 
 
 def _acceso(db, usuario, departamento_id, gestionar=False, consultar=False, revisar=False, operar=False):
@@ -246,15 +258,18 @@ def buscar_alumnos(dep_id: int, q: str = Query(default="", max_length=120),
 
 
 @router.get("/{dep_id}/conceptos")
-def conceptos(dep_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
-    gestionar = _acceso(db, usuario, dep_id)
+def conceptos(dep_id: int, exportacion: ConsultaExportable = Depends(),
+              q: str = Query("", max_length=150), area: str | None = Query(None, pattern=r"^(sin-area|[1-9][0-9]{0,9})$"),
+              estado: Literal["activo", "inactivo"] | None = None,
+              db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    gestionar = _acceso(db, usuario, dep_id, gestionar=exportacion.solicitada)
     rows = db.query(ConceptoCobro).filter_by(departamento_id=dep_id).options(selectinload(ConceptoCobro.tarifas))
     if not gestionar:
         rows = rows.filter_by(activo=True)
     hoy = today_mx()
     nombres_areas = dict(db.query(Departamento.id, Departamento.nombre).all())
     result = []
-    for c in rows.order_by(ConceptoCobro.nombre):
+    for c in rows.order_by(ConceptoCobro.nombre, ConceptoCobro.id):
         precio = _precio_vigente(c, hoy)
         if not gestionar and precio is None:
             continue
@@ -267,7 +282,13 @@ def conceptos(dep_id: int, db: Session = Depends(get_db), usuario: Usuario = Dep
                                for t in c.tarifas]
             fila["tarifa_anterior_centavos"] = c.importe_centavos or None
         result.append(fila)
-    return result
+    if not exportacion.solicitada:
+        return result
+    nombre_area = ("Sin asignar" if area == "sin-area" else nombres_areas.get(int(area), f"Área {area}")) if area else None
+    doc = tabulador_operativo(result, hoy, q.strip(), area, nombre_area, estado)
+    salida = _exportar_operacion(exportacion, "tabulador", doc, db, usuario, dep_id, gestionar,
+                                version_consulta([hoy, result]))
+    return salida if exportacion.formato else {"registros": result, "version_consulta": salida}
 
 
 def _guardar_concepto(db: Session, concepto: ConceptoCobro, data: ConceptoIn):
@@ -401,14 +422,7 @@ def centro_reportes(
     if formato:
         if version is not None and version != datos["version"]:
             raise HTTPException(409, "Cambió el resultado del reporte. Vuelve a consultarlo antes de exportar.")
-        contenido, tipo, extension = (
-            (reporte_excel(datos), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx")
-            if formato == "excel" else (reporte_pdf(datos), "application/pdf", "pdf")
-        )
-        return Response(contenido, media_type=tipo, headers={
-            "Content-Disposition": f'attachment; filename="Cobranza_{vista}.{extension}"',
-            "Cache-Control": "private, no-store",
-        })
+        return descargar_reporte("Cobranza_" + vista, datos, formato)
     return datos
 
 
@@ -669,6 +683,7 @@ def _solicitudes_visibles(db, usuario, dep_id):
 @router.get("/{dep_id}/cancelaciones")
 def cancelaciones(dep_id: int, antes: int | None = Query(default=None, gt=0),
                   estado: Literal["PENDIENTE", "AUTORIZADA", "RECHAZADA"] = "PENDIENTE",
+                  exportacion: ConsultaExportable = Depends(),
                   db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     filas = _solicitudes_visibles(db, usuario, dep_id)
     # La consulta principal incluye el evento de solicitud. La comprobación de rechazo usa otro alias.
@@ -677,11 +692,31 @@ def cancelaciones(dep_id: int, antes: int | None = Query(default=None, gt=0),
                "AUTORIZADA": PagoServicio.estado == "CANCELADO",
                "RECHAZADA": rechazo.select().where(rechazo.c.pago_id == PagoServicio.id, rechazo.c.tipo == "RECHAZO").exists()}
     totales = filas.with_entities(*(func.count(case((condicion, 1))) for condicion in estados.values())).one()
-    filas = filas.filter(estados[estado])
-    if antes:
-        filas = filas.filter(EventoCobranza.id < antes)
-    resultados = filas.order_by(EventoCobranza.id.desc()).limit(31).all()
+    filas = filas.filter(estados[estado]).order_by(EventoCobranza.id.desc())
+    version = None
+    if exportacion.solicitada:
+        todos = filas.all()
+        ids = filas.order_by(None).with_entities(PagoServicio.id).subquery()
+        devoluciones = dict((pago, (efectivo, banco, fecha)) for pago, efectivo, banco, fecha in db.query(
+            EventoCobranza.pago_id,
+            _suma(case((EventoCobranza.tipo == "DEVOLUCION", EventoCobranza.importe_centavos), else_=0)),
+            _suma(case((EventoCobranza.tipo == "DEVOLUCION_BANCARIA", EventoCobranza.importe_centavos), else_=0)),
+            func.max(EventoCobranza.fecha),
+        ).join(ids, ids.c.id == EventoCobranza.pago_id).filter(
+            EventoCobranza.tipo.in_(("DEVOLUCION", "DEVOLUCION_BANCARIA")),
+        ).group_by(EventoCobranza.pago_id))
+        doc = bandeja_operativa(todos, devoluciones, estado)
+        version = _exportar_operacion(exportacion, "cancelaciones", doc, db, usuario, dep_id,
+                                     _facultad(db, usuario, dep_id, PERM_COBRANZA_AUTORIZAR))
+        if exportacion.formato:
+            return version
+        resultados = [fila for fila in todos if antes is None or fila[1].id < antes][:31]
+    else:
+        if antes:
+            filas = filas.filter(EventoCobranza.id < antes)
+        resultados = filas.limit(31).all()
     return {"totales": dict(zip(estados, totales)), "facultades": _facultades_pago(db, usuario, dep_id),
+            "version_consulta": version,
             "siguiente": resultados[29][1].id if len(resultados) > 30 else None,
             "solicitudes": [{**_recibo(pago), "motivo": solicitud.motivo, "solicitante": solicitud.usuario,
                              "solicitado_en": _fecha_utc(solicitud.fecha), "estado_solicitud": estado,
@@ -898,6 +933,7 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
               turno: int | None = Query(default=None, ge=0),
               pagina: int = Query(default=1, ge=1),
               por_pagina: int | None = None,
+              exportacion: ConsultaExportable = Depends(),
               db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     filas = _pagos_visibles(db, usuario, dep_id)
     if por_pagina is not None and por_pagina not in (10, 25, 50):
@@ -986,11 +1022,37 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
     ).one()
     cobrados = cantidad - exenciones
     promedio = (2 * total + cobrados) // (2 * cobrados) if cobrados else 0
+    resumen = {"importe_centavos": total, "cantidad": cantidad, "promedio_centavos": promedio}
+    beneficios = {"exenciones": exenciones, "descuento_centavos": descuentos, "tarifa_centavos": total + descuentos}
+    vigencia = {"ingresos_centavos": importe_vigente, "cancelados_centavos": importe_cancelado,
+                "cancelaciones": numero_cancelado, "devoluciones_pendientes_centavos": pendiente,
+                "descuentos_centavos": descuento_vigente, "efectivo_centavos": efectivo_vigente,
+                "transferencias_centavos": transferencia_vigente, "exenciones": exenciones_vigentes,
+                "operaciones_efectivo": cantidad_efectivo, "operaciones_transferencia": cantidad_transferencias,
+                "operaciones": cantidad - numero_cancelado}
+    departamental = _acceso(db, usuario, dep_id, consultar=True)
+    version = None
+    if exportacion.solicitada:
+        nombres_conceptos = dict(conceptos)
+        nombre_cajero = None
+        if cajero_id:
+            nombre_cajero = filas.with_entities(func.max(PagoServicio.cajero)).scalar() or f"Usuario {cajero_id}"
+        filtros_doc = {"Desde": desde, "Hasta": hasta, "Periodo escolar": periodo,
+                       "Método": MEDIOS.get(medio, medio), "Concepto": nombres_conceptos.get(concepto_id),
+                       "Estado": estado, "Usuario": nombre_cajero or cajero, "Beneficio": beneficio,
+                       "Caja vinculada": ("Sin turno" if turno == 0 else f"TC-{turno:06d}") if turno is not None else None,
+                       "Búsqueda": "Término de búsqueda aplicado" if termino else None}
+        todos = filas.order_by(PagoServicio.creado_en.desc(), PagoServicio.id.desc()).all()
+        doc = historial_operativo(todos, filtros_doc, ingresos, resumen, beneficios, vigencia)
+        version = _exportar_operacion(exportacion, "historial", doc, db, usuario, dep_id, departamental)
+        if exportacion.formato:
+            return version
     if por_pagina:
         paginas = max(1, (cantidad + por_pagina - 1) // por_pagina)
         pagina = min(pagina, paginas)
-        pagos = filas.order_by(PagoServicio.creado_en.desc(), PagoServicio.id.desc()).offset(
-            (pagina - 1) * por_pagina).limit(por_pagina).all()
+        inicio = (pagina - 1) * por_pagina
+        pagos = todos[inicio:inicio + por_pagina] if exportacion.solicitada else filas.order_by(
+            PagoServicio.creado_en.desc(), PagoServicio.id.desc()).offset(inicio).limit(por_pagina).all()
         siguiente = None
     else:
         if antes:
@@ -1002,18 +1064,14 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
     return {
         "recibos": [_recibo(p) for p in pagos], "siguiente": siguiente,
         "pagina": pagina, "paginas": paginas, "opciones": opciones,
+        "version_consulta": version,
         "facultades": _facultades_pago(db, usuario, dep_id),
-        "alcance_departamental": _acceso(db, usuario, dep_id, consultar=True),
+        "alcance_departamental": departamental,
         "conceptos": [{"id": id_, "nombre": nombre} for id_, nombre in conceptos],
-        "resumen": {"importe_centavos": total, "cantidad": cantidad, "promedio_centavos": promedio},
+        "resumen": resumen,
         "ingresos": ingresos,
-        "beneficios": {"exenciones": exenciones, "descuento_centavos": descuentos, "tarifa_centavos": total + descuentos},
-        "vigencia": {"ingresos_centavos": importe_vigente, "cancelados_centavos": importe_cancelado,
-                     "cancelaciones": numero_cancelado, "devoluciones_pendientes_centavos": pendiente,
-                     "descuentos_centavos": descuento_vigente, "efectivo_centavos": efectivo_vigente,
-                     "transferencias_centavos": transferencia_vigente, "exenciones": exenciones_vigentes,
-                     "operaciones_efectivo": cantidad_efectivo, "operaciones_transferencia": cantidad_transferencias,
-                     "operaciones": cantidad - numero_cancelado},
+        "beneficios": beneficios,
+        "vigencia": vigencia,
     }
 
 
@@ -1177,6 +1235,7 @@ def cortes_caja(dep_id: int, respuesta: Response, antes: int | None = Query(None
                 desde: date | None = None, hasta: date | None = None,
                 titular: str | None = Query(None, min_length=1, max_length=200),
                 resultado: Literal["cuadrada", "faltante", "sobrante"] | None = None,
+                exportacion: ConsultaExportable = Depends(),
                 db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     gestionar = _acceso(db, usuario, dep_id, consultar=True)
     consulta = db.query(TurnoCaja).filter(TurnoCaja.departamento_id == dep_id, TurnoCaja.cerrado_en.isnot(None))
@@ -1199,12 +1258,23 @@ def cortes_caja(dep_id: int, respuesta: Response, antes: int | None = Query(None
             TurnoCaja.contado_centavos - TurnoCaja.fondo_centavos - TurnoCaja.cobros_corte_centavos + devuelto,
         )
         consulta = consulta.filter({"cuadrada": diferencia == 0, "faltante": diferencia < 0, "sobrante": diferencia > 0}[resultado])
-    if antes:
-        consulta = consulta.filter(TurnoCaja.id < antes)
-    filas = consulta.order_by(TurnoCaja.id.desc()).limit(21).all()
+    consulta = consulta.order_by(TurnoCaja.id.desc())
     respuesta.headers["Cache-Control"] = "no-store"
-    return {"cortes": [_serializar_turno(db, turno) for turno in filas[:20]],
-            "siguiente": filas[19].id if len(filas) > 20 else None}
+    version = None
+    if exportacion.solicitada:
+        completos = [_serializar_turno(db, turno) for turno in consulta]
+        doc = cortes_operativos(completos, {"Cierre desde": desde, "Cierre hasta": hasta,
+                                          "Titular": titular, "Resultado": resultado})
+        version = _exportar_operacion(exportacion, "cortes", doc, db, usuario, dep_id, gestionar)
+        if exportacion.formato:
+            return version
+        cortes = [corte for corte in completos if antes is None or corte["id"] < antes][:21]
+    else:
+        if antes:
+            consulta = consulta.filter(TurnoCaja.id < antes)
+        cortes = [_serializar_turno(db, turno) for turno in consulta.limit(21)]
+    return {"cortes": cortes[:20], "siguiente": cortes[19]["id"] if len(cortes) > 20 else None,
+            "version_consulta": version}
 
 
 @router.post("/{dep_id}/caja/abrir")
@@ -1242,20 +1312,30 @@ def _obtener_turno(db, dep_id, turno_id, usuario, gestionar=False):
 @router.get("/{dep_id}/caja/{turno_id}/movimientos")
 def movimientos_turno(dep_id: int, turno_id: int, respuesta: Response, antes: int | None = Query(None, gt=0),
                       al_cierre: bool = False,
+                      exportacion: ConsultaExportable = Depends(),
                       db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     gestionar = _acceso(db, usuario, dep_id, consultar=True)
     turno = _obtener_turno(db, dep_id, turno_id, usuario, gestionar)
     respuesta.headers["Cache-Control"] = "no-store"
-    if al_cierre and turno.corte_snapshot:
+    congelados = al_cierre and turno.corte_snapshot
+    version = None
+    if congelados:
         movimientos = turno.corte_snapshot["movimientos"]
-        filas = [p for p in movimientos["recibos"] if antes is None or p["id"] < antes][:31]
-        return {**movimientos, "recibos": filas[:30], "siguiente": filas[29]["id"] if len(filas) > 30 else None}
-    consulta = db.query(PagoServicio).filter_by(departamento_id=dep_id, turno_id=turno_id)
-    if antes:
-        consulta = consulta.filter(PagoServicio.id < antes)
-    filas = consulta.order_by(PagoServicio.id.desc()).limit(31).all()
-    return {**_movimientos_corte(db, turno_id, [_recibo(pago) for pago in filas[:30]]),
-            "siguiente": filas[29].id if len(filas) > 30 else None}
+    else:
+        consulta = db.query(PagoServicio).filter_by(departamento_id=dep_id, turno_id=turno_id).order_by(PagoServicio.id.desc())
+        if not exportacion.solicitada:
+            if antes:
+                consulta = consulta.filter(PagoServicio.id < antes)
+            consulta = consulta.limit(31)
+        movimientos = _movimientos_corte(db, turno_id, [_recibo(pago) for pago in consulta])
+    if exportacion.solicitada:
+        doc = movimientos_operativos(_serializar_turno(db, turno), movimientos, bool(congelados))
+        version = _exportar_operacion(exportacion, "movimientos", doc, db, usuario, dep_id, gestionar)
+        if exportacion.formato:
+            return version
+    recibos = [p for p in movimientos["recibos"] if antes is None or p["id"] < antes][:31]
+    return {**movimientos, "recibos": recibos[:30], "siguiente": recibos[29]["id"] if len(recibos) > 30 else None,
+            "version_consulta": version}
 
 
 def _movimientos_corte(db, turno_id, recibos):
@@ -1407,15 +1487,24 @@ def modelos_beneficios(dep_id: int, db: Session = Depends(get_db), usuario: Usua
 @router.get("/{dep_id}/beneficios")
 def listar_beneficios(dep_id: int, administrar: bool = False, db: Session = Depends(get_db),
                        disponibilidad: bool = False,
+                       exportacion: ConsultaExportable = Depends(),
                        usuario: Usuario = Depends(get_current_user)):
     _acceso(db, usuario, dep_id, gestionar=administrar)
+    if exportacion.solicitada and not administrar:
+        raise HTTPException(403, "La exportación del catálogo requiere acceso de gestión")
     consulta = _beneficios_departamento(db, dep_id)
     if not administrar:
         hoy = today_mx()
         consulta = consulta.filter(BeneficioCobro.activo.is_(True), BeneficioCobro.inicio <= hoy,
                                   or_(BeneficioCobro.fin.is_(None), BeneficioCobro.fin >= hoy))
     if administrar:
-        return [_datos_beneficio(b) for b in consulta.order_by(BeneficioCobro.nombre)]
+        todos = [_datos_beneficio(b) for b in consulta.order_by(BeneficioCobro.nombre, BeneficioCobro.id)]
+        if not exportacion.solicitada:
+            return todos
+        nombres = dict(db.query(ConceptoCobro.id, ConceptoCobro.nombre).filter_by(departamento_id=dep_id))
+        doc = beneficios_operativos(todos, nombres)
+        salida = _exportar_operacion(exportacion, "beneficios", doc, db, usuario, dep_id, True)
+        return salida if exportacion.formato else {"registros": todos, "version_consulta": salida}
     permisos = {variable: _puede_aplicar(db, usuario, dep_id, variable) for variable in (False, True)}
     vigentes = consulta.order_by(BeneficioCobro.nombre).all()
     beneficios = [_datos_beneficio(b) for b in vigentes if permisos[b.puntos_base is None]]

@@ -19,7 +19,7 @@ test('abre el historial en el departamento indicado con Hoy seleccionado', async
     url.endsWith('/pagos') ? { recibos: [], resumen: { cantidad: 0, importe_centavos: 0 } } : [] }));
   try {
     await act(async () => root.render(<Cobranza />));
-    expect(api.get).toHaveBeenCalledWith('/cobranza/2/pagos', { params: { rango: 'hoy', pagina: 1, por_pagina: 10 } });
+    expect(api.get).toHaveBeenCalledWith('/cobranza/2/pagos', { params: { rango: 'hoy', pagina: 1, por_pagina: 10, exportable: true } });
     expect([...host.querySelectorAll('button')].find(el => el.textContent === 'Hoy').getAttribute('aria-pressed')).toBe('true');
   } finally {
     act(() => root.unmount());
@@ -417,7 +417,7 @@ test('recupera el folio de una operación conservada al recargar, sin volver a c
     expect(host.textContent).toContain('CJ-00000001');
     expect(sessionStorage.getItem(clave)).toBeNull();
     await act(async () => [...host.querySelectorAll('button')].find(el => el.textContent === 'Ir al historial').click());
-    expect(api.get).toHaveBeenCalledWith('/cobranza/1/pagos', { params: { q: 'CJ-00000001', pagina: 1, por_pagina: 10 } });
+    expect(api.get).toHaveBeenCalledWith('/cobranza/1/pagos', { params: { q: 'CJ-00000001', pagina: 1, por_pagina: 10, exportable: true } });
     expect(host.querySelector('[aria-label="Confirmación del cobro"]')).toBeNull();
   } finally {
     act(() => root.unmount());
@@ -520,7 +520,7 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     await act(async () => boton('Hoy').click());
     expect(boton('Limpiar filtros')).toBeDefined();
     expect(host.textContent).toContain('Indicadores de todos los recibos que coinciden con los filtros aplicados');
-    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', { params: { rango: 'hoy', pagina: 1, por_pagina: 10 } });
+    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', { params: { rango: 'hoy', pagina: 1, por_pagina: 10, exportable: true } });
     expect(host.textContent).toContain('31 operaciones encontradas');
     const avanzados = host.querySelector('#filtros-avanzados-cobranza');
     expect(avanzados.hidden).toBe(true);
@@ -537,7 +537,7 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     ]);
     await act(async () => boton('Solo cancelados').click());
     expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', {
-      params: { rango: 'hoy', estado: 'CANCELADO', pagina: 1, por_pagina: 10 },
+      params: { rango: 'hoy', estado: 'CANCELADO', pagina: 1, por_pagina: 10, exportable: true },
     });
     expect(boton('Solo cancelados').getAttribute('aria-pressed')).toBe('true');
     await act(async () => boton('Solo cancelados').click());
@@ -561,7 +561,7 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
       filtro.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await act(async () => boton('Buscar recibos').form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
-    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', { params: { concepto_id: '8', rango: 'hoy', pagina: 1, por_pagina: 10 } });
+    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', { params: { concepto_id: '8', rango: 'hoy', pagina: 1, por_pagina: 10, exportable: true } });
     await act(async () => acciones().click());
     expect(boton('Ver recibo PDF')).toBeDefined();
     await act(async () => boton('Solicitar cancelación').click());
@@ -672,7 +672,7 @@ test('la supervisora abre caja en consulta y conserva el tabulador sin acciones 
     expect(Number.isFinite(Date.parse(consultaExitosa))).toBe(true);
     expect(host.textContent).toContain('Consulta el historial de cierres de caja');
     await act(async () => boton('Consultar cortes').click());
-    expect(api.get).toHaveBeenCalledWith('/cobranza/1/caja/cortes', { params: {} });
+    expect(api.get).toHaveBeenCalledWith('/cobranza/1/caja/cortes', { params: { exportable: true } });
     sinConexion = true;
     await act(async () => boton('Actualizar información').click());
     expect(host.textContent).toContain('Estado sin confirmar');
@@ -693,7 +693,7 @@ test('la supervisora abre caja en consulta y conserva el tabulador sin acciones 
       'Devoluciones en efectivo': '$25.00', 'Transferencias vinculadas': '$330.00', 'Operaciones registradas': '2' });
     expect(indicadores['Tiempo transcurrido']).toMatch(/^1 d 2 h \d+ min$/);
     await act(async () => boton('Ver movimientos').click());
-    expect(api.get).toHaveBeenCalledWith('/cobranza/1/caja/7/movimientos', { params: {} });
+    expect(api.get).toHaveBeenCalledWith('/cobranza/1/caja/7/movimientos', { params: { exportable: true } });
     expect(host.textContent).toContain('Movimientos de TC-000007');
     for (const accion of ['Registrar pago', 'Abrir caja', 'Realizar corte']) {
       expect(boton(accion)).toBeUndefined();
@@ -707,7 +707,7 @@ test('la supervisora abre caja en consulta y conserva el tabulador sin acciones 
     await act(async () => boton('Tabulador').click());
     expect(boton('Nuevo concepto')).toBeDefined();
     expect(boton('Becas y descuentos')).toBeDefined();
-    expect(api.get).toHaveBeenCalledWith('/cobranza/1/conceptos');
+    expect(api.get).toHaveBeenCalledWith('/cobranza/1/conceptos', { params: { exportable: true } });
   } finally {
     act(() => root.unmount());
     sessionStorage.removeItem(clave);

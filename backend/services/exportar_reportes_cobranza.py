@@ -1,7 +1,13 @@
-from datetime import datetime
+from datetime import date, datetime
+from hashlib import sha256
 from io import BytesIO
+import json
+from typing import Literal
 from xml.sax.saxutils import escape
 
+from fastapi import HTTPException, Query
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import Response
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -15,15 +21,17 @@ from services.recibo_cobranza import BORDE, CLARO, SECUNDARIO, TEXTO, VERDE
 DESGLOSE = {"bruto_centavos": "Recibido", "devuelto_centavos": "Devuelto", "neto_centavos": "Neto"}
 
 
-def _valor_exportado(clave, fila):
+def _valor_exportado(clave, fila, excel):
     valor = fila.get(clave)
-    if valor and clave in ("fecha", "apertura", "cierre"):
-        formato = "%d/%m/%Y %H:%M" if "T" in valor else "%d/%m/%Y"
-        return datetime.fromisoformat(valor).strftime(formato)
+    if valor and (clave in ("fecha", "apertura", "cierre") or clave.startswith("fecha_")):
+        local = datetime.fromisoformat(valor).replace(tzinfo=None) if "T" in valor else date.fromisoformat(valor)
+        if excel:
+            return local
+        return local.strftime("%d/%m/%Y %H:%M" if isinstance(local, datetime) else "%d/%m/%Y")
     return valor
 
 
-def _secciones(reporte):
+def _secciones(reporte, excel=False):
     if reporte["indicadores"]:
         yield "Indicadores", ["Indicador", "Valor"], [
             (i["etiqueta"], i["valor"] / 100 if i["moneda"] else i["valor"])
@@ -34,11 +42,11 @@ def _secciones(reporte):
         ("serie", "Flujo por fecha", "fecha", "Fecha"),
         ("filas", "Detalle del reporte", None, None),
     ):
-        if clave not in reporte or not reporte[clave]:
+        if clave not in reporte or (not reporte[clave] and clave != "filas"):
             continue
         columnas = {dimension: etiqueta} | DESGLOSE if dimension else reporte["columnas"]
         claves = tuple(columnas)
-        valores = [tuple(_valor_exportado(k, f) for k in claves) for f in reporte[clave]]
+        valores = [tuple(_valor_exportado(k, f, excel) for k in claves) for f in reporte[clave]]
         yield titulo, list(columnas.values()), valores, [k.endswith("_centavos") for k in claves]
 
 
@@ -59,7 +67,7 @@ def reporte_excel(reporte):
         portada.append(fila)
     portada.column_dimensions["A"].width = 70
     portada.column_dimensions["B"].width = 45
-    for titulo, encabezados, filas, moneda in _secciones(reporte):
+    for titulo, encabezados, filas, moneda in _secciones(reporte, excel=True):
         hoja = libro.create_sheet(titulo)
         hoja.append(encabezados)
         hoja.freeze_panes = "A2"
@@ -75,6 +83,10 @@ def reporte_excel(reporte):
             for j, celda in enumerate(hoja[hoja.max_row]):
                 if (moneda and moneda[j]) or (moneda is None and j == 1 and reporte["indicadores"][i]["moneda"]):
                     celda.number_format = '"$"#,##0.00;-"$"#,##0.00'
+                elif isinstance(celda.value, datetime):
+                    celda.number_format = "dd/mm/yyyy hh:mm"
+                elif isinstance(celda.value, date):
+                    celda.number_format = "dd/mm/yyyy"
     for hoja in libro:
         for fila in hoja.iter_rows():
             for celda in fila:
@@ -127,3 +139,34 @@ def reporte_pdf(reporte):
 
     doc.build(historia, onFirstPage=pie, onLaterPages=pie)
     return salida.getvalue()
+
+
+def version_consulta(datos):
+    return sha256(json.dumps(jsonable_encoder(datos), sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+class ConsultaExportable:
+    def __init__(self, exportable: bool = False, formato: Literal["excel", "pdf"] | None = None,
+                 version: str | None = Query(None, pattern=r"^[0-9a-f]{64}$")):
+        self.formato = formato
+        self.version = version
+        self.solicitada = exportable or formato is not None
+
+    def responder(self, nombre, documento, *, generador, generado, huella=None):
+        huella = huella or version_consulta(documento)
+        if self.formato is None:
+            return huella
+        if huella != self.version:
+            raise HTTPException(409, "Los resultados cambiaron. Actualiza la consulta antes de descargar.")
+        return descargar_reporte(nombre, {**documento, "generador": generador, "generado": generado}, self.formato)
+
+
+def descargar_reporte(nombre, documento, formato):
+    contenido, tipo, extension = (
+        (reporte_excel(documento), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx")
+        if formato == "excel" else (reporte_pdf(documento), "application/pdf", "pdf")
+    )
+    return Response(contenido, media_type=tipo, headers={
+        "Content-Disposition": f'attachment; filename="{nombre}.{extension}"',
+        "Cache-Control": "private, no-store",
+    })

@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Exportaciones operativas de Cobranza · Etapa 5.1 — 2026-12-06
+
+Historial de pagos, movimientos de caja, historial de cortes, cancelaciones y devoluciones, servicios y tarifas, y becas y descuentos incorporan PDF y Excel en el encabezado de resultados. Cada archivo incluye todos los resultados de los filtros aplicados, alcance, hora y usuario generador. Si los resultados cambiaron, la descarga pide actualizar la consulta. Se reutilizan los formatos de Reportes y se conservan los comprobantes individuales. El catálogo indica la fecha de referencia de tarifas y los movimientos distinguen arqueo físico y transferencias.
+
+Validación local con dos escenarios dirigidos en PostgreSQL 18.7, 17 pruebas de frontend, compilación Vite y revisión de las tres páginas de un PDF sintético. Pendientes la autorización y la comprobación en Railway. Sin migraciones ni cambios de permisos o datos.
+
+---
+
 ## [Publicado] — Reportes financieros de Cobranza — 2026-12-05
 
 La pestaña Reportes incorpora resumen, conceptos, áreas, cortes, cancelaciones y devoluciones, y beneficios. Usa los pagos y eventos con su fecha correspondiente, mantiene los cortes como comprobantes de arqueo y comparte filtros y cifras entre la pantalla, Excel y PDF. Conserva los alcances de consulta existentes.
