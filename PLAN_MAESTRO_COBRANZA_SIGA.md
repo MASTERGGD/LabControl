@@ -8,9 +8,9 @@ El plan toma como procedimiento objetivo una sola caja física, una operadora ha
 
 ## Estado vigente · 5 de diciembre de 2026
 
-Las etapas 1 a 3 están publicadas en Railway. La versión estable `0af9868` incluye el refinamiento de Control de caja. El [control de publicación 01](docs/cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026) conserva el resultado de las primeras dos etapas. El diagnóstico original se conserva como referencia histórica.
+Las etapas 1 a 4 están publicadas en Railway. La versión estable `22f93ca` incluye el corte versionado, su comprobante y el historial. El [control de publicación 01](docs/cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026) conserva el resultado de las primeras dos etapas. El diagnóstico original se conserva como referencia histórica.
 
-El control de caja está activo. La revisión operativa de Finanzas precede al inicio de la Etapa 4.
+El control de caja está activo. La revisión operativa de cortes y PDF precede al inicio de la siguiente etapa.
 
 ### Publicación y activación de la Etapa 3
 
@@ -34,9 +34,9 @@ El cambio de interfaz parte de `ff8fd21`. La hora de actualización se registra 
 
 Se publicó `0af9868` el 5 de diciembre de 2026. Se verificaron los dos servicios operativos en el mismo SHA, el indicador de caja presente, las rutas públicas de salud y la entrega del paquete con los textos del refinamiento. Queda pendiente revisar las vistas autenticadas con el estado real, sin generar pagos de prueba. El alcance de frontend no requirió repetir el respaldo de PostgreSQL. Si hay que revertir, recuperar `ff8fd21` con el indicador activo.
 
-### Etapa 4 preparada
+### Etapa 4 publicada
 
-La candidata añade preparación versionada, persistencia del resumen confirmado, comprobante en PDF e historial de solo consulta. Las reglas de efectivo y la separación de facultades de las etapas 1 a 3 siguen vigentes. [Implementación, validación y publicación de la Etapa 4](docs/cobranza/04_CORTES_DE_CAJA.md).
+Se publicó `22f93ca` con preparación versionada, persistencia del resumen confirmado, comprobante en PDF e historial de solo consulta. Las reglas de efectivo y la separación de facultades de las etapas 1 a 3 siguen vigentes. [Implementación, validación y publicación de la Etapa 4](docs/cobranza/04_CORTES_DE_CAJA.md).
 
 ## 1. Base del diagnóstico y alcance de la evidencia
 

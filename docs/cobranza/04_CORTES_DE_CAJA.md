@@ -1,6 +1,10 @@
 # Etapa 4 · Cortes de caja
 
-**Estado:** candidata local basada en `0af9868`. Pendientes el respaldo actualizado y restaurado y la autorización para promover.
+**Estado:** publicada en Railway el 5 de diciembre de 2026, desde `0af9868` hasta `22f93ca`.
+
+LabControl `fa3b674b-8f5a-45d1-a58d-b4b7a6f5e871` y dazzling-trust `3d0651e3-d67a-451b-93b6-a772cdef8d88` quedaron operativos. Los registros de arranque confirmaron `e3f07cb39a61 → 41c4a5e8d912`. La portada, `/health` y `/health/db` devolvieron HTTP 200. El paquete público contiene la interfaz nueva. El historial de cortes y la descarga PDF rechazaron las solicitudes sin sesión con HTTP 401. La revisión autenticada queda pendiente.
+
+El respaldo cifrado y su volumen pasaron SHA-256 y cifrado autenticado. La restauración tomó 6.3 segundos e informó 107 tablas, 102 secuencias y 1096 restricciones. El ensayo de migración conservó los 16 conteos y confirmó cero turnos abiertos en el respaldo. Se conservó Control de caja activo. No se capturaron pagos ni se cerraron turnos para verificar el despliegue.
 
 ## Operación
 

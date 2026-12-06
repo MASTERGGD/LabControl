@@ -4,11 +4,11 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Cortes de caja, comprobante PDF e historial — 2026-12-05
+## [Publicado] — Cortes de caja, comprobante PDF e historial — 2026-12-05
 
 El cierre prepara y confirma la composición del turno, conserva el resumen y sus movimientos en el momento de cerrar y rechaza cambios concurrentes que mantengan el mismo saldo. La titular captura efectivo contado y justifica las diferencias. El historial admite filtros, detalle y descarga institucional tamaño carta.
 
-Se verificó la revisión aditiva `41c4a5e8d912` en PostgreSQL 18.7. Pasaron 9 casos de PostgreSQL, 8 de SQLite, 17 de frontend y la compilación. Se revisaron comprobantes sintéticos de una y dos páginas. Pendientes respaldo institucional actualizado restaurado y autorización de promoción. [Etapa 4](docs/cobranza/04_CORTES_DE_CAJA.md)
+Pasaron 9 casos de PostgreSQL, 8 de SQLite, 17 de frontend y la compilación. Se revisaron comprobantes sintéticos de una y dos páginas. El respaldo institucional se restauró y la migración conservó los 16 conteos de control. Railway confirmó la revisión `41c4a5e8d912`, ambos servicios operativos en `22f93ca` y el nuevo paquete de frontend. Pendiente la revisión autenticada de cortes y PDF. [Etapa 4](docs/cobranza/04_CORTES_DE_CAJA.md)
 
 ---
 

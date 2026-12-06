@@ -4,10 +4,10 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ## Versión estable verificada · 5 de diciembre de 2026
 
-- Railway producción y rama `codex/demo-railway`: `0af98681da4f1b919b6e05c7a31e204c2e896081`. LabControl y dazzling-trust operativos. El refinamiento de Control de caja ya se sirve en el paquete del frontend.
-- Etapas 1 a 3 publicadas. `COBRANZA_REQUIERE_TURNO=1` activo en LabControl. La portada y las rutas `/health` y `/health/db` respondieron HTTP 200 después de la activación. El respaldo previo se restauró en PostgreSQL 18.7 con Alembic `e3f07cb39a61` y cero turnos abiertos.
+- Railway producción y rama `codex/demo-railway`: `22f93caf55cc9e8dc3c47e30dbca86b044d54573`. LabControl y dazzling-trust operativos. La interfaz de cortes se sirve en el paquete del frontend.
+- Etapas 1 a 4 publicadas. Control de caja activo en LabControl. La portada, `/health` y `/health/db` respondieron HTTP 200. Los registros de arranque confirmaron la aplicación de Alembic `41c4a5e8d912`. El respaldo previo se restauró en PostgreSQL 18.7 y el ensayo de migración conservó los 16 conteos, con cero turnos abiertos.
 - Evidencias y comprobaciones pendientes en [Control de publicación 01](cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026).
-- Siguiente actividad: preparar el respaldo institucional actualizado y obtener autorización para la [Etapa 4 de Cobranza](cobranza/04_CORTES_DE_CAJA.md). La candidata local conserva la publicación vigente y añade la revisión `41c4a5e8d912` para congelar los cortes confirmados.
+- Siguiente actividad: revisión autenticada de la interfaz, el historial y el comprobante de la [Etapa 4 de Cobranza](cobranza/04_CORTES_DE_CAJA.md). Usar cortes reales existentes cuando los haya y mantener en espera la siguiente etapa.
 
 ### Inventario breve de trabajos locales
 
