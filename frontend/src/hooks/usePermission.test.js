@@ -17,7 +17,14 @@ test('reconoce Cobranza sin conceder operación por el rol administrativo', () =
     const operadora = usePermission();
     expect(operadora.can('cobranza:operar')).toBe(true);
     expect(operadora.can('cobranza:supervisar')).toBe(false);
+
+    useAuth.mockReturnValue({ usuario: { rol: 'SUPER_ADMIN', permisos: ['cobranza:operar'] } });
+    const administrador = usePermission();
+    expect(administrador.can('cobranza:operar')).toBe(true);
+    expect(administrador.can('cobranza:supervisar')).toBe(false);
     expect(aviso).not.toHaveBeenCalled();
+    expect(administrador.can('cobranza:permiso_inexistente')).toBe(false);
+    expect(aviso).toHaveBeenCalledWith('[RBAC] Permiso desconocido: "cobranza:permiso_inexistente"');
   } finally {
     aviso.mockRestore();
     useAuth.mockReset();

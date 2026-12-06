@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import api from '../../hooks/useApi';
 import { dinero, fecha } from '../../utils/presentacionSiga';
 import { EstadoSiga } from '../../components/ControlesSiga';
+import { IconoSiga } from '../../components/IconoSiga';
 
 const panel = 'space-y-4 rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-4';
 const boton = 'rounded-lg border border-[var(--surface-border)] px-4 py-2 text-sm font-semibold disabled:opacity-50';
@@ -177,6 +178,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
   }, [turno?.id, arqueo?.id, formulario]);
 
   if (!caja) return <section className={panel}><h2 className="font-semibold">Control de caja</h2>
+    {!puedeOperar && <p className={secundario}>Modo de supervisión</p>}
     <p role="status">{errorCaja ? 'No se pudo consultar la caja.' : 'Consultando caja…'}</p>
     {errorCaja && <button type="button" className={boton} onClick={actualizar}>Volver a consultar</button>}
   </section>;
@@ -184,11 +186,24 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
   return <div className="space-y-4">
     <section className={panel} aria-label={puedeOperar ? 'Mi caja' : 'Caja del departamento'}>
       <header className="flex flex-wrap items-start justify-between gap-2">
-        <div><h2 className="text-lg font-semibold">{puedeOperar ? 'Mi caja' : 'Caja del departamento'}</h2><p className={secundario}>{caja.nombre} · {area.nombre}</p></div>
-        <EstadoSiga tono={turno ? 'ok' : caja.ocupada ? 'pendiente' : 'neutro'}>
-          {turno ? 'Caja abierta · Mi turno' : caja.ocupada ? 'Caja ocupada por otro usuario' : caja.ultimo_corte ? 'Turno finalizado' : 'Caja disponible'}
-        </EstadoSiga>
+        <div><h2 className="text-lg font-semibold">{puedeOperar ? 'Mi caja' : 'Caja del departamento'}</h2>
+          <p className={secundario}>{caja.nombre} · {area.nombre}</p>
+          {!puedeOperar && <p className={secundario}>Modo de supervisión</p>}
+        </div>
+        {errorCaja ? <EstadoSiga tono="pendiente">Estado sin confirmar</EstadoSiga> : (
+          <EstadoSiga tono={observado ? 'ok' : caja.ocupada ? 'pendiente' : 'neutro'}>
+            {turno ? 'Caja abierta · Mi turno' : observado ? 'Caja abierta' : caja.ocupada ? 'Caja ocupada por otro usuario'
+              : !puedeOperar ? 'Sin caja abierta' : caja.ultimo_corte ? 'Turno finalizado' : 'Caja disponible'}
+          </EstadoSiga>
+        )}
       </header>
+      {errorCaja && <p role="alert" className={secundario}>No se pudo actualizar la información de la caja. Si hay datos visibles, corresponden a la última consulta exitosa.</p>}
+      {!puedeOperar && !observado && !caja.ocupada && !errorCaja && (
+        <div className="rounded-xl border border-[var(--surface-border)] p-4">
+          <h3 className="font-semibold">No hay una caja activa</h3>
+          <p className={secundario}>Cuando la operadora de Cobranza abra una caja, podrás consultar el efectivo acumulado y sus movimientos desde esta pantalla.</p>
+        </div>
+      )}
       {observado && <>
         <p className={secundario}>{observado.folio} · {observado.cajero} · Apertura {fecha(observado.abierto_en)}</p>
         {observado.nota_apertura && <p className={secundario}>{observado.nota_apertura}</p>}
@@ -200,7 +215,9 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
         {puedeOperar && turno && <button type="button" className={principal} onClick={registrarPago}>Registrar pago</button>}
         {puedeOperar && !turno && !caja.ocupada && <button type="button" className={principal} onClick={abrirCaja}>{caja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
         {!turno && caja.ultimo_corte && <button type="button" className={boton} onClick={consultarUltimoCorte}>Consultar último corte</button>}
-        <button type="button" className={boton} onClick={actualizar}>Actualizar caja</button>
+        <button type="button" className={boton + ' inline-flex items-center gap-2'} onClick={actualizar}>
+          <IconoSiga tipo="actualizar" />Actualizar información
+        </button>
       </div>
       {caja.ocupada && !turno && <p className={secundario}>La persona que abrió el turno debe realizar su corte.</p>}
       {error && <p role="alert" className="text-sm text-[color:var(--accent-warning-ui)]">{error}</p>}

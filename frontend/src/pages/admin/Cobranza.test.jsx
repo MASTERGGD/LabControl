@@ -593,20 +593,59 @@ test('la supervisora abre caja en consulta y conserva el tabulador sin acciones 
   const root = createRoot(host);
   const clave = 'siga:cobranza:4:1';
   sessionStorage.setItem(clave, JSON.stringify({ operacion: 'pendiente' }));
-  api.get.mockImplementation(async url => ({ data: url === '/cobranza' ? [
-    { id: 1, nombre: 'Finanzas', gestionar: true, puede_operar: false, puede_consultar: true, control_caja: true },
-  ] : url.endsWith('/caja') ? { nombre: 'Caja principal', ocupada: true, requiere_turno: true,
-    turno_departamental: { id: 7, folio: 'TC-000007', cajero: 'Caja', abierto_en: '2026-11-30T14:00:00Z' },
-  } : [] }));
+  let sinConexion = true;
+  let turno = null;
+  api.post.mockClear();
+  api.put.mockClear();
+  api.get.mockImplementation(async url => {
+    if (url === '/cobranza') return { data: [
+      { id: 1, nombre: 'Finanzas', gestionar: true, puede_operar: false, puede_consultar: true, control_caja: true },
+    ] };
+    if (url.endsWith('/caja')) {
+      if (sinConexion) throw new Error('Sin conexión');
+      return { data: { nombre: 'Caja principal', ocupada: Boolean(turno), requiere_turno: true, turno_departamental: turno } };
+    }
+    if (url.endsWith('/movimientos')) return { data: { recibos: [] } };
+    if (url.endsWith('/cortes')) return { data: { cortes: [] } };
+    return { data: [] };
+  });
   const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent === texto);
   try {
     await act(async () => root.render(<Cobranza />));
+    expect(host.textContent).toContain('No se pudo consultar la caja.');
+    expect(host.textContent).not.toContain('No hay una caja activa');
+    sinConexion = false;
+    await act(async () => boton('Volver a consultar').click());
+    expect(host.textContent).toContain('Modo de supervisión');
+    expect(host.textContent).toContain('Sin caja abierta');
+    expect(host.textContent).toContain('No hay una caja activa');
+    expect(boton('Actualizar información').querySelector('svg')).not.toBeNull();
+    await act(async () => boton('Consultar cortes').click());
+    expect(api.get).toHaveBeenCalledWith('/cobranza/1/caja/cortes', { params: {} });
+    sinConexion = true;
+    await act(async () => boton('Actualizar información').click());
+    expect(host.textContent).toContain('Estado sin confirmar');
+    expect(host.textContent).not.toContain('No hay una caja activa');
+    sinConexion = false;
+    turno = { id: 7, folio: 'TC-000007', cajero: 'Caja', abierto_en: '2026-11-30T14:00:00Z',
+      fondo_centavos: 0, esperado_centavos: 12500, cobros_centavos: 12500, recibos: 1 };
+    await act(async () => boton('Actualizar información').click());
+    expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/caja');
     expect(host.textContent).toContain('TC-000007');
-    expect(boton('Ver movimientos')).toBeDefined();
-    expect(boton('Consultar cortes')).toBeDefined();
+    expect(host.textContent).toContain('Caja abierta');
+    expect(host.textContent).toContain('$125.00');
+    await act(async () => boton('Ver movimientos').click());
+    expect(api.get).toHaveBeenCalledWith('/cobranza/1/caja/7/movimientos', { params: {} });
+    expect(host.textContent).toContain('Movimientos de TC-000007');
     for (const accion of ['Registrar pago', 'Abrir caja', 'Realizar corte']) {
       expect(boton(accion)).toBeUndefined();
     }
+    turno = null;
+    await act(async () => boton('Actualizar información').click());
+    expect(host.textContent).toContain('Sin caja abierta');
+    expect(boton('Consultar todos los cortes')).toBeDefined();
+    expect(api.post).not.toHaveBeenCalled();
+    expect(api.put).not.toHaveBeenCalled();
     await act(async () => boton('Tabulador').click());
     expect(boton('Nuevo concepto')).toBeDefined();
     expect(boton('Becas y descuentos')).toBeDefined();
