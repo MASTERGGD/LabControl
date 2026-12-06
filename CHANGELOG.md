@@ -4,6 +4,12 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Compatibilidad múltiple de beneficios institucionales — 2026-12-06
+
+Cada definición puede vincularse con varios conceptos desde Beneficios o Tabulador. Registro de pagos consulta los vínculos y revalida su versión antes de aplicar el beneficio. Se preservan los recibos históricos, la restricción por matrícula y periodo y los permisos actuales. Se ensayó la migración en una copia sintética restaurada en PostgreSQL 18.7, con pruebas de backend, frontend y capturas. Pendientes respaldo actualizado y autorización. [Documento técnico](docs/cobranza/COMPATIBILIDAD_BENEFICIOS.md).
+
+---
+
 ## [Publicado] — Confirmación explícita de pagos · Etapa 6.2.0 — 2026-12-06
 
 Chrome podía enviar el formulario cuando «Continuar con el pago» cambiaba al botón de confirmación bajo el mismo clic. Registrar pago ahora llama a la operación desde el botón de confirmación o el reintento explícito. Se conserva el mecanismo de UUID y recuperación. Pasaron 10 escenarios en Chrome, dos pruebas de exención en Edge aislado, 20 pruebas Jest, tres pruebas PostgreSQL y la compilación Vite. Railway confirmó ambos servicios en 0f444c3. La verificación en línea fue de solo lectura.

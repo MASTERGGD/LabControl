@@ -138,7 +138,8 @@ def _agregar_tarifa(concepto, datos):
 
 
 class BeneficioIn(BaseModel):
-    concepto_id: int = Field(gt=0)
+    concepto_ids: list[int]
+    version: str | None = None
     clave: str = Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
     nombre: str = Field(min_length=1, max_length=150)
     puntos_base: int | None = Field(default=None, ge=1, le=10000)
@@ -151,6 +152,7 @@ class BeneficioIn(BaseModel):
 
 class AplicacionBeneficioIn(BaseModel):
     id: int = Field(gt=0)
+    version: str | None = None
     referencia: str | None = Field(default=None, max_length=150)
     autoridad: str | None = Field(default=None, max_length=150)
     puntos_base: int | None = Field(default=None, ge=1, le=10000)
@@ -1460,13 +1462,15 @@ def _puede_aplicar(db, usuario, dep_id, variable):
 
 
 def _beneficios_departamento(db, dep_id):
-    return db.query(BeneficioCobro).join(ConceptoCobro).filter(ConceptoCobro.departamento_id == dep_id)
+    return db.query(BeneficioCobro).filter_by(departamento_id=dep_id).options(selectinload(BeneficioCobro.conceptos))
 
 
 def _datos_beneficio(beneficio):
-    return {campo: getattr(beneficio, campo) for campo in (
-        "id", "concepto_id", "clave", "nombre", "puntos_base", "area_responsable", "requisitos", "inicio", "fin", "activo"
+    datos = {campo: getattr(beneficio, campo) for campo in (
+        "id", "clave", "nombre", "puntos_base", "area_responsable", "requisitos", "inicio", "fin", "activo"
     )}
+    datos["concepto_ids"] = sorted(c.id for c in beneficio.conceptos)
+    return {**datos, "version": version_consulta(datos)}
 
 
 @router.get("/{dep_id}/beneficios/modelos")
@@ -1511,7 +1515,8 @@ def listar_beneficios(dep_id: int, administrar: bool = False, db: Session = Depe
     if disponibilidad:
         return {
             "beneficios": beneficios,
-            "conceptos_sin_permiso": sorted({b.concepto_id for b in vigentes if not permisos[b.puntos_base is None]}),
+            "conceptos_sin_permiso": sorted({c.id for b in vigentes if not permisos[b.puntos_base is None]
+                                            for c in b.conceptos}),
             "puede_aplicar": any(permisos.values()),
         }
     return beneficios
@@ -1522,27 +1527,42 @@ def _beneficio_auditable(datos):
             for clave, valor in datos.items()} if datos else None
 
 
+def _validar_clave_beneficio(db, dep_id, beneficio, clave, conceptos):
+    consulta = _beneficios_departamento(db, dep_id).filter(
+        BeneficioCobro.clave == clave, BeneficioCobro.conceptos.any(ConceptoCobro.id.in_(conceptos)),
+    )
+    if beneficio.id is not None:
+        consulta = consulta.filter(BeneficioCobro.id != beneficio.id)
+    if consulta.first():
+        raise HTTPException(409, "La clave ya está registrada en un concepto seleccionado")
+
+
 def _guardar_beneficio(db, dep_id, data, usuario, beneficio_id=None):
     _bloquear_caja(db, usuario, dep_id)
     _acceso(db, usuario, dep_id, gestionar=True)
     if data.fin and data.fin < data.inicio:
         raise HTTPException(422, "La vigencia final debe ser igual o posterior a la inicial")
-    concepto = db.get(ConceptoCobro, data.concepto_id)
-    if not concepto or concepto.departamento_id != dep_id:
-        raise HTTPException(422, "Selecciona un concepto de este departamento")
-    datos = data.model_dump()
+    ids = set(data.concepto_ids)
+    conceptos = db.query(ConceptoCobro).filter(ConceptoCobro.departamento_id == dep_id, ConceptoCobro.id.in_(ids)).all()
+    if len(conceptos) != len(ids):
+        raise HTTPException(422, "Selecciona conceptos de este departamento")
+    datos = data.model_dump(exclude={"concepto_ids", "version"})
     for campo in ("nombre", "area_responsable"):
         datos[campo] = datos[campo].strip()
         if not datos[campo]:
             raise HTTPException(422, "Captura el nombre y área responsable")
     datos["clave"] = data.clave.upper()
-    beneficio = BeneficioCobro() if beneficio_id is None else _beneficios_departamento(db, dep_id).filter(
+    beneficio = BeneficioCobro(departamento_id=dep_id) if beneficio_id is None else _beneficios_departamento(db, dep_id).filter(
         BeneficioCobro.id == beneficio_id).first()
     if beneficio is None:
         raise HTTPException(404, "Beneficio no encontrado")
     anterior = _datos_beneficio(beneficio) if beneficio_id else None
+    if anterior and data.version != anterior["version"]:
+        raise HTTPException(409, "El beneficio cambió. Vuelve a consultar antes de guardar.")
+    _validar_clave_beneficio(db, dep_id, beneficio, datos["clave"], ids)
     for campo, valor in datos.items():
         setattr(beneficio, campo, valor)
+    beneficio.conceptos = conceptos
     db.add(beneficio)
     try:
         db.commit()
@@ -1566,14 +1586,62 @@ def editar_beneficio(dep_id: int, beneficio_id: int, data: BeneficioIn, db: Sess
     return _guardar_beneficio(db, dep_id, data, usuario, beneficio_id)
 
 
+class CompatibilidadConceptoIn(BaseModel):
+    beneficio_ids: list[int]
+    version: str
+
+
+def _compatibilidad_concepto(db, dep_id, concepto_id, usuario):
+    _acceso(db, usuario, dep_id, gestionar=True)
+    concepto = db.query(ConceptoCobro).filter_by(id=concepto_id, departamento_id=dep_id).first()
+    if concepto is None:
+        raise HTTPException(404, "Concepto no encontrado")
+    beneficios = _beneficios_departamento(db, dep_id).order_by(BeneficioCobro.nombre, BeneficioCobro.id).all()
+    datos = [_datos_beneficio(b) for b in beneficios]
+    return concepto, beneficios, {"beneficios": datos, "version": version_consulta(datos)}
+
+
+@router.get("/{dep_id}/conceptos/{concepto_id}/beneficios")
+def consultar_compatibilidad(dep_id: int, concepto_id: int, db: Session = Depends(get_db),
+                             usuario: Usuario = Depends(get_current_user)):
+    return _compatibilidad_concepto(db, dep_id, concepto_id, usuario)[2]
+
+
+@router.put("/{dep_id}/conceptos/{concepto_id}/beneficios")
+def guardar_compatibilidad(dep_id: int, concepto_id: int, data: CompatibilidadConceptoIn, db: Session = Depends(get_db),
+                           usuario: Usuario = Depends(get_current_user)):
+    _bloquear_caja(db, usuario, dep_id)
+    concepto, beneficios, actual = _compatibilidad_concepto(db, dep_id, concepto_id, usuario)
+    if data.version != actual["version"]:
+        raise HTTPException(409, "Las compatibilidades cambiaron. Vuelve a consultar antes de guardar.")
+    nuevos = set(data.beneficio_ids)
+    seleccion = [b for b in beneficios if b.id in nuevos]
+    if len(seleccion) != len(nuevos):
+        raise HTTPException(422, "Selecciona beneficios de este departamento")
+    if len({b.clave for b in seleccion}) != len(seleccion):
+        raise HTTPException(409, "Dos beneficios seleccionados tienen la misma clave")
+    anteriores = [b.id for b in beneficios if concepto in b.conceptos]
+    for b in beneficios:
+        if b.id in nuevos and concepto not in b.conceptos:
+            b.conceptos.append(concepto)
+        elif b.id not in nuevos and concepto in b.conceptos:
+            b.conceptos.remove(concepto)
+    db.commit()
+    auditar(db, accion="CAMBIAR_BENEFICIO_COBRANZA", recurso=Recurso.DEPARTAMENTO, usuario=usuario,
+            recurso_id=dep_id, detalle={"concepto_id": concepto_id, "anterior": anteriores, "actual": sorted(nuevos)})
+    return _compatibilidad_concepto(db, dep_id, concepto_id, usuario)[2]
+
+
 def _aplicar_beneficio(db, dep_id, usuario, concepto, tarifa, datos):
     if datos is None:
         return None
-    beneficio = db.get(BeneficioCobro, datos.id)
+    beneficio = _beneficios_departamento(db, dep_id).filter(BeneficioCobro.id == datos.id).first()
     hoy = today_mx()
-    if (not beneficio or beneficio.concepto_id != concepto.id or not beneficio.activo or
+    if (not beneficio or concepto not in beneficio.conceptos or not beneficio.activo or
             beneficio.inicio > hoy or (beneficio.fin and beneficio.fin < hoy)):
         raise HTTPException(409, "El beneficio dejó de estar disponible para este concepto")
+    if datos.version is not None and datos.version != _datos_beneficio(beneficio)["version"]:
+        raise HTTPException(409, "El beneficio cambió. Revisa y confirma el pago nuevamente.")
     variable = beneficio.puntos_base is None
     if not _puede_aplicar(db, usuario, dep_id, variable):
         raise HTTPException(403, "No tienes permiso para aplicar este beneficio")
@@ -1589,7 +1657,7 @@ def _aplicar_beneficio(db, dep_id, usuario, concepto, tarifa, datos):
             "puntos_base": puntos, "descuento_centavos": descuento, "referencia": referencia,
             "autoridad": autoridad if variable else beneficio.area_responsable,
             "observaciones": (datos.observaciones or "").strip() or None,
-            "solicitud": datos.model_dump(exclude={"observaciones"} if datos.observaciones is None else None)}
+            "solicitud": datos.model_dump(exclude={"version", "observaciones"} if datos.observaciones is None else {"version"})}
 
 
 def _normalizar_referencia_bancaria(referencia):
@@ -1646,6 +1714,8 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
         solicitud = data.beneficio.model_dump() if data.beneficio else None
         if solicitud is not None and solicitud["observaciones"] is None:
             solicitud.pop("observaciones")
+        if solicitud is not None:
+            solicitud.pop("version", None)
         if (pago.beneficio or {}).get("solicitud") != solicitud:
             raise HTTPException(409, "La referencia de operación corresponde a otro beneficio")
         if "turno_id" in data.model_fields_set and pago.turno_id != data.turno_id:
@@ -1714,7 +1784,7 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
     beneficio = _aplicar_beneficio(db, dep_id, usuario, concepto, tarifa, data.beneficio)
     neto = tarifa - (beneficio["descuento_centavos"] if beneficio else 0)
     if neto != data.importe_centavos or (neto == 0 and (not beneficio or beneficio["puntos_base"] != 10000)):
-        raise HTTPException(409, "La tarifa o el beneficio cambió. Actualiza el tabulador.")
+        raise HTTPException(409, "La tarifa o el beneficio cambió. Selecciona el servicio y revisa el pago nuevamente.")
     if beneficio and db.query(PagoServicio.id).filter(PagoServicio.matricula == alumno.matricula,
             PagoServicio.periodo == alumno.periodo, PagoServicio.beneficio_id.isnot(None),
             PagoServicio.estado != "CANCELADO").first():

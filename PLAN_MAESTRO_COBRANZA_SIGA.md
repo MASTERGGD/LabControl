@@ -205,6 +205,8 @@ La Etapa 0 fue aprobada. La Etapa 1 está preparada localmente y se documenta en
 
 ## 11. Publicaciones incrementales
 
+La [compatibilidad múltiple de beneficios institucionales](docs/cobranza/COMPATIBILIDAD_BENEFICIOS.md) se prepara como incremento funcional independiente del refinamiento visual de Registro de pagos. Requiere migración aditiva, respaldo institucional actualizado con restauración verificada y autorización expresa.
+
 La Etapa 6.2.0 se publicó el 6 de diciembre de 2026 en 0f444c3. LabControl y dazzling-trust están operativos. Pendiente revisar Tabulador con una sesión supervisora. El refinamiento visual se mantiene pendiente de autorización. el 6 de diciembre de 2026 en `1019c9c`. LabControl y dazzling-trust quedaron operativos. Queda la comprobación autenticada de Reportes con Finanzas.
 
 Se aceptó visualmente la Etapa 6.1.1, incluidos los archivos PDF y Excel revisados. El cierre incremental se publicó en 97e3c9b. Identifica al autor de los eventos y conserva separados los datos del emisor. [Validaciones y pendientes](docs/cobranza/06_1_UX_UI_REPORTES.md#cierre-de-revisión).

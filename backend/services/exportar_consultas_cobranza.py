@@ -123,7 +123,8 @@ def beneficios_operativos(beneficios, conceptos):
     columnas = {"nombre": "Beneficio", "clave": "Clave", "concepto": "Concepto",
                 "porcentaje": "Descuento (%)", "modalidad": "Modalidad", "area_responsable": "Área responsable",
                 "fecha_inicio": "Inicio de vigencia", "fecha_fin": "Fin de vigencia", "estado": "Estado"}
-    filas = [{**{k: b[k] for k in columnas if k in b}, "concepto": conceptos.get(b["concepto_id"]),
+    filas = [{**{k: b[k] for k in columnas if k in b},
+              "concepto": ", ".join(conceptos[id_] for id_ in b["concepto_ids"] if id_ in conceptos) or "Sin conceptos compatibles",
               "modalidad": "Variable" if b["puntos_base"] is None else "Fija",
               "porcentaje": None if b["puntos_base"] is None else b["puntos_base"] / 100,
               "fecha_inicio": b["inicio"].isoformat(), "fecha_fin": b["fin"].isoformat() if b["fin"] else None,

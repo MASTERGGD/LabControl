@@ -395,7 +395,7 @@ def test_beneficios_de_reinscripcion_se_aplican_una_vez_por_cuatrimestre(db, mon
         inicio = today_mx().isoformat()
         ofertas = [None]
         for clave, puntos in (("BANDA", 3000), ("PROMEDIO", 5000), ("EXENTO", 10000), ("ESPECIAL", None)):
-            alta = client.post(ruta + "/beneficios", json={"concepto_id": concepto["id"], "clave": clave,
+            alta = client.post(ruta + "/beneficios", json={"concepto_ids": [concepto["id"]], "clave": clave,
                                "nombre": clave, "puntos_base": puntos, "area_responsable": "Servicios Escolares", "inicio": inicio})
             assert alta.status_code == 201
             ofertas.append(alta.json())
@@ -520,7 +520,7 @@ def test_cancelaciones_auditadas_y_devoluciones_conservan_el_corte(db, monkeypat
         assert area.pin_cancelaciones_hash != pin_vigente
         concepto = client.post(ruta + "/conceptos", json={"nombre": "Reinscripción", "importe_centavos": 35000}).json()
         beneficio = client.post(ruta + "/beneficios", json={
-            "concepto_id": concepto["id"], "clave": "BECA", "nombre": "Beca", "puntos_base": 3000,
+            "concepto_ids": [concepto["id"]], "clave": "BECA", "nombre": "Beca", "puntos_base": 3000,
             "area_responsable": "Servicios Escolares", "inicio": today_mx().isoformat(),
         }).json()
         actor = cajero

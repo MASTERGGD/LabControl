@@ -121,7 +121,7 @@ def test_ciclo_real_de_sesion_y_caja_entre_jornadas(caja_pg, monkeypatch):
         suplencia = db.query(UsuarioPermiso).filter_by(usuario_id=supervisora, permiso="cobranza:operar").one()
         suplencia.activo = False
         db.add(UsuarioPermiso(usuario_id=cajero, departamento_id=area, permiso="cobranza:aplicar_beca", activo=True))
-        beca = BeneficioCobro(concepto_id=concepto, clave="TOTAL", nombre="Beca sintética",
+        beca = BeneficioCobro(departamento_id=area, conceptos=[db.get(ConceptoCobro, concepto)], clave="TOTAL", nombre="Beca sintética",
                              puntos_base=10000, area_responsable="Finanzas", inicio=today_mx())
         db.add(beca)
         db.flush()
@@ -250,12 +250,82 @@ def _abrir(client, ruta, usuario):
                        json={"operacion": str(uuid4()), "fondo_centavos": 0})
 
 
+def test_compatibilidad_multiple_administra_una_relacion_y_revalida_capturas(caja_pg):
+    client, ruta, area, caja, _, admin, alumno, concepto = caja_pg
+    gestor, operadora = _para(admin), _para(caja)
+    with closing(client.app.dependency_overrides[get_db]()) as sesiones:
+        db = next(sesiones)
+        db.add(UsuarioPermiso(usuario_id=caja, departamento_id=area, permiso="cobranza:aplicar_beca", activo=True))
+        otro = ConceptoCobro(departamento_id=area, nombre="Otra modalidad", importe_centavos=60000)
+        db.add(otro)
+        db.flush()
+        otro_id = otro.id
+        db.add(TarifaCobro(concepto_id=otro_id, inicio=today_mx(), importe_centavos=60000))
+        db.commit()
+    atributos = {"clave": "BECA", "nombre": "Beneficio sintético", "puntos_base": 5000,
+                 "area_responsable": "Finanzas", "inicio": today_mx().isoformat()}
+    ruta_beneficios = ruta + "/beneficios"
+    alta = client.post(ruta_beneficios, headers=gestor, json={**atributos, "concepto_ids": [concepto, otro_id]})
+    assert alta.status_code == 201, alta.text
+    beneficio = alta.json()
+    assert set(beneficio["concepto_ids"]) == {concepto, otro_id}
+    enlace = f"{ruta}/conceptos/{otro_id}/beneficios"
+    assert client.get(enlace, headers=operadora).status_code == 403
+    turno = _abrir(client, ruta, caja).json()["id"]
+
+    def pagar(concepto_id, monto, version, operacion=None):
+        return client.post(ruta + "/pagos", headers=operadora, json={
+            "operacion": operacion or str(uuid4()), "alumno_id": alumno, "concepto_id": concepto_id,
+            "turno_id": turno, "medio": "EFECTIVO", "importe_centavos": monto, "recibido_centavos": monto,
+            "beneficio": {"id": beneficio["id"], "version": version},
+        })
+
+    vista = client.get(enlace, headers=gestor).json()
+    payload = {"beneficio_ids": [], "version": vista["version"]}
+    assert client.put(enlace, headers=gestor, json=payload).status_code == 200
+    assert client.put(enlace, headers=gestor, json=payload).status_code == 409
+    assert pagar(otro_id, 30000, beneficio["version"]).status_code == 409
+    editar = f"{ruta_beneficios}/{beneficio['id']}"
+    actual = client.get(ruta_beneficios, headers=gestor, params={"administrar": True}).json()[0]
+    ayer = (today_mx() - timedelta(days=1)).isoformat()
+    vencido = client.put(editar, headers=gestor, json={
+        **atributos, "concepto_ids": [concepto, otro_id], "version": actual["version"], "inicio": ayer, "fin": ayer,
+    })
+    assert vencido.status_code == 200, vencido.text
+    assert client.get(ruta_beneficios, headers=operadora).json() == []
+    assert pagar(otro_id, 30000, vencido.json()["version"]).status_code == 409
+    vigente = client.put(editar, headers=gestor, json={
+        **atributos, "concepto_ids": [concepto, otro_id], "version": vencido.json()["version"], "puntos_base": 2500,
+    }).json()
+    assert pagar(otro_id, 30000, beneficio["version"]).status_code == 409
+    operacion = str(uuid4())
+    realizado = pagar(otro_id, 45000, vigente["version"], operacion)
+    assert realizado.status_code == 200, realizado.text
+    assert realizado.json()["beneficio"]["tarifa_centavos"] == 60000
+    assert pagar(concepto, 20625, vigente["version"]).status_code == 409
+    vista = client.get(enlace, headers=gestor).json()
+    assert client.put(enlace, headers=gestor, json={"beneficio_ids": [], "version": vista["version"]}).status_code == 200
+    assert pagar(otro_id, 45000, vigente["version"], operacion).json()["folio"] == realizado.json()["folio"]
+    historial = client.get(ruta + "/pagos", headers=operadora).json()
+    assert len(historial["recibos"]) == 1
+    assert historial["recibos"][0]["beneficio"]["descuento_centavos"] == 15000
+    assert client.get(ruta + "/caja", headers=operadora).json()["turno"]["esperado_centavos"] == 45000
+    actual = client.get(ruta_beneficios, headers=gestor, params={"administrar": True}).json()[0]
+    cambio = {**atributos, "concepto_ids": [concepto], "version": actual["version"]}
+    ediciones = _en_paralelo(
+        lambda: client.put(editar, headers=gestor, json={**cambio, "puntos_base": 6000}),
+        lambda: client.put(editar, headers=gestor, json={**cambio, "puntos_base": 7000}),
+    )
+    assert sorted(r.status_code for r in ediciones) == [200, 409]
+    assert client.get(ruta + "/pagos", headers=operadora).json()["recibos"] == historial["recibos"]
+
+
 def test_exencion_confirmada_es_idempotente_y_no_incrementa_efectivo(caja_pg):
     client, ruta, area, caja, _, admin, alumno, concepto = caja_pg
     with closing(client.app.dependency_overrides[get_db]()) as sesiones:
         db = next(sesiones)
         db.add(UsuarioPermiso(usuario_id=caja, departamento_id=area, permiso="cobranza:aplicar_beca", activo=True))
-        beca = BeneficioCobro(concepto_id=concepto, clave="EXENTO", nombre="Exención sintética",
+        beca = BeneficioCobro(departamento_id=area, conceptos=[db.get(ConceptoCobro, concepto)], clave="EXENTO", nombre="Exención sintética",
                              puntos_base=10000, area_responsable="Finanzas", inicio=today_mx())
         db.add(beca)
         db.flush()
@@ -339,7 +409,7 @@ def test_exportaciones_operativas_respetan_version_alcance_y_paginacion(caja_pg)
     assert solicitud.status_code == 200, solicitud.text
     with closing(client.app.dependency_overrides[get_db]()) as sesiones:
         db = next(sesiones)
-        db.add(BeneficioCobro(concepto_id=concepto, clave="TEST", nombre="Beca sintética",
+        db.add(BeneficioCobro(departamento_id=area, conceptos=[db.get(ConceptoCobro, concepto)], clave="TEST", nombre="Beca sintética",
                              puntos_base=1250, area_responsable="Finanzas", inicio=today_mx()))
         db.commit()
     for consulta, filtros, esperado in (

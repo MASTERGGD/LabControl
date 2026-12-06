@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Index, JSON, text, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import BigInteger, Index, JSON, text, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Integer, String, Table, UniqueConstraint
 from sqlalchemy.orm import relationship
 from database import Base
 
@@ -62,12 +62,19 @@ class TurnoCaja(Base):
     corte_snapshot = Column(JSON, nullable=True)
 
 
+cobranza_beneficio_conceptos = Table(
+    "cobranza_beneficio_conceptos", Base.metadata,
+    Column("beneficio_id", ForeignKey("cobranza_beneficios.id"), primary_key=True),
+    Column("concepto_id", ForeignKey("cobranza_conceptos.id"), primary_key=True, index=True),
+)
+
+
 class BeneficioCobro(Base):
     __tablename__ = "cobranza_beneficios"
-    __table_args__ = (UniqueConstraint("concepto_id", "clave", name="uq_cobranza_beneficio_clave"),)
-
     id = Column(Integer, primary_key=True)
-    concepto_id = Column(Integer, ForeignKey("cobranza_conceptos.id"), nullable=False)
+    concepto_id = Column(Integer, ForeignKey("cobranza_conceptos.id"), nullable=True)
+    departamento_id = Column(Integer, ForeignKey("departamentos.id", name="fk_beneficio_departamento"), nullable=False)
+    conceptos = relationship("ConceptoCobro", secondary=cobranza_beneficio_conceptos, order_by="ConceptoCobro.id")
     clave = Column(String(40), nullable=False)
     nombre = Column(String(150), nullable=False)
     puntos_base = Column(Integer, nullable=True)

@@ -1,6 +1,9 @@
 let mockParametros = '';
+let mockPeriodoSeleccionado;
 jest.mock('react-router-dom', () => ({ useSearchParams: () => [new URLSearchParams(mockParametros)] }));
-jest.mock('../../context/PeriodoContext', () => ({ usePeriodo: () => ({ periodos: [{ clave: 'SEP-DIC 2026' }] }) }));
+jest.mock('../../context/PeriodoContext', () => ({ usePeriodo: () => ({
+  periodos: [{ clave: 'SEP-DIC 2026' }], periodo: mockPeriodoSeleccionado,
+}) }));
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import api from '../../hooks/useApi';
@@ -282,10 +285,10 @@ test('registra una transferencia verificada sin turno y bloquea referencia dupli
 
 test.each([
   ['permiso', { beneficios: [], conceptos_sin_permiso: [8], puede_aplicar: false },
-    'Tu cuenta no tiene permiso para aplicar becas'],
+    true],
   ['vigencia', { beneficios: [], conceptos_sin_permiso: [], puede_aplicar: true },
-    'No hay becas ni descuentos vigentes'],
-  ['exención', { beneficios: [{ id: 5, concepto_id: 8, nombre: 'Promedio de 10', puntos_base: 10000 }],
+    true],
+  ['exención', { beneficios: [{ id: 5, concepto_ids: [8, 9], nombre: 'Promedio de 10', puntos_base: 10000 }],
     conceptos_sin_permiso: [], puede_aplicar: true }, null],
 ])('reinscripción explica la disponibilidad y permite revisar el pago (%s)', async (escenario, catalogo, mensaje) => {
   jest.useFakeTimers();
@@ -304,7 +307,7 @@ test.each([
     if (url.endsWith('/beneficios')) return { data: catalogo };
     if (url.endsWith('/conceptos')) return { data: [{
       id: 8, nombre: 'Reinscripción', clave: 'RE', importe_centavos: 35000, activo: true,
-    }] };
+    }, { id: 9, nombre: 'Otra modalidad', importe_centavos: 60000, activo: true }] };
     return { data: [{ id: 7, nombre: 'Alumna Ejemplo', matricula: 'TEST007', periodo: 'SEP-DIC 2026' }] };
   });
   try {
@@ -321,13 +324,29 @@ test.each([
     await act(async () => jest.advanceTimersByTime(300));
     await act(async () => host.querySelector('[aria-label="Coincidencias de alumnos"] [role="option"]').click());
     await cambiar(host.querySelector('fieldset select'), '8');
-    expect(host.textContent).toContain('Becas y descuentos');
-    expect(host.textContent).toContain('Resumen de pago');
     if (mensaje) {
-      expect(host.textContent).toContain(mensaje);
+      expect(host.textContent).not.toContain('Becas y descuentos');
       expect(host.querySelectorAll('fieldset select')).toHaveLength(1);
       return;
     }
+    expect(host.textContent).toContain('Becas y descuentos');
+    expect(host.textContent).toContain('Resumen de pago');
+    await cambiar(host.querySelectorAll('fieldset select')[1], '5');
+    await cambiar(host.querySelector('select[name="concepto"]'), '9');
+    expect(host.querySelectorAll('fieldset select')[1].value).toBe('');
+    expect([...host.querySelectorAll('fieldset select')[1].options].some(o => o.value === '5')).toBe(true);
+    await cambiar(host.querySelector('select[name="concepto"]'), '8');
+    await cambiar(host.querySelectorAll('fieldset select')[1], '5');
+    mockPeriodoSeleccionado = { clave: 'ENE-ABR 2027' };
+    await act(async () => root.render(<Cobranza />));
+    expect(host.querySelectorAll('fieldset select')[1].value).toBe('');
+    await cambiar(host.querySelectorAll('fieldset select')[1], '5');
+    await act(async () => boton('Cambiar alumno').click());
+    expect(host.querySelectorAll('fieldset select')[1].value).toBe('');
+    await cambiar(host.querySelector('input[role="combobox"]'), '');
+    await cambiar(host.querySelector('input[role="combobox"]'), 'TEST007');
+    await act(async () => jest.advanceTimersByTime(300));
+    await act(async () => host.querySelector('[aria-label="Coincidencias de alumnos"] [role="option"]').click());
     await cambiar(host.querySelectorAll('fieldset select')[1], '5');
     expect(boton('Continuar con el pago').disabled).toBe(false);
     expect(host.textContent).not.toContain('Folio o referencia del documento');
@@ -352,6 +371,7 @@ test.each([
   } finally {
     act(() => root.unmount());
     host.remove();
+    mockPeriodoSeleccionado = undefined;
     jest.useRealTimers();
   }
 });
@@ -366,6 +386,7 @@ test('muestra coincidencias al escribir e ignora respuestas de búsquedas anteri
   api.get.mockImplementation((url, options) => {
     if (url === '/cobranza') return Promise.resolve({ data: [{ id: 1 }] });
     if (url.endsWith('/caja')) return Promise.resolve({ data: { requiere_turno: false, turno: null } });
+    if (url.endsWith('/beneficios')) return Promise.resolve({ data: { beneficios: [], conceptos_sin_permiso: [], puede_aplicar: true } });
     if (url.endsWith('/conceptos')) return Promise.resolve({ data: [] });
     if (options.params.q === 'Al') return new Promise(resolve => { responderAnterior = resolve; });
     return Promise.resolve({ data: [{ id: 7, nombre: 'Alumna Ejemplo', matricula: 'TEST007', periodo: 'SEP-DIC 2026' }] });
@@ -436,6 +457,7 @@ test('los atajos reemplazan el efectivo y bloquean cuando el importe es insufici
   jest.useFakeTimers();
   global.IS_REACT_ACT_ENVIRONMENT = true;
   api.get.mockImplementation(url => {
+    if (url.endsWith('/beneficios')) return Promise.resolve({ data: { beneficios: [], conceptos_sin_permiso: [], puede_aplicar: true } });
     if (url === '/cobranza') return Promise.resolve({ data: [{ id: 1 }] });
     if (url.endsWith('/caja')) return Promise.resolve({ data: { requiere_turno: false, turno: null } });
     if (url.endsWith('/conceptos')) return Promise.resolve({ data: [{

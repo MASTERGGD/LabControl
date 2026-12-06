@@ -1,4 +1,5 @@
 import BeneficiosCobranza, { puntosBase } from './BeneficiosCobranza';
+import SelectorCompatibilidad from './SelectorCompatibilidad';
 import ControlCaja, { AperturaCaja } from './ControlCaja';
 import ReportesCobranza from './ReportesCobranza';
 import ExportarConsultaCobranza from './ExportarConsultaCobranza';
@@ -284,7 +285,54 @@ function Recibo({ recibo, descargar, imprimir, ocupado, iniciarOtro, irAlHistori
   </section>;
 }
 
+function CompatibilidadTabulador({ base, concepto, cerrar }) {
+  const ruta = base + '/conceptos/' + concepto.id + '/beneficios';
+  const [catalogo, setCatalogo] = useState(null);
+  const [seleccion, setSeleccion] = useState([]);
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let vigente = true;
+    api.get(ruta).then(({ data }) => {
+      if (!vigente) return;
+      setCatalogo(data);
+      setSeleccion(data.beneficios.filter(b => b.concepto_ids.includes(concepto.id)).map(b => b.id));
+    }).catch(() => { if (vigente) setError('No se pudieron consultar las compatibilidades.'); });
+    return () => { vigente = false; };
+  }, [ruta, concepto.id]);
+
+  async function guardar(e) {
+    e.preventDefault();
+    if (ocupado || !catalogo) return;
+    setOcupado(true);
+    setError('');
+    try {
+      await api.put(ruta, { beneficio_ids: seleccion, version: catalogo.version });
+      cerrar();
+    } catch (e) {
+      const detalle = e.response?.data?.detail;
+      setError(typeof detalle === 'string' ? detalle : 'No se pudieron guardar las compatibilidades.');
+      setOcupado(false);
+    }
+  }
+
+  return <PanelLateral titulo="Beneficios compatibles" cerrar={() => { if (!ocupado) cerrar(); }}>
+    <form className="space-y-3" onSubmit={guardar}>
+      <p className="font-semibold">{concepto.nombre}</p>
+      {error && <p role="alert">{error}</p>}
+      {!catalogo && !error && <p role="status">Consultando beneficios…</p>}
+      {catalogo && <fieldset disabled={ocupado} className="space-y-3">
+        <SelectorCompatibilidad titulo="Beneficios institucionales" opciones={catalogo.beneficios} seleccion={seleccion}
+          cambiar={setSeleccion} dibujar={b => <small className="block">{b.clave} · {b.puntos_base == null
+            ? 'Autorización especial' : b.puntos_base / 100 + ' %'} · {b.activo ? 'Activo' : 'Inactivo'}</small>} />
+        <button type="submit" className={botonPrincipal}>Guardar compatibilidades</button>
+      </fieldset>}
+    </form>
+  </PanelLateral>;
+}
+
 function Tabulador({ base, conceptos, departamentos, actualizar, version }) {
+  const [compatibilidad, setCompatibilidad] = useState(null);
   const [busqueda, setBusqueda] = useState('');
   const [area, setArea] = useState('');
   const [estado, setEstado] = useState('');
@@ -398,10 +446,12 @@ function Tabulador({ base, conceptos, departamentos, actualizar, version }) {
             <button type="button" className={boton} onClick={() => empezar('editar', c)}>Editar</button>
             <button type="button" className={botonTonal} onClick={() => setTarifaDetalle(c)}>Historial de tarifas</button>
             <button type="button" className={boton} onClick={() => empezar('tarifa', c)}>Nueva tarifa</button>
+            <button type="button" className={boton} onClick={() => setCompatibilidad(c)}>Beneficios compatibles</button>
           </div></td>
         </tr>)}</tbody>
       </table>
     </div>}
+    {compatibilidad && <CompatibilidadTabulador base={base} concepto={compatibilidad} cerrar={() => setCompatibilidad(null)} />}
     {tarifaDetalle && <PanelLateral titulo="Historial de tarifas" cerrar={() => setTarifaDetalle(null)}>
       <div className="space-y-4">
         <p className="font-semibold">{tarifaDetalle.nombre}</p>
@@ -561,9 +611,8 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
   const enCurso = useRef(false);
   const concepto = conceptos.find(c => String(c.id) === conceptoId && c.activo && c.importe_centavos != null);
   const tarifa = concepto?.importe_centavos || 0;
-  const compatibles = (catalogoBeneficios?.beneficios ?? []).filter(b => b.concepto_id === concepto?.id);
-  const reinscripcion = concepto && (concepto.clave?.toUpperCase() === 'RE' || /^reinscripci[oó]n$/i.test(concepto.nombre.trim()));
-  const muestraBeneficios = reinscripcion || compatibles.length > 0 || catalogoBeneficios?.conceptos_sin_permiso.includes(concepto?.id);
+  const compatibles = (catalogoBeneficios?.beneficios ?? []).filter(b => b.concepto_ids.includes(concepto?.id));
+  const muestraBeneficios = concepto && (!catalogoBeneficios || errorBeneficios || compatibles.length > 0);
   const beneficio = compatibles.find(b => String(b.id) === beneficioId);
   const especial = beneficio && beneficio.puntos_base == null;
   const puntos = beneficio ? (especial ? puntosBase(porcentaje) : beneficio.puntos_base) : 0;
@@ -574,13 +623,13 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
     especial && !puntos ? 'Captura un porcentaje autorizado entre 0.01 y 100.' :
       beneficioId && !beneficio ? 'Selecciona un beneficio disponible.' : '';
   const beneficioValido = !pendienteBeneficio;
-  const resetBeneficio = () => {
+  const resetBeneficio = useCallback(() => {
     setBeneficioId('');
     setAutoridad('');
     setPorcentaje('');
     setObservaciones('');
     setServicioRevisado(false);
-  };
+  }, []);
   const revisarServicio = Boolean(muestraBeneficios && !servicioRevisado);
 
   const centavosRecibidos = aCentavos(recibido);
@@ -614,6 +663,10 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
       centavosTransferidos !== importe ? '[name="transferido"]' : '[name="verificada"]') :
       disponibleParaCobrar && !exento ? '[name="efectivo"]' : null;
   useEffect(() => { setVerificada(false); }, [alumno?.id, concepto?.id, importe]);
+  useEffect(() => {
+    resetBeneficio();
+    setVerificada(false);
+  }, [periodoSeleccionado, resetBeneficio]);
   useEffect(() => {
     if (!servicioRevisado) return;
     selectorMedio.current?.scrollIntoView?.({ block: 'nearest' });
@@ -787,7 +840,7 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
           transferencia_verificada: verificada, ...(notaBanco.trim() && { observaciones_transferencia: notaBanco.trim() }),
         } : { recibido_centavos: exento ? 0 : centavosRecibidos }),
         ...(beneficio ? { beneficio: {
-          id: beneficio.id,
+          id: beneficio.id, ...(beneficio.version && { version: beneficio.version }),
           ...(observaciones.trim() ? { observaciones: observaciones.trim() } : {}),
           ...(especial ? { autoridad: autoridad.trim(), puntos_base: puntos } : {}),
         } } : {}),
@@ -811,6 +864,7 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
             consultarCaja();
             setConceptoId('');
             resetBeneficio();
+            setConsultaBeneficios(n => n + 1);
             const { data } = await api.get(base + '/conceptos');
             setConceptos(data);
           }
@@ -1198,12 +1252,9 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
               <p>No se pudieron consultar las becas y descuentos.</p>
               <button type="button" className={boton} onClick={() => setConsultaBeneficios(n => n + 1)}>Reintentar consulta</button>
             </div> : !catalogoBeneficios ? <p role="status">Consultando becas y descuentos…</p> :
-              !compatibles.length ? <p>{!catalogoBeneficios.puede_aplicar || catalogoBeneficios.conceptos_sin_permiso.includes(concepto.id)
-                ? 'Tu cuenta no tiene permiso para aplicar becas y descuentos disponibles para este concepto.'
-                : 'No hay becas ni descuentos vigentes para este concepto.'}</p> :
             <label className="block font-medium">Beneficio autorizado
               <select className="input-dark mt-1" value={beneficioId} onChange={e => { resetBeneficio(); setBeneficioId(e.target.value); }}>
-                <option value="">Sin descuento</option>
+                <option value="">Sin beneficio</option>
                 {compatibles.map(b => <option key={b.id} value={b.id}>{b.nombre} · {b.puntos_base == null ? 'Porcentaje autorizado' : b.puntos_base / 100 + ' %'}</option>)}
               </select>
             </label>}

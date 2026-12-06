@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import api from '../../hooks/useApi';
 import ExportarConsultaCobranza from './ExportarConsultaCobranza';
+import SelectorCompatibilidad from './SelectorCompatibilidad';
 import { todayISOInMexico } from '../../utils/timezone';
+import { dinero } from '../../utils/presentacionSiga';
 
 const boton = 'rounded-lg border border-[var(--surface-border)] px-3 py-2 text-sm font-semibold';
 const filtrosCatalogo = { administrar: true };
 const consultarCatalogo = base => api.get(base + '/beneficios', { params: { ...filtrosCatalogo, exportable: true } });
-const baseForm = () => ({ concepto_id: '', clave: '', nombre: '', porcentaje: '', variable: false,
+const baseForm = () => ({ concepto_ids: [], clave: '', nombre: '', porcentaje: '', variable: false,
   area_responsable: 'Servicios Escolares', requisitos: '', inicio: todayISOInMexico(), fin: '', activo: true });
 
 export function puntosBase(valor) {
@@ -47,7 +49,7 @@ export default function BeneficiosCobranza({ base, conceptos }) {
     setOcupado(true);
     setError('');
     try {
-      const payload = { ...datos, concepto_id: Number(datos.concepto_id), puntos_base: puntos, fin: datos.fin || null };
+      const payload = { ...datos, puntos_base: puntos, fin: datos.fin || null };
       const { data } = id ? await api.put(base + '/beneficios/' + id, payload) : await api.post(base + '/beneficios', payload);
       setBeneficios(prev => id ? prev.map(b => b.id === id ? data : b) : [...prev, data]);
       setFormulario(null);
@@ -73,10 +75,10 @@ export default function BeneficiosCobranza({ base, conceptos }) {
     </header>
     {error && <p role="alert">{error}</p>}
     <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-      <thead><tr>{['Beneficio', 'Concepto', 'Descuento', 'Estado', 'Acciones'].map(t => <th scope="col" className="p-2" key={t}>{t}</th>)}</tr></thead>
+      <thead><tr>{['Beneficio', 'Conceptos compatibles', 'Descuento', 'Estado', 'Acciones'].map(t => <th scope="col" className="p-2" key={t}>{t}</th>)}</tr></thead>
       <tbody>{beneficios.map(b => <tr key={b.id} className="border-t border-[var(--surface-border)]">
         <td className="p-2">{b.nombre}<br /><small>{b.clave}</small></td>
-        <td className="p-2">{conceptos.find(c => c.id === b.concepto_id)?.nombre}</td>
+        <td className="p-2">{conceptos.filter(c => b.concepto_ids.includes(c.id)).map(c => c.nombre).join(', ') || 'Sin conceptos compatibles'}</td>
         <td className="p-2">{b.puntos_base == null ? 'Variable' : b.puntos_base / 100 + ' %'}</td>
         <td className="p-2">{b.activo ? 'Activo' : 'Inactivo'}</td>
         <td className="p-2"><button type="button" className={boton} onClick={() => setFormulario({
@@ -85,7 +87,7 @@ export default function BeneficiosCobranza({ base, conceptos }) {
         })}>Editar</button></td>
       </tr>)}</tbody>
     </table></div>
-    {!beneficios.length && <p className="text-sm text-[color:var(--text-secondary)]">Agrega los beneficios documentados al concepto de reinscripción correspondiente.</p>}
+    {!beneficios.length && <p className="text-sm text-[color:var(--text-secondary)]">Agrega un beneficio y selecciona los conceptos autorizados.</p>}
     {formulario && <form onSubmit={guardar} className="space-y-3 border-t border-[var(--surface-border)] pt-3">
       <fieldset disabled={ocupado} className="grid gap-3 sm:grid-cols-2">
         {!formulario.id && modelos.length > 0 && <label>Usar un modelo (opcional)<select className="input-dark" defaultValue=""
@@ -97,11 +99,12 @@ export default function BeneficiosCobranza({ base, conceptos }) {
           }}><option value="">Configurar manualmente</option>
           {modelos.map(m => <option key={m.clave} value={m.clave}>{m.nombre}</option>)}
         </select></label>}
-        <label>Concepto compatible<select className="input-dark" required value={formulario.concepto_id}
-          onChange={e => setFormulario({ ...formulario, concepto_id: e.target.value })}>
-          <option value="">Selecciona un concepto</option>
-          {conceptos.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-        </select></label>
+        <div className="sm:col-span-2">
+          <SelectorCompatibilidad titulo="Conceptos compatibles" opciones={conceptos} seleccion={formulario.concepto_ids}
+            cambiar={concepto_ids => setFormulario({ ...formulario, concepto_ids })}
+            dibujar={c => <small className="block">{[c.clave, c.categoria, c.activo ? null : 'Inactivo',
+              c.importe_centavos == null ? 'Sin tarifa vigente' : dinero(c.importe_centavos)].filter(Boolean).join(' · ')}</small>} />
+        </div>
         {[['clave', 'Clave', 40], ['nombre', 'Nombre', 150], ['area_responsable', 'Área responsable', 150]].map(([campo, etiqueta, limite]) =>
           <label key={campo}>{etiqueta}<input className="input-dark" required maxLength={limite} value={formulario[campo]}
             onChange={e => setFormulario({ ...formulario, [campo]: e.target.value })} /></label>)}
