@@ -24,8 +24,10 @@ from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
 from services.auditoria import registrar as auditar, Recurso
 from services.corte_cobranza import generar_corte_pdf
+from services.exportar_reportes_cobranza import reporte_excel, reporte_pdf
 from services.recibo_cobranza import MEDIOS, generar_recibo_pdf, importe_con_letra
-from services.timezone import MEXICO_TZ, today_mx
+from services.reportes_cobranza import TITULOS, intervalo, operaciones_reporte, reporte_cortes
+from services.timezone import MEXICO_TZ, now_mx, today_mx
 from services.rate_limit import clear_login_failures, ensure_login_not_locked, register_login_failure
 from services.user_permissions import PERM_BECA, PERM_ESPECIAL, es_departamento_finanzas, opera_cobranza_en, tiene_permiso_departamento
 from services.user_permissions import (
@@ -339,6 +341,75 @@ def _pagos_visibles(db, usuario, dep_id):
     if not gestionar:
         filas = filas.filter_by(cajero_id=usuario.id)
     return filas
+
+
+@router.get("/{dep_id}/reportes")
+def centro_reportes(
+    dep_id: int, respuesta: Response,
+    vista: Literal["resumen", "conceptos", "areas", "cortes", "cancelaciones", "beneficios"] = "resumen",
+    rango: Literal["hoy", "semana", "mes", "cuatrimestre", "personalizado"] = "mes",
+    desde: date | None = None, hasta: date | None = None,
+    periodo: str | None = Query(None, min_length=1, max_length=20),
+    concepto_id: int | None = Query(None, gt=0),
+    area: str | None = Query(None, max_length=150), categoria: str | None = Query(None, max_length=100),
+    medio: Literal["EFECTIVO", "TRANSFERENCIA", "TARJETA", "EXENTO"] | None = None,
+    cajero: str | None = Query(None, max_length=200), titular: str | None = Query(None, max_length=200),
+    formato: Literal["excel", "pdf"] | None = None,
+    version: str | None = Query(None, pattern=r"^[0-9a-f]{64}$"),
+    db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user),
+):
+    departamental = _acceso(db, usuario, dep_id, consultar=True)
+    filtros = {"concepto_id": concepto_id, "area": area, "categoria": categoria,
+               "medio": medio, "cajero": cajero, "periodo": periodo}
+    if vista == "cortes" and (any(filtros.values()) or rango == "cuatrimestre"):
+        raise HTTPException(422, "Los cortes se consultan por fecha de cierre y titular")
+    if vista != "cortes" and titular:
+        raise HTTPException(422, "El filtro titular corresponde al reporte de cortes")
+    desde, hasta, inicio, fin = intervalo(rango, desde, hasta, periodo)
+    if vista == "cortes":
+        consulta = db.query(TurnoCaja).filter_by(departamento_id=dep_id)
+        if not departamental:
+            consulta = consulta.filter_by(cajero_id=usuario.id)
+        datos = reporte_cortes(consulta, inicio, fin, titular, lambda t: _serializar_turno(db, t))
+        notas = ["Cifras de los cortes confirmados. Los cortes sin resumen congelado muestran los campos conservados."]
+    else:
+        datos = operaciones_reporte(_pagos_visibles(db, usuario, dep_id), vista, inicio, fin,
+                                    _importe_recibido, _existe_evento, filtros)
+        notas = ["Recepciones por fecha de registro y devoluciones por fecha de ejecución. Una rectificación "
+                 "por dinero no recibido corrige la fecha original y se documenta en la fecha del evento.",
+                 "Las transferencias son ingresos registrados. Estos importes no representan un saldo bancario."]
+        if vista in ("conceptos", "areas") or categoria:
+            notas.append("El nombre y el área provienen del recibo. Clave y categoría históricas no se guardan; "
+                         "la categoría actual permite consultar el catálogo como referencia.")
+        if vista == "beneficios":
+            notas.append("Tarifa y descuento del recibo. Las reaplicaciones se excluyen y el estado separa las canceladas.")
+    filtros_documento = {"Fechas": f"{desde} a {hasta}" if desde else "Sin intervalo · filtrado por periodo del recibo"}
+    if concepto_id:
+        nombres = {op["nombre"] for op in datos["opciones"]["concepto_id"] if op["valor"] == concepto_id}
+        filtros_documento["Concepto"] = ", ".join(sorted(nombres)) or str(concepto_id)
+    filtros_documento.update({k: v for k, v in {
+        "Periodo escolar del recibo": periodo, "Área responsable": area, "Categoría actual": categoria,
+        "Medio": MEDIOS.get(medio, medio), "Usuario de cobro": cajero, "Titular": titular,
+    }.items() if v})
+    datos.update(titulo=TITULOS[vista], filtros=filtros_documento, notas=notas,
+                 departamento=db.get(Departamento, dep_id).nombre,
+                 alcance="Departamental" if departamental else "Individual")
+    versionado = {k: v for k, v in datos.items() if k != "opciones"}
+    datos["version"] = sha256(json.dumps(versionado, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    datos.update(generado=now_mx().strftime("%d/%m/%Y %H:%M h (Ciudad de México)"), generador=usuario.nombre)
+    respuesta.headers["Cache-Control"] = "private, no-store"
+    if formato:
+        if version is not None and version != datos["version"]:
+            raise HTTPException(409, "Cambió el resultado del reporte. Vuelve a consultarlo antes de exportar.")
+        contenido, tipo, extension = (
+            (reporte_excel(datos), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx")
+            if formato == "excel" else (reporte_pdf(datos), "application/pdf", "pdf")
+        )
+        return Response(contenido, media_type=tipo, headers={
+            "Content-Disposition": f'attachment; filename="Cobranza_{vista}.{extension}"',
+            "Cache-Control": "private, no-store",
+        })
+    return datos
 
 
 def _facultad(db, usuario, dep_id, permiso):

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from database import Base, get_db
 from dependencies import get_current_user, hashear_password
 from models.catalogo import CatalogoAlumno
-from models.cobranza import BeneficioCobro, ConceptoCobro, PagoServicio, TarifaCobro, TurnoCaja
+from models.cobranza import BeneficioCobro, ConceptoCobro, EventoCobranza, PagoServicio, TarifaCobro, TurnoCaja
 from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
 from models.usuario_permiso import UsuarioPermiso
@@ -248,6 +248,98 @@ def test_ciclo_real_de_sesion_y_caja_entre_jornadas(caja_pg, monkeypatch):
 def _abrir(client, ruta, usuario):
     return client.post(ruta + "/caja/abrir", headers=_para(usuario),
                        json={"operacion": str(uuid4()), "fondo_centavos": 0})
+
+
+def test_reportes_financieros_separan_flujo_cortes_y_alcance(caja_pg):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    client, ruta, area, caja, suplente, admin, alumno, concepto = caja_pg
+    identidad = _para(caja)
+    supervisar = _para(admin)
+    primera = today_mx() - timedelta(days=3)
+    posterior = primera + timedelta(days=1)
+    sesion = client.app.dependency_overrides[get_db]
+    with closing(sesion()) as sesiones:
+        db = next(sesiones)
+        db.query(TarifaCobro).filter_by(concepto_id=concepto).one().importe_centavos = 10000
+        banco = ConceptoCobro(nombre="Servicio bancario anterior", categoria="Certificaciones",
+                             importe_centavos=50000, departamento_id=area)
+        db.add(banco)
+        db.flush()
+        banco_id = banco.id
+        db.add(TarifaCobro(concepto_id=banco_id, inicio=today_mx(), importe_centavos=50000))
+        db.commit()
+
+    def pago(medio, turno_id, monto, extra=None):
+        respuesta = client.post(ruta + "/pagos", headers=identidad, json={
+            "operacion": str(uuid4()), "alumno_id": alumno, "turno_id": turno_id, "medio": medio,
+            "concepto_id": concepto if medio == "EFECTIVO" else banco_id, "importe_centavos": monto,
+            **({"recibido_centavos": monto} if medio == "EFECTIVO" else extra),
+        })
+        assert respuesta.status_code == 200, respuesta.text
+        return respuesta.json()["id"]
+
+    turno = _abrir(client, ruta, caja).json()["id"]
+    recibos = [pago("EFECTIVO", turno, 10000) for _ in range(10)]
+    bancaria = {"transferido_centavos": 50000, "referencia": "REP-BANCO-1", "transferencia_verificada": True}
+    ligado = pago("TRANSFERENCIA", turno, 50000, bancaria)
+    base_turno = f"{ruta}/caja/{turno}"
+    preparado = client.get(base_turno + "/preparar-corte", headers=identidad).json()
+    cierre = client.post(base_turno + "/cerrar", headers=identidad, json={
+        "esperado_centavos": 100000, "contado_centavos": 100000, "version_corte": preparado["version_corte"],
+    })
+    assert cierre.status_code == 200, cierre.text
+    assert (cierre.json()["diferencia_centavos"], cierre.json()["transferencias_centavos"]) == (0, 50000)
+    sin_turno = pago("TRANSFERENCIA", None, 50000, {**bancaria, "referencia": "REP-BANCO-2"})
+    assert _abrir(client, ruta, caja).json()["fondo_centavos"] == 0
+    with closing(sesion()) as sesiones:
+        db = next(sesiones)
+        db.get(ConceptoCobro, banco_id).activo = False
+        db.get(ConceptoCobro, banco_id).nombre = "Nombre actual distinto"
+        db.query(TarifaCobro).filter_by(concepto_id=banco_id).one().importe_centavos = 65000
+        for id_ in [*recibos, ligado]:
+            fila = db.get(PagoServicio, id_)
+            fila.creado_en = datetime.combine(primera, datetime.min.time(), timezone.utc).replace(hour=12)
+            fila.origen_departamento = "Servicios Escolares"
+        db.get(PagoServicio, ligado).estado = "CANCELADO"
+        db.add(EventoCobranza(tipo="DEVOLUCION_BANCARIA", pago_id=ligado, usuario_id=caja, usuario="Caja",
+                             fecha=datetime.combine(posterior, datetime.min.time(), timezone.utc).replace(hour=12),
+                             importe_centavos=50000, nota="Devolución sintética posterior"))
+        db.commit()
+
+    def reporte(vista, dia, perfil=supervisar, **otros):
+        r = client.get(ruta + "/reportes", headers=perfil, params={
+            "vista": vista, "rango": "personalizado", "desde": dia.isoformat(), "hasta": dia.isoformat(), **otros,
+        })
+        assert r.status_code == 200, r.text if r.status_code != 200 else ""
+        return r
+
+    recibido = reporte("resumen", primera).json()
+    totales = {i["etiqueta"]: i["valor"] for i in recibido["indicadores"]}
+    assert (totales["Ingresos brutos recibidos"], totales["Ingresos netos"], totales["Recibos emitidos"]) == (150000, 150000, 11)
+    assert reporte("resumen", primera, _para(suplente)).json()["filas"] == []
+    devolucion = reporte("resumen", posterior).json()
+    assert devolucion["serie"] == [{"fecha": posterior.isoformat(), "bruto_centavos": 0,
+                                   "devuelto_centavos": 50000, "neto_centavos": -50000}]
+    assert reporte("cancelaciones", posterior).json()["filas"][0]["tipo"] == "Devolución bancaria"
+    anteriores = reporte("conceptos", primera, concepto_id=banco_id).json()["filas"]
+    assert len(anteriores) == 1 and anteriores[0]["concepto"] == "Servicio bancario anterior"
+    assert anteriores[0]["original_centavos"] == anteriores[0]["neto_centavos"] == 50000
+    assert reporte("areas", primera, area="Servicios Escolares").json()["filas"][0]["neto_centavos"] > 0
+    cortes = reporte("cortes", today_mx()).json()["filas"]
+    assert len(cortes) == 1 and cortes[0]["esperado_centavos"] == 100000 and cortes[0]["transferencias_centavos"] == 50000
+    assert cortes[0]["faltante_centavos"] == cortes[0]["sobrante_centavos"] == 0
+    assert any(f["folio"] == f"CJ-{sin_turno:08d}" for f in reporte("resumen", today_mx()).json()["filas"])
+    assert reporte("resumen", primera, formato="pdf").content.startswith(b"%PDF")
+    excel = load_workbook(BytesIO(reporte("resumen", primera, formato="excel", version=recibido["version"]).content), read_only=True)
+    assert dict(list(excel["Indicadores"].values)[1:])["Ingresos netos"] == 1500
+    assert len(list(excel["Detalle del reporte"].values)) == 12
+    assert excel["Detalle del reporte"]["A2"].value == primera.strftime("%d/%m/%Y") + " 06:00"
+    assert client.get(ruta + "/reportes", headers=supervisar,
+                      params={"formato": "excel", "version": "0" * 64}).status_code == 409
+    assert client.get("/cobranza/999999/reportes", headers=identidad).status_code == 404
 
 
 def _en_paralelo(primera, segunda):

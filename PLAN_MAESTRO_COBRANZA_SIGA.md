@@ -150,6 +150,8 @@ El corte calcula fondo más cobros en efectivo menos devoluciones del turno. La 
 
 ## 8. Reportes
 
+La Etapa 5 está preparada en una rama local desde `2f1032d`. Las definiciones monetarias, límites históricos, exportaciones y requisitos de publicación están en [Reportes financieros de Cobranza](docs/cobranza/05_REPORTES_FINANCIEROS.md).
+
 Actualmente hay historial con filtros por fecha de emisión, concepto, método, usuario, estado, turno y beneficio, más un resumen en Inicio administrativo, una bandeja de cancelación y el historial de cortes. Falta un reporte consolidado departamental por rango de fechas de operación o evento, con exportación. El rango debe funcionar con caja abierta o cerrada y usar límites de día en horario de México. [Historial](backend/routers/cobranza.py#L758) · [Inicio](frontend/src/pages/DashboardAdministrativo.jsx#L37) · [Cortes](backend/routers/cobranza.py#L1035)
 
 | Reporte | Contenido y regla |

@@ -7,7 +7,7 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 - Railway producción y rama `codex/demo-railway`: `2f1032da6d76b447b68dfbefb04f02c1b779163a`. LabControl y dazzling-trust operativos. El paquete público incluye el ajuste de métodos de pago.
 - Etapas 1 a 4 publicadas. Control de caja activo en LabControl. La portada, `/health` y `/health/db` respondieron HTTP 200. Los registros de arranque confirmaron la aplicación de Alembic `41c4a5e8d912`. El respaldo previo se restauró en PostgreSQL 18.7 y el ensayo de migración conservó los 16 conteos, con cero turnos abiertos.
 - Evidencias y comprobaciones pendientes en [Control de publicación 01](cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026).
-- Siguiente actividad: revisar el [ajuste de métodos de pago](cobranza/04_CORTES_DE_CAJA.md#registro-de-pagos-según-el-turno) en sesión autenticada. Usar registros existentes para las comprobaciones en producción. La Etapa 5 sigue pendiente y debe seguir los [criterios obligatorios de ingresos y efectivo](../PLAN_MAESTRO_COBRANZA_SIGA.md#criterios-obligatorios-de-la-etapa-5).
+- Siguiente actividad: publicar con autorización la candidata de [Etapa 5 · Reportes financieros](cobranza/05_REPORTES_FINANCIEROS.md) y verificar en línea el alcance por perfil, filtros y exportaciones con registros existentes. La versión estable sigue en la Etapa 4 y sus ajustes.
 
 ### Inventario breve de trabajos locales
 

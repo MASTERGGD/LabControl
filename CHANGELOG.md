@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Reportes financieros de Cobranza — 2026-12-05
+
+La pestaña Reportes incorpora resumen, conceptos, áreas, cortes, cancelaciones y devoluciones, y beneficios. Usa los pagos y eventos con su fecha correspondiente, mantiene los cortes como comprobantes de arqueo y comparte filtros y cifras entre la pantalla, Excel y PDF. Conserva los alcances de consulta existentes.
+
+Validación dirigida en PostgreSQL 18.7, SQLite y frontend, compilación Vite y revisión del PDF sintético. Pendiente autorización para promover. Sin migraciones ni cambios de datos o configuración. [Etapa 5](docs/cobranza/05_REPORTES_FINANCIEROS.md).
+
+---
+
 ## [Documentado] — Separación entre caja e ingresos de Cobranza — 2026-12-05
 
 Los criterios de la Etapa 5 distinguen ingresos por operación, arqueo físico por turno y transferencias registradas. La prueba del ciclo compara el historial antes y después de cerrar y reabrir caja. Verifica que se conserve una transferencia sin turno y otra vinculada, que el saldo físico del nuevo turno sea cero y que los ingresos permanezcan iguales. No cambia el código de ejecución del despliegue `2f1032d`. [Criterios obligatorios](PLAN_MAESTRO_COBRANZA_SIGA.md#criterios-obligatorios-de-la-etapa-5).

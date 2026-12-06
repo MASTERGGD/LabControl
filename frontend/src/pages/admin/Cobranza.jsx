@@ -1,5 +1,6 @@
 import BeneficiosCobranza, { puntosBase } from './BeneficiosCobranza';
 import ControlCaja, { AperturaCaja } from './ControlCaja';
+import ReportesCobranza from './ReportesCobranza';
 import { IconoSiga as Icono } from '../../components/IconoSiga';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -475,7 +476,7 @@ function Tabulador({ base, conceptos, departamentos, actualizar }) {
   </section>;
 }
 
-function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInicial }) {
+function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vistaInicial, rangoInicial }) {
   const base = '/cobranza/' + area.id;
   const claveOperacion = `siga:cobranza:${usuarioId}:${area.id}`;
   const [estadoCaja, setEstadoCaja] = useState(null);
@@ -1041,7 +1042,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
     <nav aria-label="Opciones de cobranza" className="flex flex-wrap gap-2">
       {Object.entries({ ...(area.puede_operar !== false && { pago: 'Registrar pago' }), ...(controlCaja && { caja: 'Control de caja' }),
         ...(area.puede_consultar !== false && { historial: 'Historial' }), cancelaciones: 'Cancelaciones',
-        ...(area.gestionar && { tabulador: 'Tabulador' }) })
+        ...(area.puede_consultar !== false && { reportes: 'Reportes' }), ...(area.gestionar && { tabulador: 'Tabulador' }) })
         .map(([id, nombre]) => <button key={id} type="button" disabled={ocupado || !!operacion} aria-pressed={vista === id}
           className={vista === id ? botonTonal : boton} onClick={() => {
             if (id === 'pago' && vista === 'pago' && recibo) {
@@ -1064,6 +1065,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
         <button type="button" className={boton} disabled={ocupado} onClick={registrar}>Reintentar el mismo cobro</button>
       </div>
     </section>}
+    {vista === 'reportes' && <ReportesCobranza base={base} periodos={periodos} periodoSeleccionado={periodoSeleccionado} />}
     {vista === 'caja' && <ControlCaja base={base} area={area} caja={estadoCaja} actualizar={consultarCaja} errorCaja={errorCaja}
       ultimaConsulta={ultimaConsultaCaja}
       abrirCaja={() => setMostrarApertura(true)} registrarPago={() => setVista('pago')} />}
@@ -1690,7 +1692,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
 
 export default function Cobranza() {
   const { usuario } = useAuth();
-  const { periodos } = usePeriodo();
+  const { periodos, periodo } = usePeriodo();
   const [parametros] = useSearchParams();
   const departamentoInicial = parametros.get('departamento');
   const [areas, setAreas] = useState(null);
@@ -1712,6 +1714,7 @@ export default function Cobranza() {
     pago: area?.puede_operar !== false,
     caja: area?.control_caja && (area?.puede_operar !== false || area?.puede_consultar === true),
     historial: area?.puede_consultar !== false,
+    reportes: area?.puede_consultar !== false,
     cancelaciones: true,
     tabulador: area?.gestionar,
   };
@@ -1728,7 +1731,8 @@ export default function Cobranza() {
         {areas.map(item => <option key={item.id} value={item.id}>{item.nombre}</option>)}
       </select></label>}
       {area && usuario && <Caja key={usuario.id + ':' + area.id + ':' + vistaInicial + ':' + rangoInicial}
-        area={area} usuarioId={usuario.id} responsable={usuario.nombre} periodos={periodos} vistaInicial={vistaInicial} rangoInicial={rangoInicial} />}
+        area={area} usuarioId={usuario.id} responsable={usuario.nombre} periodos={periodos} periodoSeleccionado={periodo?.clave}
+        vistaInicial={vistaInicial} rangoInicial={rangoInicial} />}
     </div>
   </AdminLayout>;
 }

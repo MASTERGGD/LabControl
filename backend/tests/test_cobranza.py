@@ -459,6 +459,13 @@ def test_beneficios_de_reinscripcion_se_aplican_una_vez_por_cuatrimestre(db, mon
         assert historial_beca["recibos"][0]["beneficio"]["tarifa_centavos"] == 150000
         assert historial_beca["recibos"][0]["beneficio"]["descuento_centavos"] == 45000
         assert historial_beca["ingresos"]["bruto_centavos"] == 105000
+        reporte_becas = client.get(ruta + "/reportes", params={"vista": "beneficios", "rango": "hoy"})
+        assert reporte_becas.status_code == 200, reporte_becas.text
+        filas_becas = reporte_becas.json()["filas"]
+        assert sum(f["exentos"] for f in filas_becas) == 1
+        assert sum(f["descuento_centavos"] for f in filas_becas) == 303750
+        assert sum(f["original_centavos"] for f in filas_becas) == 600000
+        assert sum(f["bruto_centavos"] for f in filas_becas) == 296250
         assert client.patch(f"/departamentos/{area.id}/permisos", json={
             "usuario_id": responsable.id, "permiso": "cobranza:solicitar_cancelacion", "activo": True,
         }).status_code == 200

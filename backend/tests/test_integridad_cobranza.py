@@ -89,6 +89,11 @@ def test_rectificacion_corrige_efectivo_abierto_y_conserva_corte(db, caja):
     rectificaciones = client.get(f"{ruta}/caja/{turno}/movimientos").json()["rectificaciones"]
     assert [(r["tipo"], r["importe_centavos"]) for r in rectificaciones] == [("RECTIFICACION", 27500)] * 2
     assert client.get(f"{ruta}/caja/{turno}/movimientos", params={"al_cierre": True}).json()["rectificaciones"] == []
+    params = {"rango": "personalizado", "desde": fecha.date().isoformat(), "hasta": fecha.date().isoformat()}
+    reporte = client.get(ruta + "/reportes", params=params).json()
+    assert next(i["valor"] for i in reporte["indicadores"] if i["etiqueta"] == "Ingresos netos") == 0
+    eventos_reporte = client.get(ruta + "/reportes", params={**params, "vista": "cancelaciones"}).json()
+    assert any("recepción rectificada" in f["tipo"] for f in eventos_reporte["filas"])
 
 
 def test_reaplicacion_conserva_recibos_y_reconoce_el_ingreso_en_la_fecha_original(caja):
@@ -119,6 +124,14 @@ def test_reaplicacion_conserva_recibos_y_reconoce_el_ingreso_en_la_fecha_origina
     assert ambos["ingresos"]["neto_centavos"] == 27500
     assert client.get(ruta + "/caja/cortes").json()["cortes"] == [corte]
     assert historial(turno=turno["id"])["ingresos"]["bruto_centavos"] == 27500
+    reporte = client.get(ruta + "/reportes", params={"rango": "personalizado", "desde": "2026-12-01", "hasta": "2026-12-02"}).json()
+    assert [(f["tipo"], f["neto_centavos"]) for f in reporte["filas"]] == [
+        ("Recibo reaplicado", 0), ("Recibo emitido", 27500),
+    ]
+    for dia, monetario in (("2026-12-01", 27500), ("2026-12-02", 0)):
+        diario = client.get(ruta + "/reportes", params={"rango": "personalizado", "desde": dia, "hasta": dia}).json()
+        assert [fila["neto_centavos"] for fila in diario["filas"]] == [monetario]
+    assert client.get(ruta + "/reportes", params={"rango": "cuatrimestre", "periodo": "OTRO"}).json()["filas"] == []
 
 def test_historial_aisla_dinero_y_devoluciones_de_otra_area(db, caja):
     client, ruta, registrar = caja
