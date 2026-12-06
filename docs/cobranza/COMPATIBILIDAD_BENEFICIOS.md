@@ -27,6 +27,14 @@ El ensayo de restauración utilizó información sintética. La restauración y 
 - Registrar pago distingue los requisitos y las observaciones del beneficio de las notas de transferencia y del recibo. Se conserva la confirmación explícita. El control de efectivo y los importes siguen usando la lógica existente.
 - Chrome con perfiles sintéticos a 360, 390, 768, 1024 y 1440 px en ambos temas. Se verificaron nombres completos, acciones visibles, Escape, retorno del foco y ausencia de escrituras al continuar a la revisión de exención. Pasaron 20 pruebas Jest y 5 de PostgreSQL 18.7 para permisos, confirmación, concurrencia, idempotencia, caja, historial y exportaciones. La compilación Vite completó con avisos de empaquetado.
 
+## Cierre de validación visual
+
+La evidencia anterior montaba Cobranza sin `AdminLayout` y aplicaba `theme-day` manualmente al `body`. Esa clase cambiaba la superficie a blanco, pero el arnés heredaba el fondo y texto nocturnos del `body`. La reproducción en el frontend completo montó `ThemeProvider`, `AdminLayout` y las rutas de sesión, con respuestas sintéticas de la API. Se verificó que la preferencia por navegador se mantiene al recargar y volver a iniciar sesión. El tema institucional produjo un contraste de 16.77:1 entre encabezado y fondo de aplicación, y de 17.85:1 entre el color de texto base y la superficie blanca. Los paneles se verificaron en ambos temas. El sistema compartido de temas se conserva.
+
+Registro de pagos suprime el porcentaje repetido si el nombre del beneficio ya incluye el mismo valor. La caja cerrada informa que la transferencia o la exención seleccionada puede continuar sin apertura. Se conserva la acción Abrir caja cuando corresponde. El endpoint de consulta de referencias de transferencia sigue siendo una lectura, aunque use POST. La validación comprobó que revisar los pagos no llama al endpoint que los registra.
+
+Chrome verificó ambos perfiles con el flujo de inicio y cierre de sesión a 360, 390, 768, 1024 y 1440 px en ambos temas. La evidencia cubre catálogo, creación, edición, compatibilidades, descuento parcial, exención, ausencia de beneficios, transferencia y caja abierta o cerrada. La compilación Vite concluyó con los avisos de empaquetado existentes.
+
 ## Respaldo y ensayo previo a publicar
 
 Coordinar una pausa que cubra pagos, ediciones y escrituras al volumen del backend. Con Docker Desktop activo, ejecutar en PowerShell desde la raíz de la copia principal de labcontrol. La herramienta operativa local usa SSH autorizado y conserva los respaldos fuera de OneDrive. Introducir las frases únicamente en los indicadores de PowerShell.
@@ -37,6 +45,11 @@ $script = (Resolve-Path -LiteralPath '.\tools\cobranza\publicacion_01.py' -Error
 $rail = (Resolve-Path -LiteralPath '.\tmp\security\railway\railway.exe' -ErrorAction Stop).Path
 $key = (Resolve-Path -LiteralPath (Join-Path $env:USERPROFILE '.ssh\siga_railway_ed25519') -ErrorAction Stop).Path
 $dest = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('SIGA\Respaldos\Beneficios-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$candidata = (git -C '.\tmp\cobranza-etapa-3' rev-parse HEAD)
+if ($LASTEXITCODE -ne 0) { throw 'No se encontró la candidata local.' }
+git -C '.\tmp\cobranza-etapa-3' diff --quiet 055bf87 -- backend
+if ($LASTEXITCODE -ne 0) { throw 'Cambió el backend respecto a la candidata aprobada.' }
+Write-Host "Candidata del ensayo: $candidata"
 if (Test-Path -LiteralPath $dest) { throw 'El destino ya existe.' }
 & $py -B $script --railway $rail --identity $key backup $dest
 if ($LASTEXITCODE -ne 0) { throw 'Falló el respaldo.' }

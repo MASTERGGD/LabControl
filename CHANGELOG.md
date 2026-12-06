@@ -4,6 +4,12 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Cierre visual de beneficios múltiples — 2026-12-06
+
+Las capturas anteriores aplicaban la clase clara fuera del layout de SIGA. La aplicación completa conservó el contraste y la preferencia del navegador al alternar tema, recargar y volver a iniciar sesión. Registro de pagos evita repetir el porcentaje si el nombre ya lo indica y aclara cuándo una transferencia o exención puede continuar con la caja cerrada. Se conserva Abrir caja y la restricción de efectivo. Pasaron las pruebas dirigidas de frontend, la compilación y las comprobaciones de ambos perfiles con API sintética. Quedan el ensayo con respaldo institucional actualizado y la autorización independiente. [Documento técnico](docs/cobranza/COMPATIBILIDAD_BENEFICIOS.md).
+
+---
+
 ## [Preparado] — Refinamiento de compatibilidad múltiple de beneficios — 2026-12-06
 
 El catálogo usa tarjetas compactas en móvil y un contador desplegable de conceptos. La edición se organiza en un panel lateral con acciones visibles. Tabulador identifica altas y retiros pendientes y pide confirmación al descartar. Registro de pagos diferencia las notas, los requisitos y los importes y compacta el aviso de caja durante la captura.

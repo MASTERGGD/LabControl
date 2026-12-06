@@ -119,6 +119,15 @@ function Indicadores({ filas, compacto = false }) {
   </div>;
 }
 
+function etiquetaBeneficio(beneficio) {
+  const { nombre, puntos_base: puntos } = beneficio;
+  if (puntos == null) return nombre + ' · Autorización especial';
+  const porcentaje = puntos / 100;
+  const porcentajesEnNombre = nombre.matchAll(/(?:^|[^\d.,])(\d{1,3}(?:[.,]\d+)?)\s*%/g);
+  return Array.from(porcentajesEnNombre).some(([, valor]) => Number(valor.replace(',', '.')) === porcentaje)
+    ? nombre : nombre + ' · ' + porcentaje + ' %';
+}
+
 function leerOperacion(clave) {
   try { return JSON.parse(sessionStorage.getItem(clave) || 'null'); }
   catch { return null; }
@@ -645,6 +654,8 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
   const centavosRecibidos = aCentavos(recibido);
   const reaplica = Boolean(reemplazo?.saldo);
   const transferencia = !reaplica && !exento && medio === 'TRANSFERENCIA';
+  const notaSinCaja = exento ? 'La exención no requiere abrir caja.'
+    : transferencia ? 'La transferencia no requiere abrir caja.' : '';
   const centavosTransferidos = aCentavos(transferido);
   const referenciaValida = /[\p{L}\p{N}]/u.test(referenciaBanco.normalize('NFKC'));
   const duplicada = Boolean(referenciaDuplicada && referenciaDuplicada === referenciaBanco.trim());
@@ -1162,9 +1173,9 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
             <p className="mt-1 text-sm font-semibold" role="status">
               {estadoCaja.ocupada ? 'Caja ocupada por otro usuario' : estadoCaja.ultimo_corte ? 'Turno finalizado' : 'No tienes una caja abierta'}
             </p>
-            {!mostrarFormularioPago && <p className="text-sm text-[color:var(--text-secondary)]">
-              {estadoCaja.ocupada ? 'Podrás cobrar en efectivo cuando la caja esté disponible.'
-                : 'Abre un turno para registrar cobros en efectivo.'}
+            {(notaSinCaja || !mostrarFormularioPago) && <p className="text-sm text-[color:var(--text-secondary)]">
+              {notaSinCaja || (estadoCaja.ocupada ? 'Podrás cobrar en efectivo cuando la caja esté disponible.'
+                : 'Abre un turno para registrar cobros en efectivo.')}
             </p>}
           </div>
           {(!estadoCaja.ocupada || estadoCaja.ultimo_corte) && <div className="flex flex-wrap gap-2">
@@ -1267,7 +1278,7 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
             <label className="block font-medium">Beneficio
               <select className="input-dark mt-1" value={beneficioId} onChange={e => { resetBeneficio(); setBeneficioId(e.target.value); }}>
                 <option value="">Sin beneficio</option>
-                {compatibles.map(b => <option key={b.id} value={b.id}>{b.nombre} · {b.puntos_base == null ? 'Autorización especial' : b.puntos_base / 100 + ' %'}</option>)}
+                {compatibles.map(b => <option key={b.id} value={b.id}>{etiquetaBeneficio(b)}</option>)}
               </select>
             </label>}
             {beneficio && <>

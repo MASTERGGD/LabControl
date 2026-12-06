@@ -205,6 +205,8 @@ La Etapa 0 fue aprobada. La Etapa 1 está preparada localmente y se documenta en
 
 ## 11. Publicaciones incrementales
 
+El cierre visual de beneficios múltiples confirmó el tema institucional y noche en sesiones completas de frontend con API sintética. El aviso de caja distingue transferencias, exenciones y la disponibilidad de efectivo. La publicación de este incremento permanece pendiente del ensayo institucional y la autorización independiente.
+
 La [compatibilidad múltiple de beneficios institucionales](docs/cobranza/COMPATIBILIDAD_BENEFICIOS.md) se prepara como incremento funcional independiente del refinamiento visual de Registro de pagos. El refinamiento aprobado como alcance presenta vínculos resumidos en escritorio y móvil, edición en panel lateral y consulta clara de requisitos e importes en captura. La revisión 9ef1bfa65210 se conserva. El ensayo del respaldo sintético terminó y quedan el respaldo institucional actualizado, su restauración con ensayo y la autorización expresa.
 
 La Etapa 6.2.0 se publicó el 6 de diciembre de 2026 en 0f444c3. LabControl y dazzling-trust están operativos. Pendiente revisar Tabulador con una sesión supervisora. El refinamiento visual se mantiene pendiente de autorización. el 6 de diciembre de 2026 en `1019c9c`. LabControl y dazzling-trust quedaron operativos. Queda la comprobación autenticada de Reportes con Finanzas.
