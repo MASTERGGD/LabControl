@@ -209,6 +209,11 @@ def test_ciclo_real_de_sesion_y_caja_entre_jornadas(caja_pg, monkeypatch):
         suma = estado(client, identidad)["turno"]
         assert (suma["esperado_centavos"], suma["transferencias_centavos"]) == (55000, 27500)
 
+        historial_antes = client.get(ruta + "/pagos", headers=identidad).json()
+        ingresos = historial_antes["ingresos"]
+        assert (ingresos["efectivo_centavos"], ingresos["transferencias_centavos"],
+                ingresos["operaciones_transferencia"], ingresos["bruto_centavos"]) == (55000, 55000, 2, 110000)
+
         supervisar = entrar(client, "suplente")
         consulta = estado(client, supervisar)
         assert consulta["turno"] is None and consulta["turno_departamental"]["id"] == turno
@@ -223,10 +228,21 @@ def test_ciclo_real_de_sesion_y_caja_entre_jornadas(caja_pg, monkeypatch):
         corte = confirmacion.json()
         assert (corte["esperado_centavos"], corte["contado_centavos"],
                 corte["diferencia_centavos"], corte["transferencias_centavos"]) == (55000, 55000, 0, 27500)
+        comprobante = client.get(cierre.replace("/cerrar", "/corte.pdf"), headers=supervisar)
+        assert comprobante.status_code == 200 and comprobante.content.startswith(b"%PDF")
+        assert client.get(ruta + "/pagos", headers=identidad).json()["ingresos"] == ingresos
         assert estado(client, identidad)["ultimo_corte"]["id"] == turno
         nuevo = client.post(ruta + "/caja/abrir", headers=identidad, json={"operacion": str(uuid4())})
         assert nuevo.status_code == 200, nuevo.text
-        assert nuevo.json()["id"] != turno and nuevo.json()["esperado_centavos"] == 0
+        nueva_caja = nuevo.json()
+        assert nueva_caja["id"] != turno
+        assert (nueva_caja["fondo_centavos"], nueva_caja["esperado_centavos"],
+                nueva_caja["transferencias_centavos"], nueva_caja["recibos"]) == (0, 0, 0, 0)
+        historial_despues = client.get(ruta + "/pagos", headers=identidad).json()
+        assert historial_despues["ingresos"] == ingresos
+        assert sorted(p["id"] for p in historial_despues["recibos"]) == sorted(p["id"] for p in historial_antes["recibos"])
+        transferencias = [p for p in historial_despues["recibos"] if p["medio"] == "TRANSFERENCIA"]
+        assert {p["turno_id"] for p in transferencias} == {turno, None}
 
 
 def _abrir(client, ruta, usuario):

@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Documentado] — Separación entre caja e ingresos de Cobranza — 2026-12-05
+
+Los criterios de la Etapa 5 distinguen ingresos por operación, arqueo físico por turno y transferencias registradas. La prueba del ciclo compara el historial antes y después de cerrar y reabrir caja. Verifica que se conserve una transferencia sin turno y otra vinculada, que el saldo físico del nuevo turno sea cero y que los ingresos permanezcan iguales. No cambia el código de ejecución del despliegue `2f1032d`. [Criterios obligatorios](PLAN_MAESTRO_COBRANZA_SIGA.md#criterios-obligatorios-de-la-etapa-5).
+
+Pasaron un escenario integrado en PostgreSQL 18.7 y tres pruebas del formulario, incluido el rechazo de confirmar efectivo sin caja propia. Un PDF sintético confirmó $1,000 esperados y contados, diferencia $0 y $500 de transferencias en operaciones complementarias.
+
+---
+
 ## [Publicado] — Métodos de pago según el turno de caja — 2026-12-05
 
 Registrar pago presenta por separado el cobro en efectivo y el registro de transferencias o servicios cubiertos cuando no hay un turno propio. El método Efectivo queda deshabilitado con una explicación. Abrir caja desde el formulario conserva el estudiante, el concepto y la captura existente. La API ya protegía los cobros y las devoluciones en efectivo por titularidad.

@@ -163,6 +163,14 @@ Actualmente hay historial con filtros por fecha de emisión, concepto, método, 
 
 Las proyecciones deben usar importes registrados en el pago y sus eventos, con el mismo criterio en pantalla y exportaciones. ReportLab sirve para el PDF del corte y reportes resumidos; openpyxl para Excel detallado. Aplicar permisos departamentales también en descarga. [Dependencias disponibles](backend/requirements.txt#L17)
 
+### Criterios obligatorios de la Etapa 5
+
+1. Los reportes generales obtienen sus cifras de los pagos y eventos monetarios de Cobranza. El turno es un vínculo opcional para consulta. Una transferencia con turno y una sin turno se incluyen por igual si cumplen los filtros. El reporte de cortes usa la fecha local de cierre y el resumen confirmado. El reporte de ingresos usa la fecha local de registro del cobro y la fecha de ejecución de las devoluciones.
+2. Cada entrada original se cuenta una vez, según las reglas vigentes de rectificaciones y reaplicaciones. Abrir, cerrar o descargar un corte no genera ingresos. Las exenciones cuentan como operaciones por $0. La presentación debe identificar entradas brutas, devoluciones ejecutadas y neto por medio.
+3. Cada turno nuevo inicia en $0.00. Las transferencias vinculadas se muestran como información complementaria en el corte y su PDF. El efectivo esperado considera el fondo, los cobros físicos y sus movimientos monetarios aplicables. El efectivo contado proviene del arqueo físico. La diferencia es contado menos esperado. Las transferencias y sus devoluciones bancarias no intervienen en esas tres cifras. Las cifras oficiales de un corte cerrado se conservan.
+4. Identificar las transferencias como «Ingresos por transferencias registradas» o «Transferencias vinculadas al turno», según el alcance. El importe describe ingresos registrados en SIGA. No acredita saldo bancario disponible, saldo inicial bancario ni conciliación con un estado de cuenta.
+5. Caso mínimo de aceptación. Si un turno registra diez cobros por $1,000 en efectivo y una transferencia por $500, el reporte de ingresos muestra $1,500 por ambos medios. El corte presenta $1,000 de efectivo esperado y $500 de transferencias vinculadas. Contar $1,000 arroja diferencia de $0. El turno siguiente muestra fondo y efectivo esperado de $0. Si en ese segundo día se registra una transferencia adicional sin turno, solo ella es ingreso nuevo para ese día y sigue apareciendo en una búsqueda general aunque no tenga corte asociado.
+
 ## 9. Etapas, dependencias y criterios de aceptación
 
 | Etapa | Alcance y dependencia | Criterio de aceptación |
