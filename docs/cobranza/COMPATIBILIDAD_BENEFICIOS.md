@@ -20,6 +20,35 @@ Historial, recibos, cortes y Reportes conservan los datos registrados en la oper
 
 El ensayo de restauración utilizó información sintética. La restauración y migración de un respaldo institucional actualizado quedan como requisito previo a una futura publicación. La matriz general se mantiene fuera del incremento.
 
+## Refinamiento de interfaz
+
+- El catálogo presenta tabla en escritorio y tarjetas en móvil. El contador despliega los nombres completos y el catálogo identifica beneficios sin vínculos. Las exportaciones conservan su consulta original completa.
+- Crear y editar abre un panel lateral con información general, descuento, conceptos y vigencia. El panel de Tabulador presenta nombre, clave, tarifa, conteo y cambios pendientes. Cerrar o pulsar Escape solicita confirmar el descarte cuando hay cambios. La versión de concurrencia que acompaña al guardado es la misma.
+- Registrar pago distingue los requisitos y las observaciones del beneficio de las notas de transferencia y del recibo. Se conserva la confirmación explícita. El control de efectivo y los importes siguen usando la lógica existente.
+- Chrome con perfiles sintéticos a 360, 390, 768, 1024 y 1440 px en ambos temas. Se verificaron nombres completos, acciones visibles, Escape, retorno del foco y ausencia de escrituras al continuar a la revisión de exención. Pasaron 20 pruebas Jest y 5 de PostgreSQL 18.7 para permisos, confirmación, concurrencia, idempotencia, caja, historial y exportaciones. La compilación Vite completó con avisos de empaquetado.
+
+## Respaldo y ensayo previo a publicar
+
+Coordinar una pausa que cubra pagos, ediciones y escrituras al volumen del backend. Con Docker Desktop activo, ejecutar en PowerShell desde la raíz de la copia principal de labcontrol. La herramienta operativa local usa SSH autorizado y conserva los respaldos fuera de OneDrive. Introducir las frases únicamente en los indicadores de PowerShell.
+
+```powershell
+$py = (Resolve-Path -LiteralPath '.\backend\.codex_tmp\practicas-venv\Scripts\python.exe' -ErrorAction Stop).Path
+$script = (Resolve-Path -LiteralPath '.\tools\cobranza\publicacion_01.py' -ErrorAction Stop).Path
+$rail = (Resolve-Path -LiteralPath '.\tmp\security\railway\railway.exe' -ErrorAction Stop).Path
+$key = (Resolve-Path -LiteralPath (Join-Path $env:USERPROFILE '.ssh\siga_railway_ed25519') -ErrorAction Stop).Path
+$dest = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('SIGA\Respaldos\Beneficios-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+if (Test-Path -LiteralPath $dest) { throw 'El destino ya existe.' }
+& $py -B $script --railway $rail --identity $key backup $dest
+if ($LASTEXITCODE -ne 0) { throw 'Falló el respaldo.' }
+& $py -B $script verify $dest
+if ($LASTEXITCODE -ne 0) { throw 'Falló la verificación.' }
+& $py -B $script restore $dest --ensayar-beneficios
+if ($LASTEXITCODE -ne 0) { throw 'Falló la restauración o el ensayo.' }
+Write-Host "Respaldo y ensayo verificados: $dest"
+```
+
+El ensayo compara el TAR, la revisión de origen, los vínculos exactos con su departamento y el contenido de 16 tablas de control, mediante conteos y huellas. Aplica el SQL de la migración únicamente dentro del contenedor PostgreSQL 18.7 sin red. En la prueba sintética ambos artefactos pasaron SHA-256 y cifrado autenticado. Se preservaron dos vínculos y las 16 tablas tras avanzar de `41c4a5e8d912` a `9ef1bfa65210`. Registrar el resultado institucional aparte cuando se complete.
+
 ## Publicación y reversión
 
 1. Recibir autorización independiente. Confirmar que ambos servicios, la rama remota y Alembic siguen en la base registrada. Coordinar una ventana sin pagos ni cambios de compatibilidad para evitar que un frontend antiguo coincida con la API nueva.

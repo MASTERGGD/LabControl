@@ -11,7 +11,7 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ### Inventario breve de trabajos locales
 
-- La rama `codex/cobranza-beneficios-multiples` prepara la [compatibilidad múltiple](cobranza/COMPATIBILIDAD_BENEFICIOS.md) sobre `0f444c3`. Migración ensayada en una restauración sintética. Pendientes respaldo institucional actualizado y autorización de publicación.
+- La rama `codex/cobranza-beneficios-multiples` prepara la [compatibilidad múltiple](cobranza/COMPATIBILIDAD_BENEFICIOS.md) sobre `0f444c3`. Incluye el refinamiento de catálogo, paneles laterales y captura. Se verificó el respaldo sintético cifrado y la migración aislada. Pendientes el respaldo institucional actualizado, su ensayo y la autorización de publicación.
 - La presentación de Reportes 6.1.1 fue aceptada. Se publicó el cierre de trazabilidad en 97e3c9b. Queda la comprobación autenticada. [Cierre de revisión](cobranza/06_1_UX_UI_REPORTES.md#cierre-de-revisión).
 - La rama `codex/cobranza-refinar-reportes` preparó la Etapa 6.1.1 sobre `9db00e8` e incorporó `06f9964`. Se promovió `1019c9c` a producción. Queda la comprobación autenticada. [Validación del refinamiento](cobranza/06_1_UX_UI_REPORTES.md#refinamiento-611).
 - La rama `codex/cobranza-ux-reportes` preparó la Etapa 6.1 sobre `e7ced6b` e integró el registro de publicación `320a639`. Se promovió `9db00e8` a `codex/demo-railway`. Queda la validación autenticada con Finanzas. [Diseño, pruebas y reversión](cobranza/06_1_UX_UI_REPORTES.md).

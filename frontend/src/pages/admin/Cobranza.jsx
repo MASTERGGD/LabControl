@@ -1,3 +1,4 @@
+import PanelLateral from './PanelLateralCobranza';
 import BeneficiosCobranza, { puntosBase } from './BeneficiosCobranza';
 import SelectorCompatibilidad from './SelectorCompatibilidad';
 import ControlCaja, { AperturaCaja } from './ControlCaja';
@@ -116,19 +117,6 @@ function Indicadores({ filas, compacto = false }) {
       <p className={'font-bold tabular-nums ' + (icono === 'pago' ? 'text-2xl' : 'text-lg')}>{valor}</p>
     </div>)}
   </div>;
-}
-
-function PanelLateral({ titulo, cerrar, children }) {
-  const dialogo = useRef(null);
-  useEffect(() => { dialogo.current.showModal(); }, []);
-  return <dialog ref={dialogo} onClose={cerrar} aria-label={titulo}
-    className="fixed inset-y-0 left-auto right-0 m-0 h-[100dvh] max-h-none w-full max-w-xl overflow-y-auto border-l border-[var(--surface-border)] bg-[var(--surface-panel)] p-4 text-[color:var(--text-primary)] backdrop:bg-black/50 sm:p-6">
-    <header className="mb-4 flex items-center justify-between gap-3">
-      <h2 className="text-xl font-bold">{titulo}</h2>
-      <button type="button" className={boton} onClick={() => dialogo.current.close()}>Cerrar</button>
-    </header>
-    {children}
-  </dialog>;
 }
 
 function leerOperacion(clave) {
@@ -316,16 +304,38 @@ function CompatibilidadTabulador({ base, concepto, cerrar }) {
     }
   }
 
-  return <PanelLateral titulo="Beneficios compatibles" cerrar={() => { if (!ocupado) cerrar(); }}>
-    <form className="space-y-3" onSubmit={guardar}>
-      <p className="font-semibold">{concepto.nombre}</p>
+  const formularioId = useId();
+  const iniciales = catalogo?.beneficios.filter(b => b.concepto_ids.includes(concepto.id)).map(b => b.id) ?? [];
+  const agregados = seleccion.filter(id => !iniciales.includes(id));
+  const retirados = iniciales.filter(id => !seleccion.includes(id));
+  const permitirCerrar = () => !ocupado && (!agregados.length && !retirados.length ||
+    window.confirm('Hay cambios sin guardar. ¿Cerrar y descartarlos?'));
+
+  return <PanelLateral titulo="Beneficios compatibles" cerrar={cerrar} permitirCerrar={permitirCerrar}
+    acciones={<button type="submit" form={formularioId} className={botonPrincipal}
+      disabled={ocupado || !catalogo || (!agregados.length && !retirados.length)}>Guardar compatibilidades</button>}>
+    <form id={formularioId} className="space-y-4" onSubmit={guardar}>
+      <div className="rounded-lg border border-[var(--surface-border)] p-3">
+        <p className="break-words font-semibold">{concepto.nombre}</p>
+        <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+          <div><dt>Clave</dt><dd className="font-semibold">{concepto.clave || 'Sin clave'}</dd></div>
+          <div><dt>Tarifa vigente</dt><dd className="font-semibold tabular-nums">
+            {concepto.importe_centavos == null ? 'Sin tarifa vigente' : dinero(concepto.importe_centavos)}</dd></div>
+        </dl>
+      </div>
+      <p className="text-sm text-[color:var(--text-secondary)]">Los cambios se aplican a operaciones futuras y no modifican recibos anteriores.</p>
       {error && <p role="alert">{error}</p>}
       {!catalogo && !error && <p role="status">Consultando beneficios…</p>}
       {catalogo && <fieldset disabled={ocupado} className="space-y-3">
         <SelectorCompatibilidad titulo="Beneficios institucionales" opciones={catalogo.beneficios} seleccion={seleccion}
-          cambiar={setSeleccion} dibujar={b => <small className="block">{b.clave} · {b.puntos_base == null
-            ? 'Autorización especial' : b.puntos_base / 100 + ' %'} · {b.activo ? 'Activo' : 'Inactivo'}</small>} />
-        <button type="submit" className={botonPrincipal}>Guardar compatibilidades</button>
+          cambiar={setSeleccion} dibujar={b => <>
+            <small className="block">{b.clave} · {b.puntos_base == null
+              ? 'Autorización especial' : b.puntos_base / 100 + ' %'} · {b.activo ? 'Activo' : 'Inactivo'}</small>
+            {(agregados.includes(b.id) || retirados.includes(b.id)) &&
+              <span className={tonal + ' mt-1 inline-block rounded px-2 py-0.5 text-xs font-semibold'}>
+                {agregados.includes(b.id) ? 'Por vincular' : 'Por retirar'}
+              </span>}
+          </>} />
       </fieldset>}
     </form>
   </PanelLateral>;
@@ -1145,32 +1155,32 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
             <p className="text-xs text-[color:var(--text-secondary)]">{estadoCaja.nombre || 'Caja principal'} · {estadoCaja.turno.folio} · {fecha(estadoCaja.turno.abierto_en)}</p></div>
         </div>
         <button type="button" className={boton + ' !py-1.5'} onClick={() => setVista('caja')}>Ver mi caja</button>
-      </div> : <section aria-label="Estado de caja" className="grid gap-3 sm:grid-cols-2">
-        <div className={panel + ' !space-y-3'}>
+      </div> : <section aria-label="Estado de caja" className={mostrarFormularioPago ? "" : "grid gap-3 sm:grid-cols-2"}>
+        <div className={panel + (mostrarFormularioPago ? " flex flex-wrap items-center justify-between gap-2 !space-y-0 !p-3" : " !space-y-3")}>
           <div>
             <TituloTarjeta tipo="candado">Cobro en efectivo</TituloTarjeta>
             <p className="mt-1 text-sm font-semibold" role="status">
               {estadoCaja.ocupada ? 'Caja ocupada por otro usuario' : estadoCaja.ultimo_corte ? 'Turno finalizado' : 'No tienes una caja abierta'}
             </p>
-            <p className="text-sm text-[color:var(--text-secondary)]">
+            {!mostrarFormularioPago && <p className="text-sm text-[color:var(--text-secondary)]">
               {estadoCaja.ocupada ? 'Podrás cobrar en efectivo cuando la caja esté disponible.'
                 : 'Abre un turno para registrar cobros en efectivo.'}
-            </p>
+            </p>}
           </div>
           {(!estadoCaja.ocupada || estadoCaja.ultimo_corte) && <div className="flex flex-wrap gap-2">
             {!estadoCaja.ocupada && <button type="button" className={botonPrincipal + ' !py-1.5'} onClick={() => setMostrarApertura(true)}>{estadoCaja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
             {estadoCaja.ultimo_corte && <button type="button" className={boton + ' !py-1.5'} onClick={() => setUltimoCorte(estadoCaja.ultimo_corte)}>Consultar último corte</button>}
           </div>}
         </div>
-        <div className={panel + ' !space-y-3'}>
+        {!mostrarFormularioPago && <div className={panel + ' !space-y-3'}>
           <div>
             <TituloTarjeta tipo="edificio">Transferencia o servicio cubierto</TituloTarjeta>
             <p className="mt-1 text-sm text-[color:var(--text-secondary)]">
               Registra una transferencia bancaria ya verificada o un servicio cubierto al 100 %. Estas operaciones no requieren efectivo físico.
             </p>
           </div>
-          {!mostrarFormularioPago && <button type="button" className={boton} onClick={iniciarSinEfectivo}>Registrar operación</button>}
-        </div>
+          <button type="button" className={boton} onClick={iniciarSinEfectivo}>Registrar operación</button>
+        </div>}
       </section>)}
       {controlCaja && (!estadoCaja || errorCaja) && !mostrarFormularioPago &&
         <button type="button" className={boton} onClick={iniciarSinEfectivo}>Registrar operación</button>}
@@ -1237,32 +1247,37 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
       <section className={panel + ' !space-y-2 !p-3 sm:!p-4'}>
         <TituloTarjeta tipo="servicio">Servicio solicitado</TituloTarjeta>
         <fieldset disabled={ocupado} className="space-y-2">
-          <label>Concepto<select name="concepto" className="input-dark mt-1" value={conceptoId} onChange={e => { setConceptoId(e.target.value); resetBeneficio(); }} required>
+          <label>Concepto<select name="concepto" className="input-dark mt-1 w-full min-w-0" value={conceptoId} onChange={e => { setConceptoId(e.target.value); resetBeneficio(); }} required>
             <option value="">Selecciona un concepto</option>
             {conceptos.filter(c => c.activo && c.importe_centavos != null).map(c => <option key={c.id} value={c.id}>{c.nombre} · {dinero(c.importe_centavos)}</option>)}
           </select></label>
-          {concepto && <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          {concepto && <>
+          <p className="break-words text-sm font-medium lg:hidden">{concepto.nombre}</p>
+          <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
             {concepto.clave && <div><dt>Clave</dt><dd>{concepto.clave}</dd></div>}
             {concepto.origen_departamento && <div><dt>Área responsable</dt><dd>{concepto.origen_departamento}</dd></div>}
             <div><dt>Tarifa vigente</dt><dd className="font-semibold">{dinero(tarifa)}</dd></div>
-          </dl>}
+          </dl></>}
           {muestraBeneficios && <section className="space-y-2 border-t border-[var(--surface-border)] pt-3" onChange={() => setServicioRevisado(false)}>
             <h3 className="font-semibold">Becas y descuentos</h3>
             {errorBeneficios ? <div role="alert" className="space-y-2">
               <p>No se pudieron consultar las becas y descuentos.</p>
               <button type="button" className={boton} onClick={() => setConsultaBeneficios(n => n + 1)}>Reintentar consulta</button>
             </div> : !catalogoBeneficios ? <p role="status">Consultando becas y descuentos…</p> :
-            <label className="block font-medium">Beneficio autorizado
+            <label className="block font-medium">Beneficio
               <select className="input-dark mt-1" value={beneficioId} onChange={e => { resetBeneficio(); setBeneficioId(e.target.value); }}>
                 <option value="">Sin beneficio</option>
-                {compatibles.map(b => <option key={b.id} value={b.id}>{b.nombre} · {b.puntos_base == null ? 'Porcentaje autorizado' : b.puntos_base / 100 + ' %'}</option>)}
+                {compatibles.map(b => <option key={b.id} value={b.id}>{b.nombre} · {b.puntos_base == null ? 'Autorización especial' : b.puntos_base / 100 + ' %'}</option>)}
               </select>
             </label>}
             {beneficio && <>
-              {beneficio.requisitos && <p className="text-sm text-[color:var(--text-secondary)]">{beneficio.requisitos}</p>}
+              {beneficio.requisitos && <div className="rounded-lg border border-[var(--surface-border)] p-2 text-sm">
+                <p className="font-semibold">Requisitos documentales</p>
+                <p className="whitespace-pre-wrap break-words text-[color:var(--text-secondary)]">{beneficio.requisitos}</p>
+              </div>}
               <details key={beneficio.id}>
-                <summary className="cursor-pointer font-medium">Agregar observaciones</summary>
-                <textarea aria-label="Observaciones opcionales" className="input-dark mt-1" maxLength={500}
+                <summary className="cursor-pointer font-medium">Agregar nota del beneficio</summary>
+                <textarea aria-label="Observaciones del beneficio" className="input-dark mt-1" maxLength={500}
                   value={observaciones} onChange={e => setObservaciones(e.target.value)} />
               </details>
               {especial && <>
@@ -1310,8 +1325,8 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
       <section className={panel + ' !space-y-3 !p-4 lg:sticky lg:top-0'} aria-label="Resumen del cobro">
         <TituloTarjeta tipo="pago">{revisarServicio || reaplica ? 'Resumen de pago' : exento ? 'Servicio cubierto' : transferencia || !disponibleParaCobrar ? 'Resumen de pago' : 'Pago en efectivo'}</TituloTarjeta>
         {beneficio && <dl className="grid grid-cols-2 gap-1 text-sm">
-          <dt>Tarifa original</dt><dd className="text-right">{dinero(tarifa)}</dd>
-          <dt>Descuento {puntos ? '(' + puntos / 100 + ' %)' : ''}</dt><dd className="text-right">{descuento > 0 ? '−' : ''}{dinero(descuento)}</dd>
+          <dt>Tarifa original</dt><dd className="text-right tabular-nums">{dinero(tarifa)}</dd>
+          <dt>Descuento {puntos ? '(' + puntos / 100 + ' %)' : ''}</dt><dd className="text-right tabular-nums">{descuento > 0 ? '−' : ''}{dinero(descuento)}</dd>
         </dl>}
         <div className={'rounded-lg px-3 py-2.5 ' + tonal}>
           <p className="text-xs font-semibold uppercase">Total a cobrar</p>

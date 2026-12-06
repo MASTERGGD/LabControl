@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Refinamiento de compatibilidad múltiple de beneficios — 2026-12-06
+
+El catálogo usa tarjetas compactas en móvil y un contador desplegable de conceptos. La edición se organiza en un panel lateral con acciones visibles. Tabulador identifica altas y retiros pendientes y pide confirmación al descartar. Registro de pagos diferencia las notas, los requisitos y los importes y compacta el aviso de caja durante la captura.
+
+Validación dirigida con Jest, PostgreSQL 18.7, compilación Vite y Chrome a 360, 390, 768, 1024 y 1440 px en ambos temas. El ensayo de respaldo cifrado se completó con datos sintéticos. Quedan el ensayo con un respaldo institucional actualizado y la autorización independiente. [Documento técnico](docs/cobranza/COMPATIBILIDAD_BENEFICIOS.md).
+
+---
+
 ## [Preparado] — Compatibilidad múltiple de beneficios institucionales — 2026-12-06
 
 Cada definición puede vincularse con varios conceptos desde Beneficios o Tabulador. Registro de pagos consulta los vínculos y revalida su versión antes de aplicar el beneficio. Se preservan los recibos históricos, la restricción por matrícula y periodo y los permisos actuales. Se ensayó la migración en una copia sintética restaurada en PostgreSQL 18.7, con pruebas de backend, frontend y capturas. Pendientes respaldo actualizado y autorización. [Documento técnico](docs/cobranza/COMPATIBILIDAD_BENEFICIOS.md).
