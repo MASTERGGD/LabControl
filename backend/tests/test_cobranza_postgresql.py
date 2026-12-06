@@ -176,6 +176,10 @@ def test_ciclo_real_de_sesion_y_caja_entre_jornadas(caja_pg, monkeypatch):
         exencion = pagar(client, identidad, importe_centavos=0, recibido_centavos=0, beneficio={"id": beneficio})
         assert exencion.status_code == 200, exencion.text
         assert (exencion.json()["medio"], exencion.json()["turno_id"]) == ("EXENTO", None)
+        historial = client.get(ruta + "/pagos", headers=identidad).json()
+        assert {(p["medio"], p["turno_id"]) for p in historial["recibos"]} == {
+            ("TRANSFERENCIA", None), ("EXENTO", None),
+        }
 
         apertura = client.post(ruta + "/caja/abrir", headers=identidad, json={"operacion": str(uuid4())})
         assert apertura.status_code == 200, apertura.text
@@ -214,7 +218,11 @@ def test_ciclo_real_de_sesion_y_caja_entre_jornadas(caja_pg, monkeypatch):
         arqueo = {"esperado_centavos": 55000, "contado_centavos": 55000}
         arqueo["version_corte"] = client.get(cierre.replace("/cerrar", "/preparar-corte"), headers=identidad).json()["version_corte"]
         assert client.post(cierre, headers=supervisar, json=arqueo).status_code == 403
-        assert client.post(cierre, headers=identidad, json=arqueo).status_code == 200
+        confirmacion = client.post(cierre, headers=identidad, json=arqueo)
+        assert confirmacion.status_code == 200, confirmacion.text
+        corte = confirmacion.json()
+        assert (corte["esperado_centavos"], corte["contado_centavos"],
+                corte["diferencia_centavos"], corte["transferencias_centavos"]) == (55000, 55000, 0, 27500)
         assert estado(client, identidad)["ultimo_corte"]["id"] == turno
         nuevo = client.post(ruta + "/caja/abrir", headers=identidad, json={"operacion": str(uuid4())})
         assert nuevo.status_code == 200, nuevo.text
@@ -331,7 +339,7 @@ def test_corte_rechaza_cambios_en_operaciones_con_o_sin_cambio_de_efectivo(caja_
 
 
 def test_aperturas_simultaneas_y_titularidad(caja_pg):
-    client, ruta, _, caja, suplente, _, _, _ = caja_pg
+    client, ruta, _, caja, suplente, _, alumno, concepto = caja_pg
     primero, segundo = _en_paralelo(
         lambda: _abrir(client, ruta, caja), lambda: _abrir(client, ruta, suplente),
     )
@@ -339,6 +347,12 @@ def test_aperturas_simultaneas_y_titularidad(caja_pg):
     titular, otra = (caja, suplente) if primero.status_code == 200 else (suplente, caja)
     turno = client.get(ruta + "/caja", headers=_para(titular)).json()["turno"]
     assert client.get(ruta + "/caja", headers=_para(otra)).json()["ocupada"] is True
+    pago_ajeno = client.post(ruta + "/pagos", headers=_para(otra), json={
+        "operacion": str(uuid4()), "alumno_id": alumno, "concepto_id": concepto, "turno_id": None,
+        "medio": "EFECTIVO", "importe_centavos": 27500, "recibido_centavos": 27500,
+    })
+    assert pago_ajeno.status_code == 409
+    assert "ocupada por otra persona" in pago_ajeno.json()["detail"]
     cierre = f"{ruta}/caja/{turno['id']}/cerrar"
     conteo = {"esperado_centavos": 0, "contado_centavos": 0}
     conteo["version_corte"] = client.get(cierre.replace("/cerrar", "/preparar-corte"), headers=_para(titular)).json()["version_corte"]

@@ -1,7 +1,7 @@
 import BeneficiosCobranza, { puntosBase } from './BeneficiosCobranza';
 import ControlCaja, { AperturaCaja } from './ControlCaja';
 import { IconoSiga as Icono } from '../../components/IconoSiga';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { usePeriodo } from '../../context/PeriodoContext';
@@ -524,6 +524,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   const enfocarNuevoCobro = useRef(false);
   const formularioCobro = useRef(null);
   const selectorMedio = useRef(null);
+  const ayudaEfectivo = useId();
   const [historial, setHistorial] = useState([]);
   const tablaHistorial = useRef(null);
   const [resumenHistorial, setResumenHistorial] = useState(null);
@@ -577,7 +578,12 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   const duplicada = Boolean(referenciaDuplicada && referenciaDuplicada === referenciaBanco.trim());
   const diferencia = centavosRecibidos - importe;
   const efectivoAtipico = Boolean(concepto && centavosRecibidos >= importe * 5 && diferencia >= 100000);
-  const disponibleParaCobrar = !controlCaja || (estadoCaja && !errorCaja && !estadoCaja.ocupada && estadoCaja.turno);
+  const disponibleParaCobrar = !controlCaja || Boolean(estadoCaja?.turno && !estadoCaja.ocupada && !errorCaja);
+  const mostrarFormularioPago = reaplica || disponibleParaCobrar || sinCajaFisica || medio === 'TRANSFERENCIA' ||
+    Boolean(alumno || busqueda.trim());
+  const motivoEfectivo = errorCaja ? 'El estado de la caja no se pudo confirmar.'
+    : estadoCaja?.ocupada ? 'Requiere una caja abierta a tu nombre. La caja está ocupada.'
+      : 'Requiere una caja abierta';
   const pendientePago = !alumno ? 'Selecciona al estudiante.' :
     !concepto ? 'Selecciona el concepto del cobro.' : pendienteBeneficio ||
       (reaplica ? (alumno.id !== reemplazo.alumnoId ? 'Selecciona el mismo estudiante del recibo original.' :
@@ -1018,6 +1024,12 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
     setRecibo(null);
   };
 
+  const iniciarSinEfectivo = () => {
+    enfocarNuevoCobro.current = true;
+    setSinCajaFisica(true);
+    setMedio('TRANSFERENCIA');
+  };
+
   const consultarReciboEnHistorial = () => {
     const criterios = { ...filtrosVacios, q: recibo.folio };
     setVista('historial');
@@ -1066,27 +1078,36 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
             <p className="text-xs text-[color:var(--text-secondary)]">{estadoCaja.nombre || 'Caja principal'} · {estadoCaja.turno.folio} · {fecha(estadoCaja.turno.abierto_en)}</p></div>
         </div>
         <button type="button" className={boton + ' !py-1.5'} onClick={() => setVista('caja')}>Ver mi caja</button>
-      </div> : <section aria-label="Estado de caja" className={panel + ' text-center'}>
-        <div>
-          <span aria-hidden="true" className="mx-auto mb-2 grid size-10 place-items-center rounded-full bg-amber-500/10 text-[color:var(--accent-warning-ui)]"><Icono tipo="candado" /></span>
-          <h2 className="text-lg font-bold">
-            {estadoCaja.ocupada ? 'Caja ocupada por otro usuario' : estadoCaja.ultimo_corte ? 'Turno finalizado' : 'No tienes una caja abierta'}
-          </h2>
-          <p className="text-sm text-[color:var(--text-secondary)]" role="status">
-            {estadoCaja.ocupada ? 'Podrás cobrar en efectivo cuando la caja esté disponible.'
-              : 'Abre un turno para registrar cobros en efectivo.'}
-          </p>
+      </div> : <section aria-label="Estado de caja" className="grid gap-3 sm:grid-cols-2">
+        <div className={panel + ' !space-y-3'}>
+          <div>
+            <TituloTarjeta tipo="candado">Cobro en efectivo</TituloTarjeta>
+            <p className="mt-1 text-sm font-semibold" role="status">
+              {estadoCaja.ocupada ? 'Caja ocupada por otro usuario' : estadoCaja.ultimo_corte ? 'Turno finalizado' : 'No tienes una caja abierta'}
+            </p>
+            <p className="text-sm text-[color:var(--text-secondary)]">
+              {estadoCaja.ocupada ? 'Podrás cobrar en efectivo cuando la caja esté disponible.'
+                : 'Abre un turno para registrar cobros en efectivo.'}
+            </p>
+          </div>
+          {(!estadoCaja.ocupada || estadoCaja.ultimo_corte) && <div className="flex flex-wrap gap-2">
+            {!estadoCaja.ocupada && <button type="button" className={botonPrincipal + ' !py-1.5'} onClick={() => setMostrarApertura(true)}>{estadoCaja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
+            {estadoCaja.ultimo_corte && <button type="button" className={boton + ' !py-1.5'} onClick={() => setUltimoCorte(estadoCaja.ultimo_corte)}>Consultar último corte</button>}
+          </div>}
         </div>
-        <div className="flex flex-wrap justify-center gap-2">
-          {!estadoCaja.ocupada && <button type="button" className={botonPrincipal + ' !py-1.5'} onClick={() => setMostrarApertura(true)}>{estadoCaja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
-          {estadoCaja.ultimo_corte && <button type="button" className={boton + ' !py-1.5'} onClick={() => setUltimoCorte(estadoCaja.ultimo_corte)}>Consultar último corte</button>}
+        <div className={panel + ' !space-y-3'}>
+          <div>
+            <TituloTarjeta tipo="edificio">Transferencia o servicio cubierto</TituloTarjeta>
+            <p className="mt-1 text-sm text-[color:var(--text-secondary)]">
+              Registra una transferencia bancaria ya verificada o un servicio cubierto al 100 %. Estas operaciones no requieren efectivo físico.
+            </p>
+          </div>
+          {!mostrarFormularioPago && <button type="button" className={boton} onClick={iniciarSinEfectivo}>Registrar operación</button>}
         </div>
       </section>)}
-      {!reaplica && !disponibleParaCobrar && !sinCajaFisica && medio !== 'TRANSFERENCIA' &&
-        <button type="button" className={boton} onClick={() => { setSinCajaFisica(true); setMedio('TRANSFERENCIA'); }}>
-          Registrar transferencia o servicio cubierto
-        </button>}
-      {(reaplica || disponibleParaCobrar || sinCajaFisica || medio === 'TRANSFERENCIA') && <>
+      {controlCaja && (!estadoCaja || errorCaja) && !mostrarFormularioPago &&
+        <button type="button" className={boton} onClick={iniciarSinEfectivo}>Registrar operación</button>}
+      {mostrarFormularioPago && <>
       <ol aria-label="Pasos del cobro" className="flex flex-wrap gap-2 text-sm">
         {[
           ['Estudiante', Boolean(alumno), !alumno],
@@ -1190,11 +1211,16 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       {!reaplica && !revisarServicio && !exento && alumno && concepto && <section className={panel + ' !space-y-2 !p-3 sm:!p-4'}>
         <fieldset ref={selectorMedio} tabIndex={-1} className="grid grid-cols-2 gap-2 scroll-mt-4" disabled={ocupado}>
           <legend className="mb-2 text-sm font-semibold">Método de pago</legend>
-          {[['EFECTIVO', 'Efectivo', 'pago'], ['TRANSFERENCIA', 'Transferencia', 'servicio']].map(([valor, etiqueta, icono]) =>
-            <label key={valor} className={'flex cursor-pointer flex-wrap items-center gap-2 rounded-lg border border-[var(--surface-border)] p-2 text-sm ' + (medio === valor ? tonal : '')}>
-              <input type="radio" name="medio" value={valor} checked={medio === valor} onChange={() => setMedio(valor)} />
+          {[['EFECTIVO', 'Efectivo', 'pago'], ['TRANSFERENCIA', 'Transferencia', 'servicio']].map(([valor, etiqueta, icono]) => {
+            const bloqueado = valor === 'EFECTIVO' && !disponibleParaCobrar;
+            return <label key={valor} className={'flex flex-wrap items-center gap-2 rounded-lg border border-[var(--surface-border)] p-2 text-sm ' +
+              (bloqueado ? 'cursor-not-allowed text-[color:var(--text-secondary)]' : 'cursor-pointer ') + (!bloqueado && medio === valor ? tonal : '')}>
+              <input type="radio" name="medio" value={valor} checked={medio === valor} disabled={bloqueado}
+                aria-describedby={bloqueado ? ayudaEfectivo : undefined} onChange={() => setMedio(valor)} />
               <Icono tipo={icono} />{etiqueta}
-            </label>)}
+              {bloqueado && <span id={ayudaEfectivo} className="basis-full text-xs">{motivoEfectivo}</span>}
+            </label>;
+          })}
         </fieldset>
         {transferencia && <fieldset className="space-y-2" disabled={ocupado}>
           <label className="block">Clave de rastreo o referencia bancaria
@@ -1217,7 +1243,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       </section>}
       </div>
       <section className={panel + ' !space-y-3 !p-4 lg:sticky lg:top-0'} aria-label="Resumen del cobro">
-        <TituloTarjeta tipo="pago">{revisarServicio || reaplica ? 'Resumen de pago' : exento ? 'Servicio cubierto' : transferencia ? 'Resumen de pago' : 'Pago en efectivo'}</TituloTarjeta>
+        <TituloTarjeta tipo="pago">{revisarServicio || reaplica ? 'Resumen de pago' : exento ? 'Servicio cubierto' : transferencia || !disponibleParaCobrar ? 'Resumen de pago' : 'Pago en efectivo'}</TituloTarjeta>
         {beneficio && <dl className="grid grid-cols-2 gap-1 text-sm">
           <dt>Tarifa original</dt><dd className="text-right">{dinero(tarifa)}</dd>
           <dt>Descuento {puntos ? '(' + puntos / 100 + ' %)' : ''}</dt><dd className="text-right">{descuento > 0 ? '−' : ''}{dinero(descuento)}</dd>
@@ -1230,7 +1256,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
           <dt>Método</dt><dd className="text-right">Transferencia</dd>
           <dt>Transferido</dt><dd className="text-right">{transferido ? dinero(centavosTransferidos) : '—'}</dd>
         </dl>}
-        {!reaplica && !revisarServicio && !exento && !transferencia && <>
+        {!reaplica && !revisarServicio && !exento && !transferencia && disponibleParaCobrar && <>
         <label className="block">Efectivo recibido
           <input name="efectivo" className="input-dark mt-1" type="number" min="0.01" max="1000000" step="0.01" required disabled={ocupado}
             aria-invalid={Boolean(recibido && (diferencia < 0 || centavosRecibidos > 100000000))}

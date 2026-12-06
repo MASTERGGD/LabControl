@@ -169,6 +169,10 @@ test('registra una transferencia verificada sin turno y bloquea referencia dupli
   global.IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
+  const mostrarDialogo = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  let turno = null;
+  let ocupada = false;
   const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent.trim() === texto);
   const cambiar = async (campo, valor) => act(async () => {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(campo), 'value').set.call(campo, valor);
@@ -176,22 +180,51 @@ test('registra una transferencia verificada sin turno y bloquea referencia dupli
   });
   api.get.mockImplementation(async url => {
     if (url === '/cobranza') return { data: [{ id: 1, control_caja: true }] };
-    if (url.endsWith('/caja')) return { data: { requiere_turno: true, turno: null } };
+    if (url.endsWith('/caja')) return { data: { requiere_turno: true, turno, ocupada } };
     if (url.endsWith('/beneficios')) return { data: { beneficios: [], conceptos_sin_permiso: [], puede_aplicar: true } };
     if (url.endsWith('/conceptos')) return { data: [{ id: 8, nombre: 'Constancia', importe_centavos: 35000, activo: true }] };
     return { data: [{ id: 7, nombre: 'Alumna Ejemplo', matricula: 'TEST007', periodo: 'SEP-DIC 2026' }] };
   });
-  api.post.mockImplementation(async (url, datos) => url.endsWith('/consultar-referencia') ?
-    { data: { usada: datos.referencia === 'DUP-1' } } :
-    { data: { folio: 'CJ-00000001', medio: 'TRANSFERENCIA', importe_centavos: 35000,
-      referencia: datos.referencia, observacion_recibo: datos.observacion_recibo } });
+  api.post.mockImplementation(async (url, datos) => {
+    if (url.endsWith('/caja/abrir')) {
+      turno = { id: 9, folio: 'TC-000009', fondo_centavos: 0 };
+      return { data: turno };
+    }
+    if (url.endsWith('/consultar-referencia')) return { data: { usada: datos.referencia === 'DUP-1' } };
+    return { data: { folio: 'CJ-00000001', medio: 'TRANSFERENCIA', importe_centavos: 35000,
+      referencia: datos.referencia, observacion_recibo: datos.observacion_recibo } };
+  });
   try {
     await act(async () => root.render(<Cobranza />));
-    await act(async () => boton('Registrar transferencia o servicio cubierto').click());
+    expect(host.textContent).toContain('Cobro en efectivo');
+    expect(host.textContent).toContain('Transferencia o servicio cubierto');
+    await act(async () => boton('Registrar operación').click());
     await cambiar(host.querySelector('input[role="combobox"]'), 'TEST007');
     await act(async () => jest.advanceTimersByTime(300));
     await act(async () => host.querySelector('[aria-label="Coincidencias de alumnos"] [role="option"]').click());
     await cambiar(host.querySelector('[name="concepto"]'), '8');
+    const efectivo = host.querySelector('[name="medio"][value="EFECTIVO"]');
+    const banco = host.querySelector('[name="medio"][value="TRANSFERENCIA"]');
+    expect(efectivo.disabled).toBe(true);
+    expect(banco.checked).toBe(true);
+    expect(host.textContent).toContain('Requiere una caja abierta');
+    await cambiar(host.querySelector('[name="referenciaBanco"]'), 'EN-CAPTURA');
+    await act(async () => boton('Abrir caja').click());
+    await act(async () => boton('Confirmar apertura').click());
+    expect(efectivo.disabled).toBe(false);
+    expect(host.querySelector('[name="concepto"]').value).toBe('8');
+    expect(host.querySelector('[name="referenciaBanco"]').value).toBe('EN-CAPTURA');
+    expect(host.textContent).toContain('Alumna Ejemplo');
+    await act(async () => efectivo.click());
+    turno = null;
+    ocupada = true;
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    expect(efectivo.disabled).toBe(true);
+    expect(boton('Abrir caja')).toBeUndefined();
+    expect(boton('Confirmar pago y emitir recibo').disabled).toBe(true);
+    await act(async () => host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(api.post.mock.calls.filter(([url]) => url.endsWith('/pagos'))).toHaveLength(0);
+    await act(async () => banco.click());
     const referencia = host.querySelector('[name="referenciaBanco"]');
     await cambiar(referencia, 'DUP-1');
     await act(async () => referencia.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
@@ -240,6 +273,7 @@ test('registra una transferencia verificada sin turno y bloquea referencia dupli
     expect(api.post.mock.calls.filter(([url]) => url.endsWith('/pagos'))).toHaveLength(1);
   } finally {
     act(() => root.unmount());
+    HTMLDialogElement.prototype.showModal = mostrarDialogo;
     sessionStorage.clear();
     host.remove();
     jest.useRealTimers();
@@ -253,19 +287,20 @@ test.each([
     'No hay becas ni descuentos vigentes'],
   ['exención', { beneficios: [{ id: 5, concepto_id: 8, nombre: 'Promedio de 10', puntos_base: 10000 }],
     conceptos_sin_permiso: [], puede_aplicar: true }, null],
-])('reinscripción explica la disponibilidad y permite revisar el pago (%s)', async (_, catalogo, mensaje) => {
+])('reinscripción explica la disponibilidad y permite revisar el pago (%s)', async (escenario, catalogo, mensaje) => {
   jest.useFakeTimers();
   global.IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement('div');
   const root = createRoot(host);
+  const controlCaja = escenario === 'exención';
   const boton = texto => [...host.querySelectorAll('button')].find(el => el.textContent === texto);
   const cambiar = async (campo, valor) => act(async () => {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(campo), 'value').set.call(campo, valor);
     campo.dispatchEvent(new Event(campo.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
   });
   api.get.mockImplementation(async url => {
-    if (url === '/cobranza') return { data: [{ id: 1 }] };
-    if (url.endsWith('/caja')) return { data: { requiere_turno: false, turno: null } };
+    if (url === '/cobranza') return { data: [{ id: 1, control_caja: controlCaja }] };
+    if (url.endsWith('/caja')) return { data: { requiere_turno: controlCaja, turno: null } };
     if (url.endsWith('/beneficios')) return { data: catalogo };
     if (url.endsWith('/conceptos')) return { data: [{
       id: 8, nombre: 'Reinscripción', clave: 'RE', importe_centavos: 35000, activo: true,
@@ -276,8 +311,12 @@ test.each([
     document.body.appendChild(host);
     await act(async () => root.render(<Cobranza />));
     expect(boton('Continuar sin turno')).toBeUndefined();
-    expect(boton('Control de caja')).toBeUndefined();
-    expect(api.get.mock.calls.some(([url]) => url.endsWith('/caja'))).toBe(false);
+    if (controlCaja) {
+      await act(async () => boton('Registrar operación').click());
+    } else {
+      expect(boton('Control de caja')).toBeUndefined();
+      expect(api.get.mock.calls.some(([url]) => url.endsWith('/caja'))).toBe(false);
+    }
     await cambiar(host.querySelector('input[role="combobox"]'), 'TEST007');
     await act(async () => jest.advanceTimersByTime(300));
     await act(async () => host.querySelector('[aria-label="Coincidencias de alumnos"] [role="option"]').click());
@@ -297,6 +336,12 @@ test.each([
     await act(async () => boton('Continuar con el pago').click());
     expect(boton('Emitir comprobante de exención').disabled).toBe(false);
     expect(host.textContent).not.toContain('Efectivo recibido');
+    expect(host.querySelector('[name="referenciaBanco"]')).toBeNull();
+    api.post.mockResolvedValueOnce({ data: { folio: 'CJ-EXENTO', medio: 'EXENTO', importe_centavos: 0 } });
+    await act(async () => boton('Emitir comprobante de exención').click());
+    expect(api.post).toHaveBeenLastCalledWith('/cobranza/1/pagos', expect.objectContaining({
+      turno_id: null, importe_centavos: 0, recibido_centavos: 0, beneficio: { id: 5, observaciones: 'Documento revisado' },
+    }));
   } finally {
     act(() => root.unmount());
     host.remove();
