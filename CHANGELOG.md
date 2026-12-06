@@ -4,11 +4,11 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Reportes financieros de Cobranza — 2026-12-05
+## [Publicado] — Reportes financieros de Cobranza — 2026-12-05
 
 La pestaña Reportes incorpora resumen, conceptos, áreas, cortes, cancelaciones y devoluciones, y beneficios. Usa los pagos y eventos con su fecha correspondiente, mantiene los cortes como comprobantes de arqueo y comparte filtros y cifras entre la pantalla, Excel y PDF. Conserva los alcances de consulta existentes.
 
-Validación dirigida en PostgreSQL 18.7, SQLite y frontend, compilación Vite y revisión del PDF sintético. Pendiente autorización para promover. Sin migraciones ni cambios de datos o configuración. [Etapa 5](docs/cobranza/05_REPORTES_FINANCIEROS.md).
+Validación dirigida en PostgreSQL 18.7, SQLite y frontend, compilación Vite y revisión del PDF sintético. Railway confirmó ambos servicios en `2f1dcbf`, HTTP 200 en portada y salud, y HTTP 401 en las consultas y exportaciones sin sesión. Pendiente validación autenticada en producción. Sin migraciones ni cambios de datos o configuración. [Etapa 5](docs/cobranza/05_REPORTES_FINANCIEROS.md).
 
 ---
 

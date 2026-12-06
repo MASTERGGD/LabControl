@@ -1,6 +1,8 @@
 # Etapa 5 · Reportes financieros de Cobranza
 
-**Estado:** preparada localmente desde la versión estable de Railway `2f1032d`. Pendiente autorización para publicar.
+**Estado:** publicada en Railway el 5 de diciembre de 2026, desde `2f1032d` hasta `2f1dcbf`.
+
+LabControl `d33b4065-0705-400e-ad8e-c92eb5f84fa6` y dazzling-trust `4adda084-34d5-4e84-9029-c4acb89a38fb` quedaron operativos en el mismo SHA. La portada, `/health` y `/health/db` respondieron HTTP 200. Se verificó el centro de reportes en el paquete público. Las rutas de consulta y exportación respondieron HTTP 401 sin sesión. Control de caja continúa activo. Queda pendiente la comprobación con perfiles autenticados y registros existentes.
 
 ## Consulta y alcance
 

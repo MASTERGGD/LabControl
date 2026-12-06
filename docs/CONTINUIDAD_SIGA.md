@@ -4,10 +4,10 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ## Versión estable verificada · 5 de diciembre de 2026
 
-- Railway producción y rama `codex/demo-railway`: `2f1032da6d76b447b68dfbefb04f02c1b779163a`. LabControl y dazzling-trust operativos. El paquete público incluye el ajuste de métodos de pago.
-- Etapas 1 a 4 publicadas. Control de caja activo en LabControl. La portada, `/health` y `/health/db` respondieron HTTP 200. Los registros de arranque confirmaron la aplicación de Alembic `41c4a5e8d912`. El respaldo previo se restauró en PostgreSQL 18.7 y el ensayo de migración conservó los 16 conteos, con cero turnos abiertos.
+- Railway producción y rama `codex/demo-railway`: `2f1dcbfb76546035a076995df8806f520a92bb05`. LabControl y dazzling-trust operativos. El paquete público incluye Reportes financieros.
+- Etapas 1 a 5 publicadas. Control de caja activo en LabControl. La portada, `/health` y `/health/db` respondieron HTTP 200. La Etapa 5 conserva la revisión de cortes `41c4a5e8d912` y prescinde de migraciones.
 - Evidencias y comprobaciones pendientes en [Control de publicación 01](cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026).
-- Siguiente actividad: publicar con autorización la candidata de [Etapa 5 · Reportes financieros](cobranza/05_REPORTES_FINANCIEROS.md) y verificar en línea el alcance por perfil, filtros y exportaciones con registros existentes. La versión estable sigue en la Etapa 4 y sus ajustes.
+- Siguiente actividad: verificar en línea el alcance por perfil, filtros y exportaciones de la [Etapa 5 · Reportes financieros](cobranza/05_REPORTES_FINANCIEROS.md) con registros existentes.
 
 ### Inventario breve de trabajos locales
 
