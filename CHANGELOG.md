@@ -4,11 +4,11 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Métodos de pago según el turno de caja — 2026-12-05
+## [Publicado] — Métodos de pago según el turno de caja — 2026-12-05
 
 Registrar pago presenta por separado el cobro en efectivo y el registro de transferencias o servicios cubiertos cuando no hay un turno propio. El método Efectivo queda deshabilitado con una explicación. Abrir caja desde el formulario conserva el estudiante, el concepto y la captura existente. La API ya protegía los cobros y las devoluciones en efectivo por titularidad.
 
-Pasaron 17 pruebas dirigidas de frontend, 2 escenarios de PostgreSQL 18.7, 8 casos de SQLite y la compilación Vite. Pendiente autorización para promover. Sin cambios de backend en ejecución, migraciones, datos ni configuración. [Cobranza](docs/cobranza/04_CORTES_DE_CAJA.md#registro-de-pagos-según-el-turno).
+Pasaron 17 pruebas dirigidas de frontend, 2 escenarios de PostgreSQL 18.7, 8 casos de SQLite y la compilación Vite. Railway confirmó ambos servicios en `2f1032d`, las rutas de salud en HTTP 200 y el paquete público con los textos actualizados. Pendiente la comprobación con sesión institucional. Sin cambios de backend en ejecución, migraciones, datos ni configuración. [Cobranza](docs/cobranza/04_CORTES_DE_CAJA.md#registro-de-pagos-según-el-turno).
 
 ---
 

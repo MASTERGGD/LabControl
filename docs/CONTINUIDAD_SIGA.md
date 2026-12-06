@@ -4,10 +4,10 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ## Versión estable verificada · 5 de diciembre de 2026
 
-- Railway producción y rama `codex/demo-railway`: `22f93caf55cc9e8dc3c47e30dbca86b044d54573`. LabControl y dazzling-trust operativos. La interfaz de cortes se sirve en el paquete del frontend.
+- Railway producción y rama `codex/demo-railway`: `2f1032da6d76b447b68dfbefb04f02c1b779163a`. LabControl y dazzling-trust operativos. El paquete público incluye el ajuste de métodos de pago.
 - Etapas 1 a 4 publicadas. Control de caja activo en LabControl. La portada, `/health` y `/health/db` respondieron HTTP 200. Los registros de arranque confirmaron la aplicación de Alembic `41c4a5e8d912`. El respaldo previo se restauró en PostgreSQL 18.7 y el ensayo de migración conservó los 16 conteos, con cero turnos abiertos.
 - Evidencias y comprobaciones pendientes en [Control de publicación 01](cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026).
-- Siguiente actividad: promover, con autorización, el [ajuste de métodos de pago](cobranza/04_CORTES_DE_CAJA.md#registro-de-pagos-según-el-turno) y revisar Cobranza en sesión autenticada. Usar registros existentes para las comprobaciones en producción. La Etapa 5 sigue pendiente.
+- Siguiente actividad: revisar el [ajuste de métodos de pago](cobranza/04_CORTES_DE_CAJA.md#registro-de-pagos-según-el-turno) en sesión autenticada. Usar registros existentes para las comprobaciones en producción. La Etapa 5 sigue pendiente.
 
 ### Inventario breve de trabajos locales
 
