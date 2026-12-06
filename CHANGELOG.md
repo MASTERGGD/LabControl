@@ -4,9 +4,9 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Confirmación explícita de pagos · Etapa 6.2.0 — 2026-12-06
+## [Publicado] — Confirmación explícita de pagos · Etapa 6.2.0 — 2026-12-06
 
-Chrome podía enviar el formulario cuando «Continuar con el pago» cambiaba al botón de confirmación bajo el mismo clic. Registrar pago ahora llama a la operación desde el botón de confirmación o el reintento explícito. Se conserva el mecanismo de UUID y recuperación. Pasaron 10 escenarios en Chrome aislado, 20 pruebas Jest, 3 pruebas PostgreSQL y la compilación Vite. Pendiente autorización de publicación.
+Chrome podía enviar el formulario cuando «Continuar con el pago» cambiaba al botón de confirmación bajo el mismo clic. Registrar pago ahora llama a la operación desde el botón de confirmación o el reintento explícito. Se conserva el mecanismo de UUID y recuperación. Pasaron 10 escenarios en Chrome, dos pruebas de exención en Edge aislado, 20 pruebas Jest, tres pruebas PostgreSQL y la compilación Vite. Railway confirmó ambos servicios en 0f444c3. La verificación en línea fue de solo lectura.
 
 ---
 

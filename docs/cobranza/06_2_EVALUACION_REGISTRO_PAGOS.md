@@ -49,3 +49,11 @@ En `Cobranza.jsx` el formulario cancela el envío implícito. La acción final e
 Pasaron 20 pruebas Jest, 3 pruebas dirigidas en PostgreSQL 18.7 y la compilación Vite. En 10 escenarios con Chrome y HTTP interceptado hubo cero registros al revisar o abandonar. Las confirmaciones con doble clic y demora produjeron una sola solicitud. La desconexión conservó el estado de recuperación. La reproducción de navegador se limitó a Chrome. Las escrituras se realizaron exclusivamente en la base sintética de Docker.
 
 Preparado para una promoción independiente, con `97e3c9b` como base estable y `0d20d4e` como antecedente documental. Sin cambios en reglas financieras, API, permisos o persistencia. Para revertir un despliegue futuro, revertir el commit funcional y volver a verificar ambos servicios. La publicación y el refinamiento visual quedan sujetos a autorización.
+
+### Publicación de la Etapa 6.2.0
+
+Publicada el 6 de diciembre de 2026 en 0f444c3. LabControl y dazzling-trust terminaron el despliegue y sirvieron la candidata. La portada, el paquete frontend y las rutas de salud respondieron HTTP 200. Los GET de Cobranza sin sesión respondieron HTTP 401.
+
+Edge aislado confirmó la exención con y sin turno mediante una única acción explícita. Antes de publicar se cotejaron los hashes SHA-256 y los tamaños de los dos archivos cifrados del respaldo local de Etapa 4, previamente restaurado, y se confirmó la opción de reversión de ambos servicios a 97e3c9b. Railway no mostró respaldos nativos programados o almacenados. El incremento no requiere migraciones ni restauración. Si se detecta una regresión crítica, revertir solo la publicación de código.
+
+En producción, la sesión operadora permitió abrir Registrar pago, Control de caja, Historial, Cancelaciones y Reportes. Tabulador no aparece para la operadora. Las otras sesiones abiertas habían expirado, por lo que queda pendiente comprobar Tabulador con el perfil supervisor. No se generaron operaciones.
