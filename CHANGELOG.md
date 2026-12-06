@@ -4,6 +4,12 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Cierre de trazabilidad en Reportes de Cobranza · Etapa 6.1.1 — 2026-12-06
+
+Los reportes identifican al emisor del recibo y a la persona que registró cada evento. Resumen incorpora el autor del evento que ya devolvía la consulta. Pasaron dos pruebas dirigidas en PostgreSQL 18.7 con cuentas sintéticas, 20 pruebas Jest y la compilación Vite. Se documentó el origen de la etiqueta «Sin categoría en catálogo». Pendiente autorización. [Cierre de revisión](docs/cobranza/06_1_UX_UI_REPORTES.md#cierre-de-revisión).
+
+---
+
 ## [Publicado] — Refinamiento de Reportes de Cobranza · Etapa 6.1.1 — 2026-12-06
 
 El resumen y los filtros aprovechan mejor el ancho en escritorio. El botón Consultar reporte y el indicador de neto usan el par de colores primario y de texto sobre primario de cada tema. El flujo muestra barras por fecha, deja huecos en días sin importes y representa el neto negativo bajo cero. Conceptos y áreas usan un eje de cero proporcional. Se aclararon las etiquetas de cortes y de servicios con exención del 100 %.

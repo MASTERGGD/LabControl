@@ -31,7 +31,7 @@ AGRUPADO = {"recibos": "Recibos", "original_centavos": "Importe original conocid
             "efectivo_centavos": "Efectivo", "transferencias_centavos": "Transferencias registradas",
             "tarjeta_centavos": "Tarjeta", "devuelto_centavos": "Devoluciones", "neto_centavos": "Neto"}
 DETALLE = {"fecha": "Fecha", "folio": "Folio", "tipo": "Tipo", "concepto": "Concepto",
-           "area": "Área responsable registrada", "usuario": "Usuario", "periodo": "Periodo del recibo",
+           "area": "Área responsable registrada", "usuario": "Emisor del recibo", "periodo": "Periodo del recibo",
            "medio": "Medio", "importe_centavos": "Importe", "neto_centavos": "Efecto monetario"}
 
 
@@ -176,7 +176,7 @@ def operaciones_reporte(filas, vista, inicio, fin, importe_recibido, existe_even
                                 "importe_centavos": monto, "neto_centavos": -devuelto})
     historico = sorted(historico + eventos, key=lambda r: (r["fecha"], r["folio"]), reverse=True)
     if vista == "resumen":
-        columnas, datos = DETALLE | {"estado": "Estado documental"}, historico
+        columnas, datos = DETALLE | {"autor": "Registró el evento", "estado": "Estado documental"}, historico
     elif vista == "cancelaciones":
         columnas, datos = DETALLE | {"autor": "Registró el evento"}, sorted(eventos, key=lambda r: r["fecha"], reverse=True)
     else:

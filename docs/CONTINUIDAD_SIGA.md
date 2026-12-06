@@ -11,6 +11,7 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ### Inventario breve de trabajos locales
 
+- La presentación de Reportes 6.1.1 fue aceptada. Se prepara un cierre de trazabilidad que identifica emisor y autor del evento, con publicación pendiente de autorización. [Cierre de revisión](cobranza/06_1_UX_UI_REPORTES.md#cierre-de-revisión).
 - La rama `codex/cobranza-refinar-reportes` preparó la Etapa 6.1.1 sobre `9db00e8` e incorporó `06f9964`. Se promovió `1019c9c` a producción. Queda la comprobación autenticada. [Validación del refinamiento](cobranza/06_1_UX_UI_REPORTES.md#refinamiento-611).
 - La rama `codex/cobranza-ux-reportes` preparó la Etapa 6.1 sobre `e7ced6b` e integró el registro de publicación `320a639`. Se promovió `9db00e8` a `codex/demo-railway`. Queda la validación autenticada con Finanzas. [Diseño, pruebas y reversión](cobranza/06_1_UX_UI_REPORTES.md).
 - La rama `codex/cobranza-identidad-documentos` preparó la Etapa 5.2 desde `b4ea58f` e integró el registro de publicación `d040204`. Se promovió `e7ced6b` a `codex/demo-railway` tras la revisión sintética. Queda la comprobación autenticada en Railway.

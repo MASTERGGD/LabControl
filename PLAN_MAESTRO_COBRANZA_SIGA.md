@@ -206,6 +206,8 @@ La Etapa 0 fue aprobada. La Etapa 1 está preparada localmente y se documenta en
 
 La Etapa 6.1.1 se publicó el 6 de diciembre de 2026 en `1019c9c`. LabControl y dazzling-trust quedaron operativos. Queda la comprobación autenticada de Reportes con Finanzas.
 
+Se aceptó visualmente la Etapa 6.1.1, incluidos los archivos PDF y Excel revisados. El cierre incremental identifica al autor de los eventos y conserva separados los datos del emisor. [Validaciones y pendientes](docs/cobranza/06_1_UX_UI_REPORTES.md#cierre-de-revisión).
+
 La Etapa 6.1 se publicó el 6 de diciembre de 2026. Railway confirmó LabControl y dazzling-trust en `9db00e8`. Queda la comprobación autenticada de consultas y exportaciones con Finanzas.
 
 La Etapa 5.2 se publicó el 6 de diciembre de 2026 tras revisar muestras sintéticas de las seis vistas de Reportes y las seis consultas operativas. Railway confirmó LabControl y dazzling-trust en `e7ced6b`. Queda pendiente revisar una descarga autenticada por perfil con registros existentes.

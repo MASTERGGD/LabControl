@@ -337,6 +337,7 @@ def test_reportes_financieros_separan_flujo_cortes_y_alcance(caja_pg):
     with closing(sesion()) as sesiones:
         db = next(sesiones)
         db.query(TarifaCobro).filter_by(concepto_id=concepto).one().importe_centavos = 10000
+        db.get(ConceptoCobro, concepto).nombre = "Reinscripción"
         banco = ConceptoCobro(nombre="Servicio bancario anterior", categoria="Certificaciones",
                              importe_centavos=50000, departamento_id=area)
         db.add(banco)
@@ -377,7 +378,10 @@ def test_reportes_financieros_separan_flujo_cortes_y_alcance(caja_pg):
             fila.creado_en = datetime.combine(primera, datetime.min.time(), timezone.utc).replace(hour=12)
             fila.origen_departamento = "Servicios Escolares"
         db.get(PagoServicio, ligado).estado = "CANCELADO"
-        db.add(EventoCobranza(tipo="DEVOLUCION_BANCARIA", pago_id=ligado, usuario_id=caja, usuario="Caja",
+        db.add(EventoCobranza(tipo="AUTORIZACION", pago_id=ligado, usuario_id=admin, usuario="Admin",
+                             fecha=datetime.combine(posterior, datetime.min.time(), timezone.utc).replace(hour=11),
+                             nota="Autorización sintética por otra cuenta"))
+        db.add(EventoCobranza(tipo="DEVOLUCION_BANCARIA", pago_id=ligado, usuario_id=admin, usuario="Admin",
                              fecha=datetime.combine(posterior, datetime.min.time(), timezone.utc).replace(hour=12),
                              importe_centavos=50000, nota="Devolución sintética posterior"))
         db.commit()
@@ -396,10 +400,28 @@ def test_reportes_financieros_separan_flujo_cortes_y_alcance(caja_pg):
     devolucion = reporte("resumen", posterior).json()
     assert devolucion["serie"] == [{"fecha": posterior.isoformat(), "bruto_centavos": 0,
                                    "devuelto_centavos": 50000, "neto_centavos": -50000}]
-    assert reporte("cancelaciones", posterior).json()["filas"][0]["tipo"] == "Devolución bancaria"
+    cancelaciones = reporte("cancelaciones", posterior).json()
+    for datos in (devolucion, cancelaciones):
+        assert datos["columnas"]["usuario"] == "Emisor del recibo"
+        assert datos["columnas"]["autor"] == "Registró el evento"
+        por_tipo = {evento["tipo"]: evento for evento in datos["filas"]}
+        evento = por_tipo["Devolución bancaria"]
+        assert (evento["tipo"], evento["usuario"], evento["autor"]) == ("Devolución bancaria", "Caja", "Admin")
+        autorizado = por_tipo["Cancelación autorizada"]
+        assert (autorizado["usuario"], autorizado["autor"]) == ("Caja", "Admin")
+    hoja_evento = load_workbook(BytesIO(reporte(
+        "cancelaciones", posterior, formato="excel", version=cancelaciones["version"],
+    ).content), read_only=True)["Detalle del reporte"]
+    encabezados, *valores = list(hoja_evento.values)
+    for fila in valores:
+        celdas = dict(zip(encabezados, fila))
+        assert celdas["Emisor del recibo"] == "Caja"
+        assert celdas["Registró el evento"] == "Admin"
     anteriores = reporte("conceptos", primera, concepto_id=banco_id).json()["filas"]
     assert len(anteriores) == 1 and anteriores[0]["concepto"] == "Servicio bancario anterior"
     assert anteriores[0]["original_centavos"] == anteriores[0]["neto_centavos"] == 50000
+    reinscripcion = reporte("conceptos", primera, concepto_id=concepto).json()["filas"][0]
+    assert (reinscripcion["concepto"], reinscripcion["categoria_actual"]) == ("Reinscripción", "Sin categoría en catálogo")
     assert reporte("areas", primera, area="Servicios Escolares").json()["filas"][0]["neto_centavos"] > 0
     cortes = reporte("cortes", today_mx()).json()["filas"]
     assert len(cortes) == 1 and cortes[0]["esperado_centavos"] == 100000 and cortes[0]["transferencias_centavos"] == 50000

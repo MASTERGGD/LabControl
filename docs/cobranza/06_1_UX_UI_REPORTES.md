@@ -44,3 +44,11 @@ GitHub y ambos servicios de Railway coincidieron en `9db00e8`. Se incorporó `06
 Cambios en `ReportesCobranza.jsx`, `ReportesCobranzaAnalisis.jsx`, `ReportesCobranza.css` y `ReportesCobranza.test.jsx`. El backend, los contratos API y los generadores de archivos coinciden con la versión publicada.
 
 Pasaron 20 pruebas Jest y la compilación Vite. Chrome comparó los valores de los indicadores de las seis vistas con respuestas idénticas. Las capturas incluyen el antes y el después, un reporte vacío y cuatro anchos entre 390 y 1440 px. El contraste calculado del botón y la tarjeta fue de 6.93:1 en claro y 7.68:1 en oscuro. La comprobación autenticada será posterior a la publicación.
+
+### Cierre de revisión
+
+Se aceptó la presentación y la consistencia visual de PDF y Excel. El recibo conserva el emisor en `PagoServicio.cajero`. La autorización y los demás eventos conservan el actor registrado en `EventoCobranza.usuario`. La candidata rotula ambas columnas y muestra el autor también en Resumen. El escenario de regresión usa dos cuentas distintas y comprueba el JSON y Excel. Los importes, el filtro por cajero y el alcance usan la lógica existente.
+
+«Sin categoría en catálogo» corresponde a una categoría vacía o ausente al consultar el concepto vinculado por ID. La categoría actual es opcional desde la migración del tabulador `ed531af69c04` y el recibo no conserva una categoría histórica. Se reprodujo el caso de Reinscripción en PostgreSQL aislado. No se consultó el registro real en producción ni se determinó cuándo quedó sin categoría. El tabulador y los históricos se conservan.
+
+Las verificaciones visuales de la Etapa 6.1.1 siguen vigentes dado que la candidata conserva el frontend. Como mejora menor no bloqueante queda revisar la densidad de las columnas de autor y emisor en pantallas estrechas. La actualización cambia solo la presentación de columnas y la prueba de regresión. No requiere migraciones. Queda pendiente la autorización de promoción y la comprobación autenticada del ajuste.
