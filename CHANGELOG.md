@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Refinamiento de Control de caja — 2026-12-05
+
+El botón de consulta se coloca junto al estado y se muestra la hora de la última respuesta válida. La supervisión identifica el acceso de solo lectura y la persona titular. La caja activa destaca el efectivo esperado que devuelve la API y presenta los datos de apertura, el tiempo transcurrido y los movimientos. Las transferencias se muestran por separado. Un fallo de comunicación conserva la hora de la última consulta exitosa y deja el estado sin confirmar.
+
+Pasaron 16 pruebas dirigidas de frontend, la compilación Vite y un escenario aislado en PostgreSQL 18.7 de sesión, titularidad y acumulación de efectivo. Pendiente autorización para publicar. Sin cambios en backend, datos, esquema ni configuración.
+
+---
+
 ## [Publicado] — Supervisión de Control de caja — 2026-12-05
 
 El frontend reconoce las facultades de Cobranza devueltas por el servidor. La supervisión distingue caja activa, ausencia de un turno y error de consulta, y ofrece «Actualizar información» con icono. La actualización, los cortes y los movimientos se consultan por GET. Las asignaciones, la autorización del servidor y las reglas monetarias se conservan.

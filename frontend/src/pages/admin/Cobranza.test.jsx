@@ -619,21 +619,34 @@ test('la supervisora abre caja en consulta y conserva el tabulador sin acciones 
     expect(host.textContent).toContain('Modo de supervisión');
     expect(host.textContent).toContain('Sin caja abierta');
     expect(host.textContent).toContain('No hay una caja activa');
-    expect(boton('Actualizar información').querySelector('svg')).not.toBeNull();
+    const cabecera = boton('Actualizar información').closest('header');
+    expect(cabecera.querySelector('button svg')).not.toBeNull();
+    expect(cabecera.textContent).toContain('Modo de supervisión · Solo consulta');
+    expect(cabecera.textContent).toContain('Última actualización exitosa');
+    const consultaExitosa = cabecera.querySelector('time').dateTime;
+    expect(Number.isFinite(Date.parse(consultaExitosa))).toBe(true);
+    expect(host.textContent).toContain('Consulta el historial de cierres de caja');
     await act(async () => boton('Consultar cortes').click());
     expect(api.get).toHaveBeenCalledWith('/cobranza/1/caja/cortes', { params: {} });
     sinConexion = true;
     await act(async () => boton('Actualizar información').click());
     expect(host.textContent).toContain('Estado sin confirmar');
     expect(host.textContent).not.toContain('No hay una caja activa');
+    expect(cabecera.querySelector('time').dateTime).toBe(consultaExitosa);
     sinConexion = false;
-    turno = { id: 7, folio: 'TC-000007', cajero: 'Caja', abierto_en: '2026-11-30T14:00:00Z',
-      fondo_centavos: 0, esperado_centavos: 12500, cobros_centavos: 12500, recibos: 1 };
+    turno = { id: 7, folio: 'TC-000007', cajero: 'Operadora sintética',
+      abierto_en: new Date(Date.now() - (26 * 60 + 15) * 60000).toISOString(),
+      fondo_centavos: 0, esperado_centavos: 12500, cobros_centavos: 15000,
+      devoluciones_centavos: 2500, transferencias_centavos: 33000, recibos: 2 };
     await act(async () => boton('Actualizar información').click());
     expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/caja');
     expect(host.textContent).toContain('TC-000007');
     expect(host.textContent).toContain('Caja abierta');
-    expect(host.textContent).toContain('$125.00');
+    const indicadores = Object.fromEntries([...host.querySelectorAll('dt')].map(dt => [dt.textContent, dt.nextElementSibling.textContent]));
+    expect(indicadores).toMatchObject({ Titular: 'Operadora sintética', 'Folio de caja': 'TC-000007',
+      'Efectivo esperado en caja': '$125.00', 'Cobros en efectivo': '$150.00',
+      'Devoluciones en efectivo': '$25.00', 'Transferencias vinculadas': '$330.00', 'Operaciones registradas': '2' });
+    expect(indicadores['Tiempo transcurrido']).toMatch(/^1 d 2 h \d+ min$/);
     await act(async () => boton('Ver movimientos').click());
     expect(api.get).toHaveBeenCalledWith('/cobranza/1/caja/7/movimientos', { params: {} });
     expect(host.textContent).toContain('Movimientos de TC-000007');

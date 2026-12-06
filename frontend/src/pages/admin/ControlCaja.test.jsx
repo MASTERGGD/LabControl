@@ -3,7 +3,43 @@ import { createRoot } from 'react-dom/client';
 import ControlCaja from './ControlCaja';
 import api from '../../hooks/useApi';
 
-jest.mock('../../hooks/useApi', () => ({ __esModule: true, default: { post: jest.fn() } }));
+jest.mock('../../hooks/useApi', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
+
+test('la operadora consulta una caja nueva y sus movimientos sin perder acceso al cierre', async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const turno = { id: 8, folio: 'TC-000008', cajero: 'Operadora', abierto_en: new Date().toISOString(),
+    fondo_centavos: 0, cobros_centavos: 0, esperado_centavos: 0, recibos: 0 };
+  const abrirCaja = jest.fn();
+  const boton = texto => [...host.querySelectorAll('button')].find(b => b.textContent === texto);
+  const mostrar = turnoActual => act(async () => root.render(<ControlCaja base="/cobranza/1"
+    area={{ nombre: 'Finanzas', puede_operar: true }} caja={{ nombre: 'Caja principal', turno: turnoActual }}
+    abrirCaja={abrirCaja} />));
+  api.get.mockResolvedValueOnce({ data: { recibos: [] } }).mockResolvedValueOnce({ data: {
+    recibos: [{ id: 1, folio: 'CJ-SINTETICO', concepto: 'Servicio de prueba', importe_centavos: 8000, fecha: turno.abierto_en }],
+  } });
+  try {
+    await mostrar(null);
+    expect(host.textContent).toContain('Caja disponible');
+    await act(async () => boton('Abrir caja').click());
+    expect(abrirCaja).toHaveBeenCalledTimes(1);
+    await mostrar(turno);
+    expect(host.textContent).toContain('Caja abierta · Mi turno');
+    expect(boton('Abrir caja')).toBeUndefined();
+    expect(boton('Registrar pago')).toBeDefined();
+    await act(async () => boton('Ver movimientos').click());
+    expect(host.textContent).toContain('Este turno aún no tiene cobros.');
+    await mostrar({ ...turno, cobros_centavos: 8000, esperado_centavos: 8000, recibos: 1 });
+    await act(async () => boton('Ver movimientos').click());
+    expect(host.textContent).toContain('CJ-SINTETICO');
+    await act(async () => boton('Realizar corte').click());
+    expect(host.textContent).toContain('Arqueo y cierre de turno');
+  } finally {
+    await act(async () => root.unmount());
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  }
+});
 
 test('calcula el faltante y pide observación antes de cerrar', async () => {
   global.IS_REACT_ACT_ENVIRONMENT = true;

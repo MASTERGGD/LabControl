@@ -20,18 +20,44 @@ function diferenciaTexto(diferencia) {
   return diferencia < 0 ? 'Faltante' : 'Sobrante';
 }
 
-function Metricas({ turno }) {
+function TiempoAbierto({ apertura }) {
+  const [ahora, setAhora] = useState(Date.now);
+  useEffect(() => {
+    const intervalo = setInterval(() => setAhora(Date.now()), 1000 * 60);
+    return () => clearInterval(intervalo);
+  }, []);
+  const inicio = Date.parse(apertura);
+  if (!Number.isFinite(inicio)) return '—';
+  const minutos = Math.max(0, Math.floor((ahora - inicio) / 60000));
+  const dias = Math.floor(minutos / 1440);
+  const horas = Math.floor(minutos / 60) % 24;
+  return [dias && dias + ' d', horas && horas + ' h', (minutos % 60) + ' min'].filter(Boolean).join(' ');
+}
+
+function ModoSupervision() {
+  return <p className={secundario + ' inline-flex items-center gap-1.5'}>
+    <IconoSiga tipo="candado" />Modo de supervisión · Solo consulta
+  </p>;
+}
+
+function Metricas({ turno, activo = false }) {
   return <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+    {activo && <div className="col-span-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 lg:col-span-4">
+      <dt className="text-sm font-semibold">Efectivo esperado en caja</dt>
+      <dd className="text-2xl font-semibold tabular-nums text-[color:var(--accent-success-ui)]">{dinero(turno.esperado_centavos)}</dd>
+      <p className={secundario}>Efectivo físico · Excluye transferencias</p>
+    </div>}
     {[
       ['Fondo inicial', dinero(turno.fondo_centavos)],
       ['Cobros en efectivo', dinero(turno.cobros_centavos)],
-      ['Transferencias registradas', dinero(turno.transferencias_centavos ?? 0)],
+      ...(activo ? [['Devoluciones en efectivo', dinero(turno.devoluciones_centavos ?? 0)]] : []),
+      [activo ? 'Transferencias vinculadas' : 'Transferencias registradas', dinero(turno.transferencias_centavos ?? 0)],
       ['Descuentos otorgados', dinero(turno.descuentos_centavos ?? 0)],
       ['Servicios cubiertos', turno.exenciones ?? 0],
       ['Ingresos recibidos del turno', dinero(turno.ingresos_centavos ?? turno.cobros_centavos)],
-      ...(turno.devoluciones_centavos ? [['Devoluciones del turno', dinero(turno.devoluciones_centavos)]] : []),
-      ['Efectivo esperado en caja', dinero(turno.esperado_centavos)],
-      ['Recibos emitidos', turno.recibos],
+      ...(!activo && turno.devoluciones_centavos ? [['Devoluciones del turno', dinero(turno.devoluciones_centavos)]] : []),
+      ...(!activo ? [['Efectivo esperado en caja', dinero(turno.esperado_centavos)]] : []),
+      [activo ? 'Operaciones registradas' : 'Recibos emitidos', turno.recibos],
     ].map(([nombre, valor]) => <div key={nombre} className="rounded-xl border border-[var(--surface-border)] bg-emerald-500/5 p-3">
       <dt className={secundario}>{nombre}</dt><dd className="text-lg font-semibold tabular-nums">{valor}</dd>
       {nombre === 'Efectivo esperado en caja' && <p className={secundario}>Fondo inicial + cobros en efectivo − devoluciones en efectivo</p>}
@@ -95,7 +121,7 @@ export function AperturaCaja({ base, area, caja, responsable, actualizar, cerrar
   </dialog>;
 }
 
-export default function ControlCaja({ base, area, caja, actualizar, errorCaja, abrirCaja, registrarPago, consultarUltimoCorte }) {
+export default function ControlCaja({ base, area, caja, actualizar, errorCaja, ultimaConsulta, abrirCaja, registrarPago, consultarUltimoCorte }) {
   const [formulario, setFormulario] = useState('');
   const [monto, setMonto] = useState('');
   const [nota, setNota] = useState('');
@@ -178,7 +204,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
   }, [turno?.id, arqueo?.id, formulario]);
 
   if (!caja) return <section className={panel}><h2 className="font-semibold">Control de caja</h2>
-    {!puedeOperar && <p className={secundario}>Modo de supervisión</p>}
+    {!puedeOperar && <ModoSupervision />}
     <p role="status">{errorCaja ? 'No se pudo consultar la caja.' : 'Consultando caja…'}</p>
     {errorCaja && <button type="button" className={boton} onClick={actualizar}>Volver a consultar</button>}
   </section>;
@@ -188,14 +214,24 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div><h2 className="text-lg font-semibold">{puedeOperar ? 'Mi caja' : 'Caja del departamento'}</h2>
           <p className={secundario}>{caja.nombre} · {area.nombre}</p>
-          {!puedeOperar && <p className={secundario}>Modo de supervisión</p>}
+          {!puedeOperar && <ModoSupervision />}
         </div>
-        {errorCaja ? <EstadoSiga tono="pendiente">Estado sin confirmar</EstadoSiga> : (
-          <EstadoSiga tono={observado ? 'ok' : caja.ocupada ? 'pendiente' : 'neutro'}>
-            {turno ? 'Caja abierta · Mi turno' : observado ? 'Caja abierta' : caja.ocupada ? 'Caja ocupada por otro usuario'
-              : !puedeOperar ? 'Sin caja abierta' : caja.ultimo_corte ? 'Turno finalizado' : 'Caja disponible'}
-          </EstadoSiga>
-        )}
+        <div className="flex max-w-full flex-col gap-1 sm:ml-auto sm:items-end">
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            {errorCaja ? <EstadoSiga tono="pendiente">Estado sin confirmar</EstadoSiga> : (
+              <EstadoSiga tono={observado ? 'ok' : caja.ocupada ? 'pendiente' : 'neutro'}>
+                {turno ? 'Caja abierta · Mi turno' : observado ? 'Caja abierta' : caja.ocupada ? 'Caja ocupada por otro usuario'
+                  : !puedeOperar ? 'Sin caja abierta' : caja.ultimo_corte ? 'Turno finalizado' : 'Caja disponible'}
+              </EstadoSiga>
+            )}
+            <button type="button" className={boton + ' inline-flex items-center gap-2'} onClick={actualizar}>
+              <IconoSiga tipo="actualizar" />Actualizar información
+            </button>
+          </div>
+          {ultimaConsulta && <p className={secundario}>
+            Última actualización exitosa <time dateTime={ultimaConsulta}>{fecha(ultimaConsulta)}</time>
+          </p>}
+        </div>
       </header>
       {errorCaja && <p role="alert" className={secundario}>No se pudo actualizar la información de la caja. Si hay datos visibles, corresponden a la última consulta exitosa.</p>}
       {!puedeOperar && !observado && !caja.ocupada && !errorCaja && (
@@ -205,9 +241,14 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
         </div>
       )}
       {observado && <>
-        <p className={secundario}>{observado.folio} · {observado.cajero} · Apertura {fecha(observado.abierto_en)}</p>
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div><dt className={secundario}>Titular</dt><dd className="break-words font-semibold">{observado.cajero}</dd></div>
+          <div><dt className={secundario}>Folio de caja</dt><dd className="font-semibold">{observado.folio}</dd></div>
+          <div><dt className={secundario}>Apertura</dt><dd><time dateTime={observado.abierto_en}>{fecha(observado.abierto_en)}</time></dd></div>
+          <div><dt className={secundario}>Tiempo transcurrido</dt><dd><TiempoAbierto apertura={observado.abierto_en} /></dd></div>
+        </dl>
         {observado.nota_apertura && <p className={secundario}>{observado.nota_apertura}</p>}
-        <Metricas turno={observado} />
+        <Metricas turno={observado} activo />
       </>}
       <div className="flex flex-wrap gap-2">
         {observado && <button type="button" className={boton} disabled={ocupado} onClick={() => verMovimientos(observado)}>Ver movimientos</button>}
@@ -215,9 +256,6 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
         {puedeOperar && turno && <button type="button" className={principal} onClick={registrarPago}>Registrar pago</button>}
         {puedeOperar && !turno && !caja.ocupada && <button type="button" className={principal} onClick={abrirCaja}>{caja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
         {!turno && caja.ultimo_corte && <button type="button" className={boton} onClick={consultarUltimoCorte}>Consultar último corte</button>}
-        <button type="button" className={boton + ' inline-flex items-center gap-2'} onClick={actualizar}>
-          <IconoSiga tipo="actualizar" />Actualizar información
-        </button>
       </div>
       {caja.ocupada && !turno && <p className={secundario}>La persona que abrió el turno debe realizar su corte.</p>}
       {error && <p role="alert" className="text-sm text-[color:var(--accent-warning-ui)]">{error}</p>}
@@ -265,7 +303,10 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, a
 
     <section className={panel} aria-label="Cortes de caja">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">{(area.gestionar || area.consulta_departamental) ? 'Cortes del departamento' : 'Mis cortes'}</h2>
+        <div>
+          <h2 className="font-semibold">{(area.gestionar || area.consulta_departamental) ? 'Cortes del departamento' : 'Mis cortes'}</h2>
+          {(area.gestionar || area.consulta_departamental) && <p className={secundario}>Consulta el historial de cierres de caja</p>}
+        </div>
         <button type="button" className={boton} disabled={ocupado} onClick={() => verCortes()}>{cortes ? 'Consultar todos los cortes' : 'Consultar cortes'}</button>
       </div>
       {cortes?.cortes.length === 0 && <p className={secundario}>Todavía no hay cortes registrados.</p>}

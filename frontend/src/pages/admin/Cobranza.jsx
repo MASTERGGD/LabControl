@@ -479,6 +479,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
   const base = '/cobranza/' + area.id;
   const claveOperacion = `siga:cobranza:${usuarioId}:${area.id}`;
   const [estadoCaja, setEstadoCaja] = useState(null);
+  const [ultimaConsultaCaja, setUltimaConsultaCaja] = useState(null);
   const controlCaja = area.control_caja === true && (area.puede_operar !== false || area.puede_consultar === true);
   const [mostrarApertura, setMostrarApertura] = useState(false);
   const [ultimoCorte, setUltimoCorte] = useState(null);
@@ -610,6 +611,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       if (consulta !== consultaCaja.current) return;
       if (typeof data?.requiere_turno !== 'boolean') throw new Error('Estado de caja inválido');
       setEstadoCaja(data);
+      setUltimaConsultaCaja(new Date().toISOString());
       setErrorCaja(false);
     } catch {
       if (consulta === consultaCaja.current) {
@@ -1051,6 +1053,7 @@ function Caja({ area, usuarioId, responsable, periodos, vistaInicial, rangoInici
       </div>
     </section>}
     {vista === 'caja' && <ControlCaja base={base} area={area} caja={estadoCaja} actualizar={consultarCaja} errorCaja={errorCaja}
+      ultimaConsulta={ultimaConsultaCaja}
       abrirCaja={() => setMostrarApertura(true)} registrarPago={() => setVista('pago')}
       consultarUltimoCorte={() => setUltimoCorte(estadoCaja.ultimo_corte)} />}
     {vista === 'pago' && !operacion && !recibo && <>
