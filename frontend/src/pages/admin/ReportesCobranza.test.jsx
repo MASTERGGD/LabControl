@@ -1,9 +1,54 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import ReportesCobranza from './ReportesCobranza';
+import AnalisisReporte from './ReportesCobranzaAnalisis';
 import api from '../../hooks/useApi';
 
 jest.mock('../../hooks/useApi', () => ({ __esModule: true, default: { get: jest.fn() } }));
+
+test('dibuja barras firmadas, deja libres los días sin movimientos y oculta gráficas vacías', async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const reporte = { indicadores: [], filas: [{}], filtros: { Fechas: '2026-12-01 a 2026-12-05' },
+    serie: [
+      { fecha: '2026-12-02', bruto_centavos: 100000, devuelto_centavos: 0, neto_centavos: 100000 },
+      { fecha: '2026-12-04', bruto_centavos: 0, devuelto_centavos: 40000, neto_centavos: -40000 },
+    ] };
+  try {
+    await act(async () => root.render(<AnalisisReporte reporte={reporte} vista="resumen" />));
+    const cero = Number(host.querySelector('svg line').getAttribute('y1'));
+    const neto = host.querySelector('[data-fecha="2026-12-04"] [data-serie="neto_centavos"]');
+    expect(Number(neto.getAttribute('y'))).toBe(cero);
+    expect(Number(neto.getAttribute('height'))).toBeGreaterThan(0);
+    expect(host.querySelector('[data-fecha="2026-12-03"]')).toBeNull();
+    expect(host.textContent).toContain('01/12/2026');
+    expect(host.textContent).toContain('05/12/2026');
+    await act(async () => root.render(<AnalisisReporte reporte={{ ...reporte, filas: [] }} vista="resumen" />));
+    expect(host.querySelector('svg')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  }
+});
+
+test('usa cero a la izquierda con positivos y un eje divergente con pérdidas', async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const reporte = { indicadores: [], filas: [{ area: 'A', neto_centavos: 90000 }, { area: 'B', neto_centavos: 30000 }] };
+  try {
+    await act(async () => root.render(<AnalisisReporte reporte={reporte} vista="areas" />));
+    expect(host.querySelector('[data-origen]').style.left).toBe('0%');
+    expect(host.querySelector('[data-origen]').nextSibling.style.width).toBe('100%');
+    const divergente = { ...reporte, filas: [reporte.filas[0], { area: 'B', neto_centavos: -30000 }] };
+    await act(async () => root.render(<AnalisisReporte reporte={divergente} vista="areas" />));
+    expect(host.querySelector('[data-origen]').style.left).toBe('25%');
+  } finally {
+    await act(async () => root.unmount());
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  }
+});
 
 test('reintenta una consulta fallida y distingue ausencia de filas de un error', async () => {
   global.IS_REACT_ACT_ENVIRONMENT = true;

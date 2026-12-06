@@ -1,0 +1,16 @@
+.cobranza-reportes {
+  --reportes-primary: #73d9af;
+  --reportes-on-primary: #003829;
+  --reportes-danger: #fecdd3;
+}
+
+body.theme-day .cobranza-reportes {
+  --reportes-primary: #006747;
+  --reportes-on-primary: #fff;
+  --reportes-danger: #9f1239;
+}
+
+.cobranza-reportes .reporte-primario {
+  background-color: var(--reportes-primary);
+  color: var(--reportes-on-primary);
+}

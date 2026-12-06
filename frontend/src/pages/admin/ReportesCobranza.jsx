@@ -3,6 +3,7 @@ import api from '../../hooks/useApi';
 import { dinero, fecha, fechaCorta } from '../../utils/presentacionSiga';
 import { IconoSiga } from '../../components/IconoSiga';
 import AnalisisReporte, { EtiquetaReporte, notaReporte as nota, panelReporte as panel } from './ReportesCobranzaAnalisis';
+import './ReportesCobranza.css';
 import ExportarConsultaCobranza, { descargarConsulta } from './ExportarConsultaCobranza';
 
 const vistas = { resumen: 'Resumen', conceptos: 'Conceptos', areas: 'Áreas', cortes: 'Cortes de caja',
@@ -12,7 +13,7 @@ const reglasFecha = { hoy: 'Hoy', semana: 'Esta semana', mes: 'Este mes',
 const metodos = { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia', EXENTO: 'Servicio cubierto', TARJETA: 'Tarjeta' };
 const iniciales = { rango: 'mes', desde: '', hasta: '', periodo: '', concepto_id: '', area: '', categoria: '',
   medio: '', cajero: '', titular: '' };
-const boton = 'rounded-lg border border-[var(--surface-border)] px-3 py-2 text-sm font-semibold disabled:opacity-50';
+const boton = 'rounded-lg border border-[var(--surface-border)] px-3 py-1.5 text-sm font-semibold disabled:opacity-50';
 const lote = 20;
 const fechas = ['fecha', 'apertura', 'cierre'];
 const avanzados = ['concepto_id', 'area', 'categoria', 'medio', 'cajero'];
@@ -68,23 +69,23 @@ function criteriosReporte(filtros, vista, periodoSeleccionado) {
 function EncabezadoResultados({ reporte, consulta, base, ocupado }) {
   const { Fechas: intervalo, 'Periodo escolar del recibo': periodo, ...resto } = reporte.filtros;
   return <section className={panel}>
-    <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
+        <h2 className="text-lg font-semibold leading-tight">{reporte.titulo}</h2>
         <p className={nota}>Resultados · Alcance {reporte.alcance.toLowerCase()}</p>
-        <h2 className="text-xl font-semibold">{reporte.titulo}</h2>
       </div>
       <ExportarConsultaCobranza ruta={base + '/reportes'} nombre={'Cobranza_' + consulta.vista}
         filtros={consulta} version={reporte.version} deshabilitado={ocupado} iconos />
     </div>
-    <dl className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+    <dl className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
       {[[consulta.vista === 'cortes' ? 'Fecha de cierre' : 'Intervalo', intervalo?.replace(/\d{4}-\d{2}-\d{2}/g, fechaCorta) || '—'],
         ...(consulta.vista === 'cortes' ? [] : [['Periodo escolar', periodo || consulta.periodo || 'Todos']]),
         ...Object.entries(resto)].map(([etiqueta, valor]) => <div key={etiqueta}
-        className="flex flex-wrap gap-x-1.5 rounded-lg bg-[var(--surface-panel-soft)] px-2.5 py-1">
+        className="flex flex-wrap gap-x-1.5 rounded-lg bg-[var(--surface-panel-soft)] px-2 py-0.5">
         <dt className={nota}>{etiqueta}</dt><dd className="font-medium">{valor}</dd>
       </div>)}
     </dl>
-    {!!reporte.notas.length && <details className="border-t border-[var(--surface-border)] pt-2">
+    {!!reporte.notas.length && <details className="border-t border-[var(--surface-border)] pt-1">
       <summary className="cursor-pointer text-sm font-semibold">Cómo interpretar este reporte</summary>
       <ul className={'mt-2 list-disc space-y-1 pl-5 ' + nota}>{reporte.notas.map(n => <li key={n}>{n}</li>)}</ul>
     </details>}
@@ -196,14 +197,15 @@ export default function ReportesCobranza({ base, periodos, periodoSeleccionado }
   const cantidadAvanzados = (esCorte ? ['titular'] : avanzados).filter(k => consulta[k]).length;
   const filtrosOpciones = nombre => filtros[nombre] && !lista(nombre).some(([id]) => id === filtros[nombre])
     ? [[filtros[nombre], filtros[nombre]], ...lista(nombre)] : lista(nombre);
-  return <div className="min-w-0 space-y-3 text-[color:var(--text-primary)]" aria-label="Centro de reportes financieros">
+  return <div className="cobranza-reportes min-w-0 space-y-2 text-[color:var(--text-primary)]" aria-label="Centro de reportes financieros">
     <nav className="flex flex-wrap gap-2" aria-label="Tipos de reporte">
       {Object.entries(vistas).map(([key, etiqueta]) => <button key={key} type="button" aria-pressed={vista === key}
         disabled={ocupado} onClick={() => mostrar(key)} className={boton + (vista === key
           ? ' bg-emerald-500/15 text-[color:var(--accent-success-ui)]' : '')}>{etiqueta}</button>)}
     </nav>
     <form className={panel} onSubmit={aplicar}>
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="grid grow basis-full gap-2 sm:grid-cols-2 lg:basis-80 xl:[grid-template-columns:repeat(auto-fit,minmax(8rem,1fr))]">
         <Selector nombre="rangoReporte" titulo={esCorte ? 'Fecha de cierre' : 'Intervalo de fechas'} valor={filtros.rango}
           opciones={Object.entries(reglasFecha).filter(([k]) => !esCorte || k !== 'cuatrimestre')}
           actualizar={valor => elegir('rango', valor)} vacio="" />
@@ -214,9 +216,9 @@ export default function ReportesCobranza({ base, periodos, periodoSeleccionado }
           <Selector nombre="periodoReporte" titulo="Periodo escolar del recibo" valor={periodoFiltro}
             opciones={periodos.map(p => [p.clave, p.clave])} actualizar={valor => elegir('periodo', valor === '' && filtros.rango === 'cuatrimestre'
               ? periodoSeleccionado || '' : valor)} vacio={filtros.rango === 'cuatrimestre' && periodoFiltro ? '' : 'Todos'} />}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" className={boton + ' inline-flex items-center gap-2 bg-[#007a53] text-white'} disabled={cargando || ocupado}>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <button type="submit" className={boton + ' reporte-primario inline-flex items-center gap-2'} disabled={cargando || ocupado}>
           <IconoSiga tipo="total" />Consultar reporte
         </button>
         <button type="button" className={boton} aria-expanded={avanzadosVisibles} aria-controls={idAvanzados}
@@ -226,8 +228,9 @@ export default function ReportesCobranza({ base, periodos, periodoSeleccionado }
           onClick={() => { setFiltros(porDefecto); setConsulta(criteriosReporte(porDefecto, vista, periodoSeleccionado)); }}>
           Limpiar filtros
         </button>
-        {pendientes && <span className={nota} role="status">Cambios pendientes. Consulta el reporte para aplicarlos.</span>}
+        </div>
       </div>
+      {pendientes && <p className={nota} role="status">Cambios pendientes. Consulta el reporte para aplicarlos.</p>}
       <div id={idAvanzados} hidden={!avanzadosVisibles}>
         <div className="grid gap-2 border-t border-[var(--surface-border)] pt-3 sm:grid-cols-2 lg:grid-cols-3">
           {esCorte ? seleccionar('titular', 'Titular', filtrosOpciones('titular')) : <>

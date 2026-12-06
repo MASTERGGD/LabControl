@@ -34,3 +34,11 @@ El alcance departamental y el individual se representaron con sesiones sintétic
 Publicada el 6 de diciembre de 2026 en `9db00e8`. LabControl y dazzling-trust quedaron operativos en el mismo SHA. Se verificó la portada, el paquete del nuevo Resumen y las rutas de salud, además de los rechazos esperados al consultar o exportar Reportes sin sesión. Pendiente la comprobación autenticada con Finanzas.
 
 Con autorización expresa, confirmar el SHA de ambos servicios y la rama remota antes de promocionar la candidata. Verificar salud y probar consultas y descargas con registros existentes por ambos perfiles. Si hay un fallo crítico, revertir el commit funcional mediante un nuevo commit en la rama de producción y verificar ambos servicios. El incremento es de frontend y prescinde de migraciones y restauraciones.
+
+## Refinamiento 6.1.1
+
+GitHub y ambos servicios de Railway coincidieron en `9db00e8`. Se incorporó `06f9964` como antecedente documental. El cambio compacta filtros, encabezado e indicadores, incorpora barras por fecha que preservan huecos en el calendario y adapta el cero de conceptos y áreas a los valores disponibles. Se omiten clasificaciones con menos de dos grupos o sin importe. El indicador de Beneficios cuenta el medio `EXENTO` y el registro de importe cero exige un beneficio de 10,000 puntos base. Por ello, la etiqueta de pantalla especifica «Servicios con exención del 100 %».
+
+Cambios en `ReportesCobranza.jsx`, `ReportesCobranzaAnalisis.jsx`, `ReportesCobranza.css` y `ReportesCobranza.test.jsx`. El backend, los contratos API y los generadores de archivos coinciden con la versión publicada.
+
+Pasaron 20 pruebas Jest y la compilación Vite. Chrome comparó los valores de los indicadores de las seis vistas con respuestas idénticas. Las capturas incluyen el antes y el después, un reporte vacío y cuatro anchos entre 390 y 1440 px. El contraste calculado del botón y la tarjeta fue de 6.93:1 en claro y 7.68:1 en oscuro. La comprobación autenticada será posterior a la publicación.

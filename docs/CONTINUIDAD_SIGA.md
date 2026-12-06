@@ -11,6 +11,7 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ### Inventario breve de trabajos locales
 
+- La rama `codex/cobranza-refinar-reportes` prepara la Etapa 6.1.1 sobre `9db00e8` e incorpora el registro de publicación `06f9964`. Queda la autorización de promoción. [Validación del refinamiento](cobranza/06_1_UX_UI_REPORTES.md#refinamiento-611).
 - La rama `codex/cobranza-ux-reportes` preparó la Etapa 6.1 sobre `e7ced6b` e integró el registro de publicación `320a639`. Se promovió `9db00e8` a `codex/demo-railway`. Queda la validación autenticada con Finanzas. [Diseño, pruebas y reversión](cobranza/06_1_UX_UI_REPORTES.md).
 - La rama `codex/cobranza-identidad-documentos` preparó la Etapa 5.2 desde `b4ea58f` e integró el registro de publicación `d040204`. Se promovió `e7ced6b` a `codex/demo-railway` tras la revisión sintética. Queda la comprobación autenticada en Railway.
 - La rama `codex/cobranza-exportaciones-operativas` preparó la Etapa 5.1 sobre `2f1dcbf` y su documentación `19922db`. Se promovió `b4ea58f` a `codex/demo-railway` después de aprobar las pruebas dirigidas y la compilación.
