@@ -250,6 +250,36 @@ def _abrir(client, ruta, usuario):
                        json={"operacion": str(uuid4()), "fondo_centavos": 0})
 
 
+def test_exencion_confirmada_es_idempotente_y_no_incrementa_efectivo(caja_pg):
+    client, ruta, area, caja, _, admin, alumno, concepto = caja_pg
+    with closing(client.app.dependency_overrides[get_db]()) as sesiones:
+        db = next(sesiones)
+        db.add(UsuarioPermiso(usuario_id=caja, departamento_id=area, permiso="cobranza:aplicar_beca", activo=True))
+        beca = BeneficioCobro(concepto_id=concepto, clave="EXENTO", nombre="Exención sintética",
+                             puntos_base=10000, area_responsable="Finanzas", inicio=today_mx())
+        db.add(beca)
+        db.flush()
+        beneficio = beca.id
+        db.commit()
+    turno = _abrir(client, ruta, caja).json()["id"]
+    identidad = _para(caja)
+    solicitud = {"operacion": str(uuid4()), "alumno_id": alumno, "concepto_id": concepto,
+                 "turno_id": turno, "medio": "EFECTIVO", "importe_centavos": 0, "recibido_centavos": 0,
+                 "beneficio": {"id": beneficio}}
+    primero = client.post(ruta + "/pagos", headers=identidad, json=solicitud)
+    segundo = client.post(ruta + "/pagos", headers=identidad, json=solicitud)
+    assert primero.status_code == segundo.status_code == 200, (primero.text, segundo.text)
+    assert primero.json()["folio"] == segundo.json()["folio"]
+    assert (primero.json()["medio"], primero.json()["importe_centavos"]) == ("EXENTO", 0)
+    caja_actual = client.get(ruta + "/caja", headers=identidad).json()["turno"]
+    assert caja_actual["esperado_centavos"] == 0
+    historial = client.get(ruta + "/pagos", headers=identidad).json()
+    assert [p["folio"] for p in historial["recibos"]] == [primero.json()["folio"]]
+    reporte = client.get(ruta + "/reportes", headers=_para(admin), params={"vista": "resumen", "rango": "hoy"}).json()
+    totales = {i["etiqueta"]: i["valor"] for i in reporte["indicadores"]}
+    assert (totales["Ingresos brutos recibidos"], totales["Recibos emitidos"], totales["Recibos exentos"]) == (0, 1, 1)
+
+
 def test_exportaciones_operativas_respetan_version_alcance_y_paginacion(caja_pg):
     from io import BytesIO
     from openpyxl import load_workbook

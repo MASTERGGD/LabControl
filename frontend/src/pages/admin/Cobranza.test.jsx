@@ -334,11 +334,18 @@ test.each([
     await cambiar(host.querySelector('fieldset textarea'), 'Documento revisado');
     expect(host.textContent).toContain('$0.00');
     await act(async () => boton('Continuar con el pago').click());
+    expect(api.post).not.toHaveBeenCalled();
+    // En Chrome el control de revisión se convertía en submit durante el clic.
+    const confirmar = boton('Emitir comprobante de exención');
+    expect(confirmar.type).toBe('button');
+    await act(async () => confirmar.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(api.post).not.toHaveBeenCalled();
     expect(boton('Emitir comprobante de exención').disabled).toBe(false);
     expect(host.textContent).not.toContain('Efectivo recibido');
     expect(host.querySelector('[name="referenciaBanco"]')).toBeNull();
     api.post.mockResolvedValueOnce({ data: { folio: 'CJ-EXENTO', medio: 'EXENTO', importe_centavos: 0 } });
-    await act(async () => boton('Emitir comprobante de exención').click());
+    await act(async () => { confirmar.click(); confirmar.click(); });
+    expect(api.post).toHaveBeenCalledTimes(1);
     expect(api.post).toHaveBeenLastCalledWith('/cobranza/1/pagos', expect.objectContaining({
       turno_id: null, importe_centavos: 0, recibido_centavos: 0, beneficio: { id: 5, observaciones: 'Documento revisado' },
     }));

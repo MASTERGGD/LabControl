@@ -775,8 +775,7 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
     }
   });
 
-  const registrar = e => {
-    e.preventDefault();
+  const registrar = () => {
     if (!operacion && !puedeCobrar) return;
     ejecutar(async () => {
       const solicitud = operacion || {
@@ -1133,7 +1132,8 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
           {listo && <span className="sr-only">completado</span>}
         </li>)}
       </ol>
-      <form ref={formularioCobro} noValidate onSubmit={registrar} className="grid items-start gap-3 lg:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
+      <form ref={formularioCobro} noValidate onSubmit={e => e.preventDefault()}
+        className="grid items-start gap-3 lg:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
       <div className="space-y-3">
       {reemplazo && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--surface-border)] p-3">
         <span>Nueva operación vinculada al folio {reemplazo.folio}</span>
@@ -1313,7 +1313,7 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
         {revisarServicio ? <button type="button" className={botonPrincipal + ' w-full'}
           disabled={ocupado || !alumno || !beneficioValido || (!catalogoBeneficios && !errorBeneficios)}
           onClick={() => setServicioRevisado(true)}>{errorBeneficios ? 'Continuar sin descuento' : 'Continuar con el pago'}</button> :
-          <button className={botonPrincipal + ' w-full'} disabled={ocupado || !puedeCobrar}>{reaplica ? 'Emitir recibo corregido' :
+          <button type="button" className={botonPrincipal + ' w-full'} disabled={ocupado || !puedeCobrar} onClick={registrar}>{reaplica ? 'Emitir recibo corregido' :
             exento ? 'Emitir comprobante de exención' : 'Confirmar pago y emitir recibo'}</button>}
       </section>
     </form></>}</>}

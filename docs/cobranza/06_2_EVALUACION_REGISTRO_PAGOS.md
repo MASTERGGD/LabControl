@@ -39,3 +39,13 @@ En dos recorridos de Chrome local, con una exención del 100 % y un importe de $
 Capturas de la interfaz de `97e3c9b` en Chrome local. Se montó el componente publicado con una cuenta y respuestas sintéticas, sin el marco global de administración y con las escrituras bloqueadas. Incluyen caja cerrada, revisión del servicio, transferencia antes y después de confirmar su verificación, efectivo con cambio y exención en móvil oscuro. La sesión real de Finanzas queda fuera de esta evidencia.
 
 La selección y priorización de cambios quedan para la revisión de estas capturas. Esta preparación es documental.
+
+## Etapa 6.2.0 · Confirmación explícita de pagos
+
+Chrome reprodujo el problema con el componente de `97e3c9b` y las peticiones HTTP interceptadas. Al pulsar «Continuar con el pago», `setServicioRevisado(true)` actualizaba el mismo botón de React. El DOM lo convertía de `type="button"` al tipo implícito `submit` antes de que Chrome completara la acción predeterminada del clic. Se observó un evento nativo `submit` cuyo botón ya mostraba el texto de emisión o confirmación. El `onSubmit` llamaba a `registrar`, que guardaba un UUID y hacía POST a `/cobranza/{departamento}/pagos`. Ocurrió con la exención con y sin turno y con efectivo completo, efectivo con descuento parcial y transferencia verificada al volver a revisión. El primer paso de revisión de un pago con campos pendientes no envió un POST en los casos probados.
+
+En `Cobranza.jsx` el formulario cancela el envío implícito. La acción final es un botón común con llamada explícita a `registrar`. El reintento sigue usando el UUID original. Se conservan la protección de ejecución en curso, los mensajes de recuperación y las validaciones del servidor. `Cobranza.test.jsx` cubre revisión, envío sintético y doble clic. `test_cobranza_postgresql.py` comprueba que la exención con turno devuelve el mismo folio al repetir el UUID, deja el efectivo esperado en cero y aparece una sola vez en Historial y Reportes.
+
+Pasaron 20 pruebas Jest, 3 pruebas dirigidas en PostgreSQL 18.7 y la compilación Vite. En 10 escenarios con Chrome y HTTP interceptado hubo cero registros al revisar o abandonar. Las confirmaciones con doble clic y demora produjeron una sola solicitud. La desconexión conservó el estado de recuperación. La reproducción de navegador se limitó a Chrome. Las escrituras se realizaron exclusivamente en la base sintética de Docker.
+
+Preparado para una promoción independiente, con `97e3c9b` como base estable y `0d20d4e` como antecedente documental. Sin cambios en reglas financieras, API, permisos o persistencia. Para revertir un despliegue futuro, revertir el commit funcional y volver a verificar ambos servicios. La publicación y el refinamiento visual quedan sujetos a autorización.

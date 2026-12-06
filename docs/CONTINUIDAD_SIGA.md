@@ -7,7 +7,7 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 - Railway producción y rama `codex/demo-railway` en `97e3c9bb48606e22b82d68516671881d70c9f956`. LabControl y dazzling-trust operativos. La Etapa 6.1.1 refina contraste, distribución y gráficas de Reportes.
 - Etapas 1 a 5.2, 6.1 y 6.1.1 publicadas. Control de caja activo en LabControl según la configuración previa. La portada, `/health` y `/health/db` respondieron HTTP 200. El refinamiento prescinde de migraciones.
 - Evidencias y comprobaciones pendientes en [Control de publicación 01](cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026).
-- Siguiente actividad: revisar las capturas y el [diagnóstico de Registro de pagos de la Etapa 6.2](cobranza/06_2_EVALUACION_REGISTRO_PAGOS.md) antes de autorizar cambios. Reportes 6.1.1 queda aceptada, con una revisión visual pendiente en una sesión de Finanzas.
+- Siguiente actividad: revisar la candidata local de [confirmación explícita de pagos](cobranza/06_2_EVALUACION_REGISTRO_PAGOS.md#etapa-620--confirmación-explícita-de-pagos) y decidir su promoción. El refinamiento visual 6.2 continúa pendiente. Reportes 6.1.1 queda aceptada, con una revisión visual pendiente en una sesión de Finanzas.
 
 ### Inventario breve de trabajos locales
 

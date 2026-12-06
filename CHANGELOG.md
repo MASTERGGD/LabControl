@@ -4,6 +4,12 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Confirmación explícita de pagos · Etapa 6.2.0 — 2026-12-06
+
+Chrome podía enviar el formulario cuando «Continuar con el pago» cambiaba al botón de confirmación bajo el mismo clic. Registrar pago ahora llama a la operación desde el botón de confirmación o el reintento explícito. Se conserva el mecanismo de UUID y recuperación. Pasaron 10 escenarios en Chrome aislado, 20 pruebas Jest, 3 pruebas PostgreSQL y la compilación Vite. Pendiente autorización de publicación.
+
+---
+
 ## [Publicado] — Cierre de trazabilidad en Reportes de Cobranza · Etapa 6.1.1 — 2026-12-06
 
 Los reportes identifican al emisor del recibo y a la persona que registró cada evento. Resumen incorpora el autor del evento que ya devolvía la consulta. Pasaron dos pruebas dirigidas en PostgreSQL 18.7 con cuentas sintéticas, 20 pruebas Jest y la compilación Vite. Se documentó el origen de la etiqueta «Sin categoría en catálogo». Ambos servicios quedaron operativos en 97e3c9b. Portada y salud respondieron HTTP 200. Las consultas y descargas sin sesión respondieron HTTP 401. Queda la comprobación autenticada. [Cierre de revisión](docs/cobranza/06_1_UX_UI_REPORTES.md#cierre-de-revisión).
