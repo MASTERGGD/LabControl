@@ -4,14 +4,14 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ## Versión estable verificada · 6 de diciembre de 2026
 
-- Railway producción y rama `codex/demo-railway` en `1019c9c400c3002c1620ddfbfb594b5688d4da7b`. LabControl y dazzling-trust operativos. La Etapa 6.1.1 refina contraste, distribución y gráficas de Reportes.
+- Railway producción y rama `codex/demo-railway` en `97e3c9bb48606e22b82d68516671881d70c9f956`. LabControl y dazzling-trust operativos. La Etapa 6.1.1 refina contraste, distribución y gráficas de Reportes.
 - Etapas 1 a 5.2, 6.1 y 6.1.1 publicadas. Control de caja activo en LabControl según la configuración previa. La portada, `/health` y `/health/db` respondieron HTTP 200. El refinamiento prescinde de migraciones.
 - Evidencias y comprobaciones pendientes en [Control de publicación 01](cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026).
 - Siguiente actividad: verificar en línea las exportaciones operativas y de [Reportes financieros](cobranza/05_REPORTES_FINANCIEROS.md) con ambos perfiles y registros existentes.
 
 ### Inventario breve de trabajos locales
 
-- La presentación de Reportes 6.1.1 fue aceptada. Se prepara un cierre de trazabilidad que identifica emisor y autor del evento, con publicación pendiente de autorización. [Cierre de revisión](cobranza/06_1_UX_UI_REPORTES.md#cierre-de-revisión).
+- La presentación de Reportes 6.1.1 fue aceptada. Se publicó el cierre de trazabilidad en 97e3c9b. Queda la comprobación autenticada. [Cierre de revisión](cobranza/06_1_UX_UI_REPORTES.md#cierre-de-revisión).
 - La rama `codex/cobranza-refinar-reportes` preparó la Etapa 6.1.1 sobre `9db00e8` e incorporó `06f9964`. Se promovió `1019c9c` a producción. Queda la comprobación autenticada. [Validación del refinamiento](cobranza/06_1_UX_UI_REPORTES.md#refinamiento-611).
 - La rama `codex/cobranza-ux-reportes` preparó la Etapa 6.1 sobre `e7ced6b` e integró el registro de publicación `320a639`. Se promovió `9db00e8` a `codex/demo-railway`. Queda la validación autenticada con Finanzas. [Diseño, pruebas y reversión](cobranza/06_1_UX_UI_REPORTES.md).
 - La rama `codex/cobranza-identidad-documentos` preparó la Etapa 5.2 desde `b4ea58f` e integró el registro de publicación `d040204`. Se promovió `e7ced6b` a `codex/demo-railway` tras la revisión sintética. Queda la comprobación autenticada en Railway.

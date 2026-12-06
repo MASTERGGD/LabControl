@@ -4,9 +4,9 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Cierre de trazabilidad en Reportes de Cobranza · Etapa 6.1.1 — 2026-12-06
+## [Publicado] — Cierre de trazabilidad en Reportes de Cobranza · Etapa 6.1.1 — 2026-12-06
 
-Los reportes identifican al emisor del recibo y a la persona que registró cada evento. Resumen incorpora el autor del evento que ya devolvía la consulta. Pasaron dos pruebas dirigidas en PostgreSQL 18.7 con cuentas sintéticas, 20 pruebas Jest y la compilación Vite. Se documentó el origen de la etiqueta «Sin categoría en catálogo». Pendiente autorización. [Cierre de revisión](docs/cobranza/06_1_UX_UI_REPORTES.md#cierre-de-revisión).
+Los reportes identifican al emisor del recibo y a la persona que registró cada evento. Resumen incorpora el autor del evento que ya devolvía la consulta. Pasaron dos pruebas dirigidas en PostgreSQL 18.7 con cuentas sintéticas, 20 pruebas Jest y la compilación Vite. Se documentó el origen de la etiqueta «Sin categoría en catálogo». Ambos servicios quedaron operativos en 97e3c9b. Portada y salud respondieron HTTP 200. Las consultas y descargas sin sesión respondieron HTTP 401. Queda la comprobación autenticada. [Cierre de revisión](docs/cobranza/06_1_UX_UI_REPORTES.md#cierre-de-revisión).
 
 ---
 
