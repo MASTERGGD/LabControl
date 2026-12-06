@@ -8,7 +8,7 @@ El plan toma como procedimiento objetivo una sola caja física, una operadora ha
 
 ## Estado vigente · 5 de diciembre de 2026
 
-Las etapas 1 a 3 están publicadas en Railway. La versión estable `ff8fd21` incluye el ajuste de supervisión. El [control de publicación 01](docs/cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026) conserva el resultado de las primeras dos etapas. El diagnóstico original se conserva como referencia histórica.
+Las etapas 1 a 3 están publicadas en Railway. La versión estable `0af9868` incluye el refinamiento de Control de caja. El [control de publicación 01](docs/cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026) conserva el resultado de las primeras dos etapas. El diagnóstico original se conserva como referencia histórica.
 
 El control de caja está activo. La revisión operativa de Finanzas precede al inicio de la Etapa 4.
 
@@ -28,11 +28,11 @@ La corrección de frontend se publicó el 5 de diciembre de 2026 en `ff8fd21`, d
 
 Tras la promoción autorizada, comprobar salud y SHA de ambos servicios. Con las sesiones de supervisión y operación, verificar la consulta del estado, cortes y movimientos, la ausencia del aviso de permisos conocido y que las acciones de apertura y cierre sigan restringidas. Usar el estado real de producción sin generar operaciones de prueba. Si se requiere revertir, recuperar los despliegues de `7fc02ca` con el indicador activo.
 
-### Refinamiento de Control de caja preparado
+### Refinamiento de Control de caja publicado
 
 El cambio de interfaz parte de `ff8fd21`. La hora de actualización se registra al recibir una respuesta válida, con presentación en horario de Ciudad de México. El efectivo esperado y los demás importes provienen de la API. La actualización de información, la lectura del turno y la consulta de movimientos y cortes siguen siendo de solo lectura.
 
-Para publicar con autorización, verificar que los dos servicios sigan en la base estable, promover la candidata y comprobar que ambos queden operativos con el mismo SHA y el indicador de caja activo. En línea, revisar la vista de ambos perfiles con el estado real, sin generar pagos de prueba. El alcance es de frontend y no requiere repetir el respaldo de PostgreSQL. Si hay que revertir, recuperar `ff8fd21` con el indicador activo.
+Se publicó `0af9868` el 5 de diciembre de 2026. Se verificaron los dos servicios operativos en el mismo SHA, el indicador de caja presente, las rutas públicas de salud y la entrega del paquete con los textos del refinamiento. Queda pendiente revisar las vistas autenticadas con el estado real, sin generar pagos de prueba. El alcance de frontend no requirió repetir el respaldo de PostgreSQL. Si hay que revertir, recuperar `ff8fd21` con el indicador activo.
 
 ## 1. Base del diagnóstico y alcance de la evidencia
 

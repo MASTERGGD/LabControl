@@ -4,11 +4,11 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Refinamiento de Control de caja — 2026-12-05
+## [Publicado] — Refinamiento de Control de caja — 2026-12-05
 
 El botón de consulta se coloca junto al estado y se muestra la hora de la última respuesta válida. La supervisión identifica el acceso de solo lectura y la persona titular. La caja activa destaca el efectivo esperado que devuelve la API y presenta los datos de apertura, el tiempo transcurrido y los movimientos. Las transferencias se muestran por separado. Un fallo de comunicación conserva la hora de la última consulta exitosa y deja el estado sin confirmar.
 
-Pasaron 16 pruebas dirigidas de frontend, la compilación Vite y un escenario aislado en PostgreSQL 18.7 de sesión, titularidad y acumulación de efectivo. Pendiente autorización para publicar. Sin cambios en backend, datos, esquema ni configuración.
+Pasaron 16 pruebas dirigidas de frontend, la compilación Vite y un escenario aislado en PostgreSQL 18.7 de sesión, titularidad y acumulación de efectivo. Railway confirmó ambos servicios en `0af9868`. La portada, `/health` y `/health/db` respondieron HTTP 200 y se verificaron los textos en el paquete público. Pendiente la revisión autenticada con ambos perfiles. Sin cambios en backend, datos, esquema ni configuración.
 
 ---
 

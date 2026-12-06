@@ -4,7 +4,7 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ## Versión estable verificada · 5 de diciembre de 2026
 
-- Railway producción y rama `codex/demo-railway`: `ff8fd21d0a14eaa30617da8a979ce86ce8d75676`. LabControl y dazzling-trust operativos. El ajuste de supervisión ya se sirve en el paquete del frontend.
+- Railway producción y rama `codex/demo-railway`: `0af98681da4f1b919b6e05c7a31e204c2e896081`. LabControl y dazzling-trust operativos. El refinamiento de Control de caja ya se sirve en el paquete del frontend.
 - Etapas 1 a 3 publicadas. `COBRANZA_REQUIERE_TURNO=1` activo en LabControl. La portada y las rutas `/health` y `/health/db` respondieron HTTP 200 después de la activación. El respaldo previo se restauró en PostgreSQL 18.7 con Alembic `e3f07cb39a61` y cero turnos abiertos.
 - Evidencias y comprobaciones pendientes en [Control de publicación 01](cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026).
 - Siguiente actividad: validar Control de caja en línea con los perfiles de operación y supervisión. La Etapa 4 queda pendiente de esa revisión. [Plan maestro](../PLAN_MAESTRO_COBRANZA_SIGA.md#publicación-y-activación-de-la-etapa-3).
