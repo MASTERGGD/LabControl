@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import api from '../../hooks/useApi';
+import { IconoSiga } from '../../components/IconoSiga';
 
 const boton = 'inline-flex items-center rounded-lg border border-[var(--surface-border)] px-3 py-2 text-sm font-semibold disabled:opacity-50';
 
@@ -15,7 +16,7 @@ export async function descargarConsulta(ruta, nombre, params) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function ExportarConsultaCobranza({ ruta, nombre, filtros, version, deshabilitado }) {
+export default function ExportarConsultaCobranza({ ruta, nombre, filtros, version, deshabilitado, iconos = false }) {
   const [ocupado, setOcupado] = useState(false);
   const [fallo, setFallo] = useState(null);
   if (!version) return null;
@@ -37,8 +38,12 @@ export default function ExportarConsultaCobranza({ ruta, nombre, filtros, versio
 
   return <div className="space-y-1">
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={boton} disabled={ocupado || deshabilitado} onClick={() => descargar('pdf')}>Exportar PDF</button>
-      <button type="button" className={boton} disabled={ocupado || deshabilitado} onClick={() => descargar('excel')}>Exportar Excel</button>
+      <button type="button" className={boton + ' gap-2'} disabled={ocupado || deshabilitado} onClick={() => descargar('pdf')}>
+        {iconos && <IconoSiga tipo="servicio" />}Exportar PDF
+      </button>
+      <button type="button" className={boton + ' gap-2'} disabled={ocupado || deshabilitado} onClick={() => descargar('excel')}>
+        {iconos && <IconoSiga tipo="descarga" />}Exportar Excel
+      </button>
     </div>
     {ocupado && <p role="status" className="text-sm">Preparando descarga…</p>}
     {fallo?.version === version && <p role="alert" className="text-sm">{fallo.mensaje}</p>}

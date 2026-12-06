@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import api from '../../hooks/useApi';
-import { dinero, fecha } from '../../utils/presentacionSiga';
+import { dinero, fecha, fechaCorta } from '../../utils/presentacionSiga';
+import { IconoSiga } from '../../components/IconoSiga';
+import AnalisisReporte, { EtiquetaReporte, notaReporte as nota, panelReporte as panel } from './ReportesCobranzaAnalisis';
 import ExportarConsultaCobranza, { descargarConsulta } from './ExportarConsultaCobranza';
 
 const vistas = { resumen: 'Resumen', conceptos: 'Conceptos', areas: 'Áreas', cortes: 'Cortes de caja',
@@ -10,15 +12,16 @@ const reglasFecha = { hoy: 'Hoy', semana: 'Esta semana', mes: 'Este mes',
 const metodos = { EFECTIVO: 'Efectivo', TRANSFERENCIA: 'Transferencia', EXENTO: 'Servicio cubierto', TARJETA: 'Tarjeta' };
 const iniciales = { rango: 'mes', desde: '', hasta: '', periodo: '', concepto_id: '', area: '', categoria: '',
   medio: '', cajero: '', titular: '' };
-const panel = 'space-y-3 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel)] p-4';
 const boton = 'rounded-lg border border-[var(--surface-border)] px-3 py-2 text-sm font-semibold disabled:opacity-50';
-const nota = 'text-sm text-[color:var(--text-secondary)]';
 const lote = 20;
+const fechas = ['fecha', 'apertura', 'cierre'];
+const avanzados = ['concepto_id', 'area', 'categoria', 'medio', 'cajero'];
 
 function valorCelda(clave, valor) {
   if (valor == null) return '—';
   if (clave.endsWith('_centavos')) return dinero(valor);
-  if (['fecha', 'apertura', 'cierre'].includes(clave) && String(valor).includes('T')) return fecha(valor);
+  if (fechas.includes(clave)) return String(valor).includes('T') ? fecha(valor) : fechaCorta(valor);
+  if (['estado', 'tipo', 'resultado'].includes(clave) && typeof valor === 'string') return <EtiquetaReporte valor={valor} />;
   return valor;
 }
 
@@ -33,53 +36,68 @@ function Selector({ titulo, valor, opciones, actualizar, nombre, vacio = 'Todos'
 
 function Tabla({ columnas, datos, acciones }) {
   const celdas = Object.entries(columnas);
-  return <>
-    <ul className="divide-y divide-[var(--surface-border)] sm:hidden" aria-label="Resultados del reporte">
-      {datos.map((fila, indice) => <li key={indice} className="space-y-2 py-3">
-        <dl className="grid grid-cols-2 gap-2 text-sm">
-          {celdas.map(([clave, etiqueta]) => <div className="min-w-0 break-words" key={clave}>
-            <dt className={nota}>{etiqueta}</dt><dd>{valorCelda(clave, fila[clave])}</dd>
-          </div>)}
-        </dl>
-        {acciones?.(fila)}
-      </li>)}
-    </ul>
-    <div className="hidden overflow-x-auto sm:block" role="region" aria-label="Resultados del reporte" tabIndex={0}>
+  const clases = clave => clave.endsWith('_centavos') ? 'whitespace-nowrap text-right tabular-nums'
+    : fechas.includes(clave) || clave === 'folio' ? 'whitespace-nowrap' : 'min-w-20';
+  return <div className="max-h-[34rem] overflow-auto rounded-lg border border-[var(--surface-border)]"
+    role="region" aria-label="Resultados del reporte" tabIndex={0}>
     <table className="w-full text-left text-sm">
-      <thead><tr>{celdas.map(([clave, etiqueta]) => <th key={clave} scope="col" className="p-2 align-bottom">{etiqueta}</th>)}
+      <thead className="sticky top-0 z-10 bg-[var(--surface-panel-soft)] backdrop-blur-md">
+        <tr>{celdas.map(([clave, etiqueta]) => <th key={clave} scope="col" className={'p-2.5 align-bottom ' + clases(clave)}>{etiqueta}</th>)}
         {acciones && <th scope="col" className="p-2">Acciones</th>}</tr></thead>
-      <tbody>{datos.map((fila, indice) => <tr key={indice} className="border-t border-[var(--surface-border)]">
-        {celdas.map(([clave]) => <td key={clave} className={'p-2 align-top ' + (clave.endsWith('_centavos') ? 'whitespace-nowrap tabular-nums' : '')}>
+      <tbody>{datos.map((fila, indice) => <tr key={indice} className="border-t border-[var(--surface-border)] even:bg-[var(--surface-panel-soft)]">
+        {celdas.map(([clave]) => <td key={clave} className={'p-2.5 align-top ' + clases(clave)}>
           {valorCelda(clave, fila[clave])}</td>)}
         {acciones && <td className="p-2">{acciones(fila)}</td>}
       </tr>)}</tbody>
     </table>
-    </div>
-  </>;
+    </div>;
 }
 
-function Distribucion({ titulo, datos, dimension }) {
-  if (!datos?.length) return null;
-  const maximo = datos.reduce((max, fila) => Math.max(max, Math.abs(fila.bruto_centavos)), 1);
+function criteriosReporte(filtros, vista, periodoSeleccionado) {
+  const corte = vista === 'cortes';
+  const rango = corte && filtros.rango === 'cuatrimestre' ? 'mes' : filtros.rango;
+  const claves = [
+    ...(rango === 'personalizado' ? ['desde', 'hasta'] : []),
+    ...(corte ? ['titular'] : ['periodo', ...avanzados]),
+  ];
+  const criterios = Object.fromEntries(claves.filter(clave => filtros[clave]).map(clave => [clave, filtros[clave]]));
+  if (rango === 'cuatrimestre' && !criterios.periodo && periodoSeleccionado) criterios.periodo = periodoSeleccionado;
+  return { vista, rango, ...criterios, sin_contexto_periodo: true };
+}
+
+function EncabezadoResultados({ reporte, consulta, base, ocupado }) {
+  const { Fechas: intervalo, 'Periodo escolar del recibo': periodo, ...resto } = reporte.filtros;
   return <section className={panel}>
-    <h3 className="font-semibold">{titulo}</h3>
-    <ul className="max-h-72 space-y-2 overflow-y-auto" aria-label={titulo}>
-      {datos.map(fila => <li key={fila[dimension]} className="space-y-1">
-        <p className="flex flex-wrap justify-between gap-1 text-sm"><strong>{fila[dimension]}</strong>
-          <span>Recibido {dinero(fila.bruto_centavos)} · Devuelto {dinero(fila.devuelto_centavos)} · Neto {dinero(fila.neto_centavos)}</span></p>
-        <div className="h-1.5 rounded bg-emerald-500/10" aria-hidden="true">
-          <div className="h-full rounded bg-emerald-600" style={{ width: 100 * fila.bruto_centavos / maximo + '%' }} />
-        </div>
-      </li>)}
-    </ul>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <p className={nota}>Resultados · Alcance {reporte.alcance.toLowerCase()}</p>
+        <h2 className="text-xl font-semibold">{reporte.titulo}</h2>
+      </div>
+      <ExportarConsultaCobranza ruta={base + '/reportes'} nombre={'Cobranza_' + consulta.vista}
+        filtros={consulta} version={reporte.version} deshabilitado={ocupado} iconos />
+    </div>
+    <dl className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+      {[[consulta.vista === 'cortes' ? 'Fecha de cierre' : 'Intervalo', intervalo?.replace(/\d{4}-\d{2}-\d{2}/g, fechaCorta) || '—'],
+        ...(consulta.vista === 'cortes' ? [] : [['Periodo escolar', periodo || consulta.periodo || 'Todos']]),
+        ...Object.entries(resto)].map(([etiqueta, valor]) => <div key={etiqueta}
+        className="flex flex-wrap gap-x-1.5 rounded-lg bg-[var(--surface-panel-soft)] px-2.5 py-1">
+        <dt className={nota}>{etiqueta}</dt><dd className="font-medium">{valor}</dd>
+      </div>)}
+    </dl>
+    {!!reporte.notas.length && <details className="border-t border-[var(--surface-border)] pt-2">
+      <summary className="cursor-pointer text-sm font-semibold">Cómo interpretar este reporte</summary>
+      <ul className={'mt-2 list-disc space-y-1 pl-5 ' + nota}>{reporte.notas.map(n => <li key={n}>{n}</li>)}</ul>
+    </details>}
   </section>;
 }
 
 export default function ReportesCobranza({ base, periodos, periodoSeleccionado }) {
-  const [consulta, setConsulta] = useState({ vista: 'resumen', rango: 'mes' });
+  const porDefecto = { ...iniciales, periodo: periodoSeleccionado || '' };
+  const [consulta, setConsulta] = useState(() => criteriosReporte(porDefecto, 'resumen', periodoSeleccionado));
   const vista = consulta.vista;
-  const [filtros, setFiltros] = useState(iniciales);
-  const [reporte, setReporte] = useState(null);
+  const [filtros, setFiltros] = useState(porDefecto);
+  const [resultado, setResultado] = useState(null);
+  const reporte = resultado?.consulta === consulta && resultado.base === base ? resultado.data : null;
   const [opciones, setOpciones] = useState({});
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
@@ -87,32 +105,43 @@ export default function ReportesCobranza({ base, periodos, periodoSeleccionado }
   const [ocupado, setOcupado] = useState(false);
   const [pagina, setPagina] = useState(0);
   const [movimientos, setMovimientos] = useState(null);
+  const [folioConsultado, setFolioConsultado] = useState(null);
+  const [avanzadosVisibles, setAvanzadosVisibles] = useState(false);
+  const idAvanzados = useId();
 
   useEffect(() => {
     let vigente = true;
     setCargando(true);
-    setReporte(null);
+    setResultado(null);
     setError('');
     setErrorAccion('');
     setPagina(0);
     setMovimientos(null);
+    setFolioConsultado(null);
     api.get(base + '/reportes', { params: consulta }).then(({ data }) => {
       if (vigente) {
-        setReporte(data);
+        setResultado({ data, consulta, base });
         setOpciones(data.opciones);
       }
     }).catch(e => {
       if (!vigente) return;
       const mensaje = e.response?.data?.detail;
-      setError(typeof mensaje === 'string' ? mensaje : 'No se pudo cargar el reporte. Intenta de nuevo.');
+      setError(e.response?.status === 401 ? 'La sesión expiró. Inicia sesión para continuar.'
+        : typeof mensaje === 'string' ? mensaje : 'No se pudo cargar el reporte. Intenta de nuevo.');
     }).finally(() => { if (vigente) setCargando(false); });
     return () => { vigente = false; };
   }, [base, consulta]);
 
   function mostrar(vistaNueva) {
-    setFiltros(iniciales);
+    if (vistaNueva === vista) return;
+    const compatibles = datos => {
+      const { vista: _vista, sin_contexto_periodo: _contexto, ...criterios } = criteriosReporte(datos, vistaNueva, periodoSeleccionado);
+      return criterios;
+    };
+    const periodoRestaurado = vista === 'cortes' && vistaNueva !== 'cortes' ? porDefecto.periodo : '';
+    setFiltros(actual => ({ ...iniciales, periodo: periodoRestaurado, ...compatibles(actual) }));
     setOpciones({});
-    setConsulta({ vista: vistaNueva, rango: 'mes' });
+    setConsulta(criteriosReporte({ periodo: periodoRestaurado, ...consulta }, vistaNueva, periodoSeleccionado));
   }
 
   function elegir(nombre, valor) {
@@ -121,15 +150,7 @@ export default function ReportesCobranza({ base, periodos, periodoSeleccionado }
 
   function aplicar(e) {
     e.preventDefault();
-    const criterios = Object.fromEntries(Object.entries(filtros).filter(([, valor]) => valor !== ''));
-    if (criterios.rango !== 'personalizado') {
-      delete criterios.desde;
-      delete criterios.hasta;
-    }
-    if (criterios.rango === 'cuatrimestre' && !criterios.periodo && periodoSeleccionado) {
-      criterios.periodo = periodoSeleccionado;
-    }
-    setConsulta({ vista, ...criterios });
+    setConsulta(criteriosReporte(filtros, vista, periodoSeleccionado));
   }
 
   async function ejecutar(accion) {
@@ -158,68 +179,85 @@ export default function ReportesCobranza({ base, periodos, periodoSeleccionado }
     });
   }
 
+  function consultarFolio(folio) {
+    return ejecutar(async () => {
+      const { data } = await api.get(base + '/pagos/' + Number(folio.slice(3)) + '/detalle');
+      setFolioConsultado({ folio, datos: data });
+    });
+  }
+
   const seleccionar = (nombre, titulo, lista) => <Selector nombre={nombre} titulo={titulo} valor={filtros[nombre]} opciones={lista}
     actualizar={valor => elegir(nombre, valor)} />;
   const lista = nombre => (opciones[nombre] || []).map(valor => [valor, valor]);
   const esCorte = vista === 'cortes';
   const periodoFiltro = filtros.rango === 'cuatrimestre' ? filtros.periodo || periodoSeleccionado || '' : filtros.periodo;
-  return <div className="space-y-3" aria-label="Centro de reportes financieros">
+  const criterios = criteriosReporte(filtros, vista, periodoSeleccionado);
+  const pendientes = JSON.stringify(criterios) !== JSON.stringify(consulta);
+  const cantidadAvanzados = (esCorte ? ['titular'] : avanzados).filter(k => consulta[k]).length;
+  const filtrosOpciones = nombre => filtros[nombre] && !lista(nombre).some(([id]) => id === filtros[nombre])
+    ? [[filtros[nombre], filtros[nombre]], ...lista(nombre)] : lista(nombre);
+  return <div className="min-w-0 space-y-3 text-[color:var(--text-primary)]" aria-label="Centro de reportes financieros">
     <nav className="flex flex-wrap gap-2" aria-label="Tipos de reporte">
       {Object.entries(vistas).map(([key, etiqueta]) => <button key={key} type="button" aria-pressed={vista === key}
-        disabled={ocupado} onClick={() => mostrar(key)} className={boton + (vista === key ? ' bg-emerald-500/10' : '')}>{etiqueta}</button>)}
+        disabled={ocupado} onClick={() => mostrar(key)} className={boton + (vista === key
+          ? ' bg-emerald-500/15 text-[color:var(--accent-success-ui)]' : '')}>{etiqueta}</button>)}
     </nav>
     <form className={panel} onSubmit={aplicar}>
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <Selector nombre="rangoReporte" titulo={esCorte ? 'Fecha de cierre' : 'Intervalo de fechas'} valor={filtros.rango}
           opciones={Object.entries(reglasFecha).filter(([k]) => !esCorte || k !== 'cuatrimestre')}
           actualizar={valor => elegir('rango', valor)} vacio="" />
         {filtros.rango === 'personalizado' && [['desde', 'Desde'], ['hasta', 'Hasta']].map(([nombre, etiqueta]) =>
           <label key={nombre} className="text-sm">{etiqueta}<input required type="date" name={nombre}
             className="input-dark mt-1 w-full" value={filtros[nombre]} onChange={e => elegir(nombre, e.target.value)} /></label>)}
-        {esCorte ? seleccionar('titular', 'Titular', lista('titular')) : <>
+        {!esCorte &&
           <Selector nombre="periodoReporte" titulo="Periodo escolar del recibo" valor={periodoFiltro}
-            opciones={periodos.map(p => [p.clave, p.clave])} actualizar={valor => elegir('periodo', valor)} />
-          {seleccionar('concepto_id', 'Concepto', (opciones.concepto_id || []).map(o => [o.valor, o.nombre]))}
-          {seleccionar('area', 'Área responsable registrada', lista('area'))}
-          {seleccionar('categoria', 'Categoría actual del catálogo', lista('categoria'))}
-          {seleccionar('medio', 'Medio del recibo', Object.entries(metodos))}
-          {opciones.cajero?.length > 1 && seleccionar('cajero', 'Usuario que registró el cobro', lista('cajero'))}
-        </>}
+            opciones={periodos.map(p => [p.clave, p.clave])} actualizar={valor => elegir('periodo', valor === '' && filtros.rango === 'cuatrimestre'
+              ? periodoSeleccionado || '' : valor)} vacio={filtros.rango === 'cuatrimestre' && periodoFiltro ? '' : 'Todos'} />}
       </div>
-      <button type="submit" className={boton} disabled={cargando || ocupado}>Consultar reporte</button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="submit" className={boton + ' inline-flex items-center gap-2 bg-[#007a53] text-white'} disabled={cargando || ocupado}>
+          <IconoSiga tipo="total" />Consultar reporte
+        </button>
+        <button type="button" className={boton} aria-expanded={avanzadosVisibles} aria-controls={idAvanzados}
+          onClick={() => setAvanzadosVisibles(v => !v)}>Filtros avanzados{cantidadAvanzados
+            ? ` (${cantidadAvanzados} ${cantidadAvanzados === 1 ? 'aplicado' : 'aplicados'})` : ''}</button>
+        <button type="button" className={boton} disabled={cargando || ocupado}
+          onClick={() => { setFiltros(porDefecto); setConsulta(criteriosReporte(porDefecto, vista, periodoSeleccionado)); }}>
+          Limpiar filtros
+        </button>
+        {pendientes && <span className={nota} role="status">Cambios pendientes. Consulta el reporte para aplicarlos.</span>}
+      </div>
+      <div id={idAvanzados} hidden={!avanzadosVisibles}>
+        <div className="grid gap-2 border-t border-[var(--surface-border)] pt-3 sm:grid-cols-2 lg:grid-cols-3">
+          {esCorte ? seleccionar('titular', 'Titular', filtrosOpciones('titular')) : <>
+          {seleccionar('concepto_id', 'Concepto', (opciones.concepto_id || []).some(o => String(o.valor) === filtros.concepto_id) || !filtros.concepto_id
+            ? (opciones.concepto_id || []).map(o => [o.valor, o.nombre]) : [[filtros.concepto_id, 'Concepto seleccionado'], ...(opciones.concepto_id || []).map(o => [o.valor, o.nombre])])}
+          {seleccionar('area', 'Área responsable registrada', filtrosOpciones('area'))}
+          {seleccionar('categoria', 'Categoría actual del catálogo', filtrosOpciones('categoria'))}
+          {seleccionar('medio', 'Medio del recibo', Object.entries(metodos))}
+          {seleccionar('cajero', 'Usuario que registró el cobro', filtrosOpciones('cajero'))}
+          </>}
+        </div>
+      </div>
     </form>
     {cargando && <p role="status">Consultando reporte…</p>}
     {error && <div role="alert" className={panel}><p>{error}</p>
       <button type="button" className={boton} onClick={() => setConsulta({ ...consulta })}>Volver a consultar</button></div>}
     {errorAccion && <p role="alert">{errorAccion}</p>}
     {reporte && <>
-      <section className={panel}>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div><h2 className="text-lg font-semibold">{reporte.titulo}</h2>
-            <p className={nota}>{reporte.departamento} · Alcance {reporte.alcance.toLowerCase()}</p>
-          </div>
-          <ExportarConsultaCobranza ruta={base + '/reportes'} nombre={'Cobranza_' + vista}
-            filtros={consulta} version={reporte.version} deshabilitado={ocupado} />
-        </div>
-        <p className={nota}>{Object.entries(reporte.filtros).map(([k, v]) => k + ' · ' + v).join('  |  ')}</p>
-        {reporte.notas.map(texto => <p key={texto} className={nota}>{texto}</p>)}
-        {!!reporte.indicadores.length && <dl className="grid gap-x-4 gap-y-3 border-t border-[var(--surface-border)] pt-3 sm:grid-cols-2 lg:grid-cols-4">
-          {reporte.indicadores.map(i => <div key={i.etiqueta}><dt className={nota}>{i.etiqueta}</dt>
-            <dd className="font-semibold tabular-nums">{i.moneda ? dinero(i.valor) : i.valor}</dd></div>)}
-        </dl>}
-      </section>
-      {vista === 'resumen' && <div className="grid gap-3 lg:grid-cols-2">
-        <Distribucion titulo="Distribución por medio" datos={reporte.medios} dimension="medio" />
-        <Distribucion titulo="Flujo por fecha" datos={reporte.serie} dimension="fecha" />
-      </div>}
+      <EncabezadoResultados reporte={reporte} consulta={consulta} base={base} ocupado={ocupado} />
+      <AnalisisReporte reporte={reporte} vista={vista} />
       <section className={panel}>
         <h3 className="font-semibold">Detalle del reporte</h3>
         {reporte.filas.length ? <Tabla columnas={reporte.columnas} datos={reporte.filas.slice(pagina * lote, (pagina + 1) * lote)}
-          acciones={!esCorte ? null : corte => <div className="flex gap-2">
+          acciones={esCorte ? corte => <div className="flex gap-2">
             <button type="button" className={boton} disabled={ocupado} onClick={() => consultarCorte(corte)}>Detalle</button>
             <button type="button" className={boton} disabled={ocupado}
               onClick={() => guardar(base + '/caja/' + corte.id + '/corte.pdf', 'Corte_' + corte.folio + '.pdf')}>PDF</button>
-          </div>} /> : <p>Sin operaciones para los filtros aplicados.</p>}
+          </div> : vista === 'cancelaciones' ? fila => /^CJ-\d+$/.test(fila.folio) && <button type="button"
+            className={boton} disabled={ocupado} onClick={() => consultarFolio(fila.folio)}>Consultar folio</button> : null}
+          /> : <p>Sin operaciones para los filtros aplicados.</p>}
         {reporte.filas.length > lote && <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={boton} disabled={!pagina} onClick={() => setPagina(pagina - 1)}>Anterior</button>
           <span className={nota}>Página {pagina + 1} de {Math.ceil(reporte.filas.length / lote)}</span>
@@ -227,6 +265,12 @@ export default function ReportesCobranza({ base, periodos, periodoSeleccionado }
         </div>}
       </section>
     </>}
+    {folioConsultado && <section className={panel} aria-live="polite">
+      <div className="flex flex-wrap justify-between gap-2"><h3 className="font-semibold">{folioConsultado.folio}</h3>
+        <button type="button" className={boton} onClick={() => setFolioConsultado(null)}>Cerrar folio</button></div>
+      <p>{folioConsultado.datos.concepto} · {dinero(folioConsultado.datos.importe_centavos)}</p>
+      <p className={nota}>{folioConsultado.datos.estado && <EtiquetaReporte valor={folioConsultado.datos.estado} />}</p>
+    </section>}
     {movimientos && <section className={panel}>
       <div className="flex flex-wrap justify-between gap-2">
         <h3 className="font-semibold">Movimientos de {movimientos.corte.folio}</h3>

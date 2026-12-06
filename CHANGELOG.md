@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Experiencia de consulta en Reportes de Cobranza · Etapa 6.1 — 2026-12-06
+
+El selector de Reportes ya identifica el periodo real de la consulta. Los filtros avanzados se pueden plegar y el encabezado distingue los criterios aplicados de los cambios pendientes. Las seis vistas presentan indicadores propios, gráficas donde aportan contexto y tablas legibles en pantallas pequeñas. Se conservan la consulta y los generadores de PDF y Excel.
+
+Comparación sintética de importes en las seis vistas, pruebas de consulta y exportación, revisión de diseño en cuatro tamaños y compilación. Pendientes la autorización y la comprobación autenticada en Railway. [Etapa 6.1](docs/cobranza/06_1_UX_UI_REPORTES.md).
+
+---
+
 ## [Publicado] — Identidad y presentación de documentos de Cobranza · Etapa 5.2 — 2026-12-06
 
 Los exportadores compartidos y el PDF individual de corte mostraban un nombre institucional incorrecto. Recibos, cortes y exportaciones de Cobranza usan ahora la misma referencia a la Universidad Tecnológica de Candelaria. Los PDF de consulta incorporan el logotipo, un resumen compacto, columnas proporcionales y encabezados que se repiten al paginar. Excel conserva las hojas, filtros, fechas e importes tipados y mejora la consulta y la impresión. Los comprobantes individuales conservan su diseño.
