@@ -108,6 +108,16 @@ export const PERMISSIONS = {
   'departamentos:write':    [SA],
   'tutoria:admin':          [SA, TA],
   'tutoria:own':            [DO],
+
+  // Cobranza: facultades efectivas calculadas por el servidor para cada cuenta.
+  'cobranza:operar':                   [],
+  'cobranza:supervisar':               [],
+  'cobranza:consultar_departamento':   [],
+  'cobranza:aplicar_beca':             [],
+  'cobranza:aplicar_especial':         [],
+  'cobranza:solicitar_cancelacion':    [],
+  'cobranza:autorizar_cancelacion':    [],
+  'cobranza:registrar_devolucion':     [],
 };
 
 // ── Permisos requeridos por ruta ───────────────────────────────────────────────

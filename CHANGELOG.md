@@ -4,6 +4,12 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Aviso de permisos de Cobranza — 2026-12-05
+
+El frontend reconoce las facultades de Cobranza que recibe del servidor y deja de avisar que son desconocidas cuando una cuenta carece de ellas. La operación sigue dependiendo de los permisos efectivos. Pasaron 18 pruebas dirigidas del frontend y la compilación Vite. Pendiente publicación.
+
+---
+
 ## [Publicado] — Etapa 3 de Cobranza: apertura y control de caja — 2026-12-05
 
 Los turnos nuevos abren con $0.00. El diálogo muestra el fondo fijo y permite una observación opcional. La API rechaza un fondo distinto de cero al crear un turno y conserva tanto la lectura de fondos históricos como la respuesta a un reintento válido de una apertura previa. Siguen vigentes el turno único por departamento, la titularidad y las reglas de efectivo, transferencia y exención.
