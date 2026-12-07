@@ -79,7 +79,7 @@ test('calcula el faltante y pide observación antes de cerrar', async () => {
     expect(api.post).not.toHaveBeenCalled();
     expect(dialogo.textContent).toContain('Confirmar cierre de caja');
     await act(async () => {
-      const confirmar = boton('Confirmar y cerrar');
+      const confirmar = boton('Confirmar cierre con diferencia');
       confirmar.click();
       confirmar.click();
     });
@@ -125,6 +125,44 @@ test('consulta el historial, filtra el resultado y abre los movimientos congelad
     await act(async () => boton('Ver movimientos de TC-000007').click());
     expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/caja/7/movimientos', { params: { al_cierre: true, exportable: true } });
     expect(api.post).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    delete global.IS_REACT_ACT_ENVIRONMENT;
+  }
+});
+
+test('solo muestra caja cuadrada cuando se captura expresamente el conteo', async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const turno = { id: 9, folio: 'TC-000009', cajero: 'Caja', fondo_centavos: 0,
+    cobros_centavos: 0, devoluciones_centavos: 0, esperado_centavos: 0, version_corte: 'b'.repeat(64) };
+  api.get.mockResolvedValue({ data: turno });
+  const boton = texto => [...host.querySelectorAll('button')].find(b => b.textContent === texto);
+  const escribir = valor => {
+    const input = host.querySelector('dialog input[type="number"]');
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, valor);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  try {
+    await act(async () => root.render(<ControlCaja base="/cobranza/1" area={{ nombre: 'Finanzas' }}
+      caja={{ nombre: 'Caja principal', turno, denominaciones: [50000] }} />));
+    await act(async () => boton('Realizar corte').click());
+    const dialogo = host.querySelector('dialog');
+    expect(dialogo.textContent).not.toContain('Caja cuadrada');
+    await act(async () => dialogo.querySelector('input[type="checkbox"]').click());
+    expect(dialogo.textContent).not.toContain('Caja cuadrada');
+    expect(boton('Revisar corte').disabled).toBe(true);
+    await act(async () => escribir('0'));
+    expect(dialogo.textContent).toContain('Caja cuadrada');
+    expect(boton('Revisar corte').disabled).toBe(false);
+    await act(async () => dialogo.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(boton('Confirmar y cerrar')).toBeDefined();
+    expect(api.post).not.toHaveBeenCalled();
+    await act(async () => boton('Volver al conteo').click());
+    await act(async () => escribir(''));
+    expect(dialogo.textContent).not.toContain('Caja cuadrada');
+    expect(boton('Revisar corte').disabled).toBe(true);
   } finally {
     await act(async () => root.unmount());
     delete global.IS_REACT_ACT_ENVIRONMENT;

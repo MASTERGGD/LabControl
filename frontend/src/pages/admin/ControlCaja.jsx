@@ -154,12 +154,15 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
   const turno = caja?.turno;
   const puedeOperar = area.puede_operar !== false;
   const observado = turno || caja?.turno_departamental;
-  const cantidadesValidas = !porDenominaciones || Object.values(cantidades).every(valor => {
+  const conteoPorDenominaciones = Object.entries(cantidades).filter(([, valor]) => valor !== '');
+  const cantidadesValidas = conteoPorDenominaciones.length > 0 && conteoPorDenominaciones.every(([, valor]) => {
     const cantidad = Number(valor);
     return Number.isInteger(cantidad) && cantidad >= 0 && cantidad <= 100000;
   });
-  const contado = porDenominaciones ? Object.entries(cantidades).reduce((total, [valor, cantidad]) => total + Number(valor) * Number(cantidad), 0) : aCentavos(monto);
-  const diferencia = contado === null || !arqueo || !cantidadesValidas ? null : contado - arqueo.esperado_centavos;
+  const contado = porDenominaciones
+    ? (cantidadesValidas ? conteoPorDenominaciones.reduce((total, [valor, cantidad]) => total + Number(valor) * Number(cantidad), 0) : null)
+    : aCentavos(monto);
+  const diferencia = contado === null || !arqueo ? null : contado - arqueo.esperado_centavos;
   const mostrarArqueo = Boolean(puedeOperar && turno && turno.id === arqueo?.id);
   const resumenAnterior = mostrarArqueo && (requiereActualizar || turno.esperado_centavos !== arqueo.esperado_centavos);
   const puedeConfirmar = mostrarArqueo && !ocupado && !resumenAnterior && Boolean(arqueo.version_corte) &&
@@ -277,7 +280,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
       const { data } = await api.post(base + '/caja/' + turno.id + '/cerrar', {
         esperado_centavos: arqueo.esperado_centavos, version_corte: arqueo.version_corte, nota,
         ...(porDenominaciones
-          ? { denominaciones: Object.fromEntries(Object.entries(cantidades).map(([valor, cantidad]) => [valor, Number(cantidad)])) }
+          ? { denominaciones: Object.fromEntries(conteoPorDenominaciones.map(([valor, cantidad]) => [valor, Number(cantidad)])) }
           : { contado_centavos: contado }),
       });
       setArqueo(null);
@@ -416,7 +419,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
             {revisando && <button type="button" className={boton} disabled={ocupado} onClick={() => setRevisando(false)}>Volver al conteo</button>}
             <button type="button" className={boton} disabled={ocupado} onClick={() => dialogoArqueo.current.close()}>Cancelar</button>
             {revisando
-              ? <button type="button" className={principal} disabled={!puedeConfirmar} onClick={guardar}>{ocupado ? 'Guardando…' : 'Confirmar y cerrar'}</button>
+              ? <button type="button" className={principal} disabled={!puedeConfirmar} onClick={guardar}>{ocupado ? 'Guardando…' : diferencia ? 'Confirmar cierre con diferencia' : 'Confirmar y cerrar'}</button>
               : <button type="submit" className={principal} disabled={!puedeConfirmar}>Revisar corte</button>}
           </footer>
         </form>
