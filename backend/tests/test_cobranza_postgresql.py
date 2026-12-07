@@ -564,6 +564,7 @@ def test_corte_confirmado_pdf_e_historial(caja_pg, contado, resultado):
     preparar = client.get(path + "/preparar-corte", headers=identidad)
     assert preparar.status_code == 200, preparar.text
     resumen = preparar.json()
+    assert resumen["sin_respaldo_efectivo"] is (resultado == "cuadrada")
     datos = {"esperado_centavos": resumen["esperado_centavos"], "version_corte": resumen["version_corte"],
              "contado_centavos": contado}
     assert client.post(path + "/cerrar", headers=identidad, json={**datos, "contado_centavos": -1}).status_code == 422
@@ -578,6 +579,7 @@ def test_corte_confirmado_pdf_e_historial(caja_pg, contado, resultado):
     assert primero.status_code == segundo.status_code == 200, (primero.text, segundo.text)
     assert primero.json() == segundo.json()
     corte = primero.json()
+    assert "sin_respaldo_efectivo" not in corte
     assert corte["diferencia_centavos"] == contado - resumen["esperado_centavos"]
     assert (corte["fondo_centavos"], corte["recibos"]) == (0, 0 if resultado == "cuadrada" else 1)
     assert client.get(path + "/corte.pdf", headers=_para(suplente)).status_code == 404

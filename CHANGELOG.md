@@ -4,6 +4,22 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — PDF institucional e historial de cortes de caja — 2026-12-07
+
+El PDF individual destaca folio, duración, esperado, contado, diferencia y resultado. Organiza integración, operaciones complementarias, denominaciones, notas y firmas. Conserva los importes del cierre y solo presenta el aviso de efectivo sin respaldo cuando existe evidencia suficiente. El historial y su detalle reutilizan colores, texto y signos del arqueo, con una descarga identificada por folio.
+
+Pasaron 278 pruebas de frontend, compilación Vite y 38 pruebas de Cobranza y Departamentos en SQLite y PostgreSQL 18.7 aislados. Chrome verificó el historial, su filtro, detalle y descarga. Se cotejaron importes y paginación en nueve PDF sintéticos y se revisó la impresión monocromática. Sin migraciones, cambios de permisos ni alteración de cortes. Pendiente autorización para publicar y verificación autenticada con un corte existente.
+
+---
+
+## [Publicado] — Diálogo de arqueo y cierre de caja — 2026-12-07
+
+LabControl y dazzling-trust quedaron activos en `d23881a4ec823249ae0c555db4ac031f4d623027`. La revisión previa confirmó el acceso a los botones en móvil y corrigió el resultado prematuro al dejar vacías las denominaciones. La caja cuadrada requiere un conteo explícito. Un sobrante o faltante usa «Confirmar cierre con diferencia». El aviso de efectivo sin respaldo sigue siendo informativo.
+
+Pasaron 278 pruebas de frontend y la compilación. Coincidieron las dos huellas del respaldo institucional disponible, previamente ensayado en aislamiento. La portada y la salud de API y PostgreSQL respondieron HTTP 200. Cobranza y preparación del corte conservaron HTTP 401 sin sesión. Chrome verificó cuatro escenarios con el paquete servido y una API sintética. La comprobación institucional autenticada sigue pendiente. Sin migraciones, cambios de configuración ni escrituras financieras de verificación. [Continuidad](docs/CONTINUIDAD_SIGA.md#versión-estable-verificada--7-de-diciembre-de-2026)
+
+---
+
 ## [Preparado] — Diálogo de arqueo y cierre de caja — 2026-12-07
 
 Arqueo en un diálogo responsivo con efectivo esperado, contado, diferencia y resultado. Mantiene las denominaciones opcionales, exige justificación si existe una diferencia y separa la revisión de la confirmación. Identifica de forma informativa el efectivo sin respaldo, evita envíos simultáneos y permite actualizar un resumen obsoleto conservando el conteo. El incremento se limita a la interfaz de Control de caja y sus pruebas. Sin migraciones ni cambios en reglas monetarias, permisos o API.

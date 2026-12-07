@@ -22,9 +22,35 @@ function aCentavos(valor) {
   return Number(entero) * 100 + Number(decimal.padEnd(2, '0'));
 }
 
-function diferenciaTexto(diferencia) {
-  if (diferencia === 0) return 'Cuadra';
-  return diferencia < 0 ? 'Faltante' : 'Sobrante';
+const importeArqueo = (centavos, conSigno = false) => Number.isInteger(centavos)
+  ? (conSigno && centavos > 0 ? '+' : '') + dinero(centavos)
+  : '—';
+
+function ResultadoArqueo({ diferencia, mostrarDiferencia = false }) {
+  const resultado = Number.isInteger(diferencia) ? resultadosArqueo[Math.sign(diferencia)] : null;
+  if (!resultado) return <span className={secundario}>No registrado</span>;
+  const estilo = mostrarDiferencia
+    ? 'flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-xl p-3'
+    : 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs';
+  return <div className={estilo + ' border ' + resultado.estilo}>
+    <p><span aria-hidden="true" className="mr-1.5 font-bold">{resultado.simbolo}</span><strong>{resultado.texto}</strong></p>
+    {mostrarDiferencia && <p className="text-sm">Diferencia <strong className="ml-1 tabular-nums">{importeArqueo(diferencia, true)}</strong></p>}
+  </div>;
+}
+
+function ImportesArqueo({ esperado, contado, diferencia, enCaptura = false }) {
+  return <div role={enCaptura ? 'status' : undefined} className="space-y-2">
+    <dl className="grid grid-cols-2 gap-2">
+      {[
+        ['Efectivo esperado', esperado],
+        ['Efectivo contado', contado],
+      ].map(([etiqueta, importe]) => <div key={etiqueta} className="rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel-soft)] p-3">
+        <dt className={secundario}>{etiqueta}</dt>
+        <dd className="mt-1 break-words text-lg font-semibold tabular-nums sm:text-xl">{importeArqueo(importe)}</dd>
+      </div>)}
+    </dl>
+    {(!enCaptura || diferencia !== null) && <ResultadoArqueo diferencia={diferencia} mostrarDiferencia />}
+  </div>;
 }
 
 function TiempoAbierto({ apertura, hasta }) {
@@ -64,11 +90,9 @@ function Metricas({ turno, activo = false }) {
       ['Servicios cubiertos', turno.exenciones ?? 0],
       ['Ingresos recibidos del turno', dinero(turno.ingresos_centavos ?? turno.cobros_centavos)],
       ...(!activo && turno.devoluciones_centavos ? [['Devoluciones del turno', dinero(turno.devoluciones_centavos)]] : []),
-      ...(!activo ? [['Efectivo esperado en caja', dinero(turno.esperado_centavos)]] : []),
       [activo ? 'Operaciones registradas' : 'Recibos emitidos', turno.recibos],
     ].map(([nombre, valor]) => <div key={nombre} className="rounded-xl border border-[var(--surface-border)] bg-emerald-500/5 p-3">
       <dt className={secundario}>{nombre}</dt><dd className="text-lg font-semibold tabular-nums">{valor}</dd>
-      {nombre === 'Efectivo esperado en caja' && <p className={secundario}>Fondo inicial + cobros en efectivo − devoluciones en efectivo</p>}
     </div>)}
   </dl>;
 }
@@ -167,9 +191,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
   const resumenAnterior = mostrarArqueo && (requiereActualizar || turno.esperado_centavos !== arqueo.esperado_centavos);
   const puedeConfirmar = mostrarArqueo && !ocupado && !resumenAnterior && Boolean(arqueo.version_corte) &&
     diferencia !== null && contado >= 0 && contado <= 10000000000 && (diferencia === 0 || Boolean(nota.trim()));
-  const sinRespaldo = diferencia !== null && contado > 0 && arqueo.esperado_centavos === 0 &&
-    arqueo.fondo_centavos === 0 && arqueo.cobros_centavos === 0 && arqueo.devoluciones_centavos === 0;
-  const resultado = diferencia === null ? null : resultadosArqueo[Math.sign(diferencia)];
+  const sinRespaldo = diferencia !== null && contado > 0 && arqueo.sin_respaldo_efectivo === true;
 
   useEffect(() => {
     if (!mostrarArqueo) return;
@@ -364,21 +386,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
                 disabled={ocupado} onClick={actualizarArqueo}><IconoSiga tipo="actualizar" />Actualizar resumen</button>
             </div>
           </header>
-          <div role="status" className="space-y-2">
-            <dl className="grid grid-cols-2 gap-2">
-              {[
-                ['Efectivo esperado', dinero(arqueo.esperado_centavos)],
-                ['Efectivo contado', contado === null ? '—' : dinero(contado)],
-              ].map(([etiqueta, importe]) => <div key={etiqueta} className="rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel-soft)] p-3">
-                <dt className={secundario}>{etiqueta}</dt>
-                <dd className="mt-1 break-words text-lg font-semibold tabular-nums sm:text-xl">{importe}</dd>
-              </div>)}
-            </dl>
-            {resultado && <div className={'flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-xl border p-3 ' + resultado.estilo}>
-              <p><span aria-hidden="true" className="mr-2 font-bold">{resultado.simbolo}</span><strong>{resultado.texto}</strong></p>
-              <p className="text-sm">Diferencia <strong className="ml-1 tabular-nums">{diferencia > 0 ? '+' : ''}{dinero(diferencia)}</strong></p>
-            </div>}
-          </div>
+          <ImportesArqueo esperado={arqueo.esperado_centavos} contado={contado} diferencia={diferencia} enCaptura />
           {sinRespaldo && <aside role="note" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3">
             <p className="font-semibold text-[color:var(--accent-warning-ui)]">Efectivo sin respaldo registrado</p>
             <p className={secundario + ' mt-1'}>No hay movimientos de efectivo que respalden el importe capturado. Verifica el conteo o informa a Finanzas.</p>
@@ -459,15 +467,27 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
       </p>}
       {!!cortes?.cortes.length && <div className="overflow-x-auto" role="region" aria-label="Historial de cortes" tabIndex={0}>
         <table className="w-full min-w-[56rem] text-left text-sm">
-          <thead><tr>{['Folio', 'Titular', 'Apertura', 'Cierre', 'Esperado', 'Contado', 'Diferencia', 'Resultado', 'Acciones'].map(campo =>
-            <th key={campo} scope="col" className="p-2">{campo}</th>)}</tr></thead>
+          <thead><tr>
+            {['Folio', 'Titular', 'Apertura', 'Cierre'].map(campo =>
+              <th key={campo} scope="col" className="p-2">{campo}</th>)}
+            {['Esperado', 'Contado', 'Diferencia'].map(campo =>
+              <th key={campo} scope="col" className="p-2 text-right">{campo}</th>)}
+            <th scope="col" className="p-2">Resultado</th>
+            <th scope="col" className="p-2">Acciones</th>
+          </tr></thead>
           <tbody>{cortes.cortes.map(corte => <tr key={corte.id} className="border-t border-[var(--surface-border)]">
-            {[corte.folio, corte.cajero, fecha(corte.abierto_en), fecha(corte.cerrado_en), dinero(corte.esperado_centavos),
-              dinero(corte.contado_centavos), dinero(corte.diferencia_centavos), diferenciaTexto(corte.diferencia_centavos)].map((dato, indice) =>
-              <td key={indice} className="p-2">{dato}</td>)}
+            <th scope="row" className="whitespace-nowrap p-2 text-left font-semibold">{corte.folio}</th>
+            <td className="p-2">{corte.cajero}</td>
+            <td className="p-2">{fecha(corte.abierto_en)}</td>
+            <td className="p-2">{fecha(corte.cerrado_en)}</td>
+            <td className="whitespace-nowrap p-2 text-right tabular-nums">{importeArqueo(corte.esperado_centavos)}</td>
+            <td className="whitespace-nowrap p-2 text-right tabular-nums">{importeArqueo(corte.contado_centavos)}</td>
+            <td className="whitespace-nowrap p-2 text-right font-semibold tabular-nums">{importeArqueo(corte.diferencia_centavos, true)}</td>
+            <td className="p-2"><ResultadoArqueo diferencia={corte.diferencia_centavos} /></td>
             <td className="space-x-2 whitespace-nowrap p-2">
-              <button type="button" className={boton} onClick={() => setDetalleCorte(corte)}>Detalle</button>
-              <button type="button" className={boton} disabled={ocupado} onClick={() => descargarCorte(corte)}>PDF</button>
+              <button type="button" className={boton} aria-label={'Detalle de ' + corte.folio} onClick={() => setDetalleCorte(corte)}>Detalle</button>
+              <button type="button" className={boton} disabled={ocupado} aria-label={'Descargar PDF de ' + corte.folio}
+                onClick={() => descargarCorte(corte)}>PDF</button>
             </td>
           </tr>)}</tbody>
         </table>
@@ -479,9 +499,9 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
           {corte.historico_incompleto && <p className={secundario}>Corte histórico sin resumen congelado. Algunos datos se reconstruyen desde los registros disponibles.</p>}
           <p className={secundario}>{corte.departamento || area.nombre} · Apertura {fecha(corte.abierto_en)} · Cierre {fecha(corte.cerrado_en)}</p>
           {corte.periodo && <p className={secundario}>Periodo escolar {corte.periodo}</p>}
+          <ImportesArqueo esperado={corte.esperado_centavos} contado={corte.contado_centavos} diferencia={corte.diferencia_centavos} />
           <Metricas turno={corte} />
           {corte.cantidad_movimientos != null && <p className={secundario}>Rectificaciones de recepción en efectivo {dinero(corte.rectificaciones_efectivo_centavos)} · {corte.cantidad_movimientos} recibos y movimientos asociados</p>}
-          <p>Contado {dinero(corte.contado_centavos)} · {diferenciaTexto(corte.diferencia_centavos)} {dinero(Math.abs(corte.diferencia_centavos))}</p>
           {corte.nota_apertura && <p className={secundario}>Apertura · {corte.nota_apertura}</p>}
           {corte.nota_corte && <p className={secundario}>Corte · {corte.nota_corte}</p>}
           {corte.denominaciones && <p className={secundario}>{Object.entries(corte.denominaciones).map(([valor, cantidad]) => cantidad + ' × ' + dinero(Number(valor))).join(' · ') || 'Sin billetes ni monedas'}</p>}

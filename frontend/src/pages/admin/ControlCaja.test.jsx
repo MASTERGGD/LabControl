@@ -113,6 +113,8 @@ test('consulta el historial, filtra el resultado y abre los movimientos congelad
     expect(boton('Realizar corte')).toBeUndefined();
     await act(async () => boton('Consultar cortes').click());
     expect(host.querySelector('table tbody').textContent).toContain(corte.folio);
+    expect(host.querySelector('table tbody').textContent).toContain('Caja cuadrada');
+    expect(host.querySelector('[aria-label="Descargar PDF de TC-000007"]')).not.toBeNull();
     const resultado = host.querySelector('select');
     await act(async () => {
       resultado.value = 'cuadrada';
@@ -122,6 +124,7 @@ test('consulta el historial, filtra el resultado y abre los movimientos congelad
     expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/caja/cortes', { params: { resultado: 'cuadrada', exportable: true } });
     await act(async () => boton('Detalle').click());
     expect(boton('Descargar PDF')).toBeDefined();
+    expect(host.textContent).toContain('Efectivo contado');
     await act(async () => boton('Ver movimientos de TC-000007').click());
     expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/caja/7/movimientos', { params: { al_cierre: true, exportable: true } });
     expect(api.post).not.toHaveBeenCalled();
@@ -136,7 +139,7 @@ test('solo muestra caja cuadrada cuando se captura expresamente el conteo', asyn
   const host = document.createElement('div');
   const root = createRoot(host);
   const turno = { id: 9, folio: 'TC-000009', cajero: 'Caja', fondo_centavos: 0,
-    cobros_centavos: 0, devoluciones_centavos: 0, esperado_centavos: 0, version_corte: 'b'.repeat(64) };
+    cobros_centavos: 0, devoluciones_centavos: 0, esperado_centavos: 0, sin_respaldo_efectivo: true, version_corte: 'b'.repeat(64) };
   api.get.mockResolvedValue({ data: turno });
   const boton = texto => [...host.querySelectorAll('button')].find(b => b.textContent === texto);
   const escribir = valor => {
@@ -153,7 +156,10 @@ test('solo muestra caja cuadrada cuando se captura expresamente el conteo', asyn
     await act(async () => dialogo.querySelector('input[type="checkbox"]').click());
     expect(dialogo.textContent).not.toContain('Caja cuadrada');
     expect(boton('Revisar corte').disabled).toBe(true);
+    await act(async () => escribir('1'));
+    expect(dialogo.textContent).toContain('Efectivo sin respaldo registrado');
     await act(async () => escribir('0'));
+    expect(dialogo.textContent).not.toContain('Efectivo sin respaldo registrado');
     expect(dialogo.textContent).toContain('Caja cuadrada');
     expect(boton('Revisar corte').disabled).toBe(false);
     await act(async () => dialogo.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));

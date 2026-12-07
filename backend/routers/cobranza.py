@@ -23,7 +23,7 @@ from models.cobranza import BeneficioCobro, ConceptoCobro, EventoCobranza, PagoS
 from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
 from services.auditoria import registrar as auditar, Recurso
-from services.corte_cobranza import generar_corte_pdf
+from services.corte_cobranza import generar_corte_pdf, sin_respaldo_efectivo
 from services.exportar_consultas_cobranza import (
     bandeja_operativa, beneficios_operativos, cortes_operativos, historial_operativo, movimientos_operativos,
     tabulador_operativo,
@@ -1395,7 +1395,8 @@ def preparar_corte(dep_id: int, turno_id: int, respuesta: Response, db: Session 
     if turno.cerrado_en:
         raise HTTPException(409, "El turno ya tiene un corte registrado")
     respuesta.headers["Cache-Control"] = "no-store"
-    return {**_composicion_corte(db, turno)["resumen"], "preparado_en": datetime.now(timezone.utc)}
+    resumen = _composicion_corte(db, turno)["resumen"]
+    return {**resumen, "sin_respaldo_efectivo": sin_respaldo_efectivo(resumen), "preparado_en": datetime.now(timezone.utc)}
 
 
 @router.get("/{dep_id}/caja/{turno_id}/corte.pdf")
