@@ -2,7 +2,15 @@
 
 Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al código. No dependen del historial de un chat ni de un equipo concreto. Solo quedan protegidos frente a la pérdida del equipo cuando sus commits se suben al repositorio remoto.
 
-## Versión estable verificada · 6 de diciembre de 2026
+## Versión estable verificada · 7 de diciembre de 2026
+
+- GitHub y Railway coinciden en `62a2ed1767e7fc23eb3583219dd2d4f6649b5aec` desde `codex/demo-railway`. LabControl (backend) y dazzling-trust (frontend) están en línea. El commit activo aclara beneficios y avisos de caja en Registro de pagos.
+- La candidata `codex/arqueo-dialogo` parte de ese SHA. El arqueo abre en un diálogo y exige revisar y confirmar el cierre. Si el API detecta un conflicto, conserva el conteo y exige una actualización antes de volver a confirmar. El aviso de efectivo sin respaldo es informativo. La API y sus validaciones conservan el contrato de producción.
+- Pasaron 277 pruebas de frontend, compilación Vite y 13 pruebas de Cobranza en PostgreSQL 18.7 aislado. Chrome validó perfiles de escritorio y móvil en ambos temas con datos sintéticos, flujo de revisión, aviso, denominaciones, devolución de foco, conflicto de versión y doble pulsación.
+- Siguiente actividad del incremento: promover la candidata una vez autorizada. Confirmar el SHA en ambos servicios, disponibilidad y apertura del diálogo con una sesión de operación autorizada. La verificación en producción puede abrir y cancelar el diálogo y consultar un corte existente. Para revertir, restablecer el par anterior en `62a2ed1`.
+- El diagnóstico de arqueo se conserva en la rama documental `codex/auditoria-arqueo`. El resto del trabajo local queda pendiente de selección en sus ramas y árboles originales.
+
+## Verificación anterior · 6 de diciembre de 2026
 
 - Railway producción y rama `codex/demo-railway` en `0f444c37c76ea00423aa72ca59d42f96b6d0f5ea`. LabControl y dazzling-trust operativos. La Etapa 6.2.0 corrige la confirmación de Registro de pagos.
 - Etapas 1 a 5.2, 6.1, 6.1.1 y 6.2.0 publicadas. Control de caja activo en LabControl según la configuración previa. La portada, `/health` y `/health/db` respondieron HTTP 200. El refinamiento prescinde de migraciones.

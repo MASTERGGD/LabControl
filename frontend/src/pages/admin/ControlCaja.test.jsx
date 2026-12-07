@@ -5,6 +5,11 @@ import api from '../../hooks/useApi';
 
 jest.mock('../../hooks/useApi', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
 
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function () { this.open = false; };
+});
+
 test('la operadora consulta una caja nueva y sus movimientos sin perder acceso al cierre', async () => {
   global.IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.createElement('div');
@@ -52,7 +57,8 @@ test('calcula el faltante y pide observación antes de cerrar', async () => {
   const version = 'b'.repeat(64);
   api.get.mockResolvedValueOnce({ data: { ...turno, version_corte: version, preparado_en: turno.abierto_en,
     rectificaciones_efectivo_centavos: 0, cantidad_movimientos: 1 } });
-  api.post.mockResolvedValue({ data: turno });
+  let resolverCierre;
+  api.post.mockImplementation(() => new Promise(resolve => { resolverCierre = resolve; }));
   const boton = texto => [...host.querySelectorAll('button')].find(b => b.textContent === texto);
   const escribir = (elemento, texto) => {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(elemento), 'value').set.call(elemento, texto);
@@ -63,13 +69,25 @@ test('calcula el faltante y pide observación antes de cerrar', async () => {
       caja={{ nombre: 'Caja principal', turno, requiere_turno: false }} actualizar={actualizar} />));
     await act(async () => boton('Realizar corte').click());
     await act(async () => escribir(host.querySelector('input[type="number"]'), '600'));
-    expect(host.textContent).toContain('Faltante de efectivo $50.00');
-    expect(boton('Guardar corte y cerrar turno').disabled).toBe(true);
+    const dialogo = host.querySelector('dialog[open]');
+    expect(dialogo.textContent).toContain('Faltante de efectivo');
+    expect(dialogo.textContent).toContain('$50.00');
+    expect(boton('Revisar corte').disabled).toBe(true);
     await act(async () => escribir(host.querySelector('textarea'), 'Diferencia durante el conteo'));
-    await act(async () => host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(boton('Revisar corte').disabled).toBe(false);
+    await act(async () => dialogo.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(api.post).not.toHaveBeenCalled();
+    expect(dialogo.textContent).toContain('Confirmar cierre de caja');
+    await act(async () => {
+      const confirmar = boton('Confirmar y cerrar');
+      confirmar.click();
+      confirmar.click();
+    });
+    expect(api.post).toHaveBeenCalledTimes(1);
     expect(api.post).toHaveBeenCalledWith('/cobranza/1/caja/7/cerrar', {
       esperado_centavos: 65000, version_corte: version, contado_centavos: 60000, nota: 'Diferencia durante el conteo',
     });
+    await act(async () => resolverCierre({ data: turno }));
     expect(actualizar).toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
@@ -92,6 +110,7 @@ test('consulta el historial, filtra el resultado y abre los movimientos congelad
   try {
     await act(async () => root.render(<ControlCaja base="/cobranza/1"
       area={{ nombre: 'Finanzas', gestionar: true, puede_operar: false }} caja={{ nombre: 'Caja principal' }} />));
+    expect(boton('Realizar corte')).toBeUndefined();
     await act(async () => boton('Consultar cortes').click());
     expect(host.querySelector('table tbody').textContent).toContain(corte.folio);
     const resultado = host.querySelector('select');

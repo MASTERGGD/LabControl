@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Diálogo de arqueo y cierre de caja — 2026-12-07
+
+Arqueo en un diálogo responsivo con efectivo esperado, contado, diferencia y resultado. Mantiene las denominaciones opcionales, exige justificación si existe una diferencia y separa la revisión de la confirmación. Identifica de forma informativa el efectivo sin respaldo, evita envíos simultáneos y permite actualizar un resumen obsoleto conservando el conteo. El incremento se limita a la interfaz de Control de caja y sus pruebas. Sin migraciones ni cambios en reglas monetarias, permisos o API.
+
+Pasaron 277 pruebas de frontend, compilación Vite y 13 pruebas de Cobranza en PostgreSQL 18.7 aislado. Chrome verificó escritorio y móvil en temas institucional y noche con datos sintéticos. La candidata se preparó desde el SHA activo de Railway y queda pendiente de autorización para promoción.
+
+---
+
 ## [Preparado] — Cierre visual de beneficios múltiples — 2026-12-06
 
 Las capturas anteriores aplicaban la clase clara fuera del layout de SIGA. La aplicación completa conservó el contraste y la preferencia del navegador al alternar tema, recargar y volver a iniciar sesión. Registro de pagos evita repetir el porcentaje si el nombre ya lo indica y aclara cuándo una transferencia o exención puede continuar con la caja cerrada. Se conserva Abrir caja y la restricción de efectivo. Pasaron las pruebas dirigidas de frontend, la compilación y las comprobaciones de ambos perfiles con API sintética. Quedan el ensayo con respaldo institucional actualizado y la autorización independiente. [Documento técnico](docs/cobranza/COMPATIBILIDAD_BENEFICIOS.md).

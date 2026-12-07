@@ -10,6 +10,12 @@ const boton = 'rounded-lg border border-[var(--surface-border)] px-4 py-2 text-s
 const principal = boton + ' bg-emerald-700 text-[#fff]';
 const secundario = 'text-sm text-[color:var(--text-secondary)]';
 
+const resultadosArqueo = {
+  0: { texto: 'Caja cuadrada', simbolo: '✓', estilo: 'border-emerald-500/40 bg-emerald-500/10 text-[color:var(--accent-success-ui)]' },
+  1: { texto: 'Sobrante de efectivo', simbolo: '+', estilo: 'border-amber-500/50 bg-amber-500/10 text-[color:var(--accent-warning-ui)]' },
+  '-1': { texto: 'Faltante de efectivo', simbolo: '−', estilo: 'border-red-500/50 bg-red-500/10' },
+};
+
 function aCentavos(valor) {
   if (!/^\d{1,9}(\.\d{1,2})?$/.test(valor)) return null;
   const [entero, decimal = ''] = valor.split('.');
@@ -124,7 +130,12 @@ export function AperturaCaja({ base, area, caja, responsable, actualizar, cerrar
 }
 
 export default function ControlCaja({ base, area, caja, actualizar, errorCaja, ultimaConsulta, abrirCaja, registrarPago }) {
-  const [formulario, setFormulario] = useState('');
+  const [revisando, setRevisando] = useState(false);
+  const [requiereActualizar, setRequiereActualizar] = useState(false);
+  const dialogoArqueo = useRef(null);
+  const pasoArqueo = useRef(null);
+  const botonArqueo = useRef(null);
+  const campoMonto = useRef(null);
   const [monto, setMonto] = useState('');
   const [nota, setNota] = useState('');
   const [porDenominaciones, setPorDenominaciones] = useState(false);
@@ -143,8 +154,37 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
   const turno = caja?.turno;
   const puedeOperar = area.puede_operar !== false;
   const observado = turno || caja?.turno_departamental;
+  const cantidadesValidas = !porDenominaciones || Object.values(cantidades).every(valor => {
+    const cantidad = Number(valor);
+    return Number.isInteger(cantidad) && cantidad >= 0 && cantidad <= 100000;
+  });
   const contado = porDenominaciones ? Object.entries(cantidades).reduce((total, [valor, cantidad]) => total + Number(valor) * Number(cantidad), 0) : aCentavos(monto);
-  const diferencia = contado === null || !turno ? null : contado - (arqueo?.esperado_centavos ?? turno.esperado_centavos);
+  const diferencia = contado === null || !arqueo || !cantidadesValidas ? null : contado - arqueo.esperado_centavos;
+  const mostrarArqueo = Boolean(puedeOperar && turno && turno.id === arqueo?.id);
+  const resumenAnterior = mostrarArqueo && (requiereActualizar || turno.esperado_centavos !== arqueo.esperado_centavos);
+  const puedeConfirmar = mostrarArqueo && !ocupado && !resumenAnterior && Boolean(arqueo.version_corte) &&
+    diferencia !== null && contado >= 0 && contado <= 10000000000 && (diferencia === 0 || Boolean(nota.trim()));
+  const sinRespaldo = diferencia !== null && contado > 0 && arqueo.esperado_centavos === 0 &&
+    arqueo.fondo_centavos === 0 && arqueo.cobros_centavos === 0 && arqueo.devoluciones_centavos === 0;
+  const resultado = diferencia === null ? null : resultadosArqueo[Math.sign(diferencia)];
+
+  useEffect(() => {
+    if (!mostrarArqueo) return;
+    const dialogo = dialogoArqueo.current;
+    dialogo.showModal();
+    campoMonto.current?.focus();
+    return () => {
+      if (dialogo.open) dialogo.close();
+    };
+  }, [mostrarArqueo]);
+
+  useEffect(() => {
+    if (revisando && mostrarArqueo) pasoArqueo.current?.focus();
+  }, [revisando, mostrarArqueo]);
+
+  useEffect(() => {
+    if (arqueo && !mostrarArqueo) setArqueo(null);
+  }, [arqueo, mostrarArqueo]);
 
   const ejecutar = async tarea => {
     if (enCurso.current) return;
@@ -157,8 +197,9 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
       const detalle = e.response?.data?.detail;
       setError(typeof detalle === 'string' ? detalle : 'No se pudo completar la operación. Consulta el estado antes de volver a intentarlo.');
       if (e.response?.status === 409) {
-        if (formulario === 'cerrar') {
-          setFormulario('');
+        if (mostrarArqueo) {
+          setRequiereActualizar(true);
+          setRevisando(false);
         }
         await actualizar();
       }
@@ -207,37 +248,45 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
 
   const iniciarArqueo = () => ejecutar(async () => {
     const { data } = await api.get(base + '/caja/' + turno.id + '/preparar-corte');
-    setArqueo(data);
-    setFormulario('cerrar');
     setMonto('');
     setNota('');
     setCantidades({});
     setPorDenominaciones(false);
-    setError('');
+    setRevisando(false);
+    setRequiereActualizar(false);
     setConfirmacion('');
+    setArqueo(data);
   });
 
-  const guardar = e => {
+  const actualizarArqueo = () => ejecutar(async () => {
+    setRevisando(false);
+    await actualizar();
+    const { data } = await api.get(base + '/caja/' + turno.id + '/preparar-corte');
+    setArqueo(data);
+    setRequiereActualizar(false);
+  });
+
+  const revisarCorte = e => {
     e.preventDefault();
-    if (puedeOperar && turno?.id === arqueo?.id && arqueo?.version_corte && diferencia !== null &&
-        contado >= 0 && contado <= 10000000000 && (diferencia === 0 || nota.trim())) {
-      ejecutar(async () => {
-        const { data } = await api.post(base + '/caja/' + turno.id + '/cerrar', {
-          esperado_centavos: arqueo.esperado_centavos, version_corte: arqueo.version_corte, nota,
-          ...(porDenominaciones ? { denominaciones: cantidades } : { contado_centavos: contado }),
-        });
-        setFormulario('');
-        setConfirmacion('Corte ' + data.folio + ' guardado. Turno cerrado.');
-        setCortes({ cortes: [data], siguiente: null, filtros: {} });
-        setDetalleCorte(data);
-        await actualizar();
-      });
-    }
+    if (puedeConfirmar && !revisando) setRevisando(true);
   };
 
-  useEffect(() => {
-    if (turno?.id !== arqueo?.id && formulario === 'cerrar') setFormulario('');
-  }, [turno?.id, arqueo?.id, formulario]);
+  const guardar = () => {
+    if (!puedeConfirmar || !revisando) return;
+    ejecutar(async () => {
+      const { data } = await api.post(base + '/caja/' + turno.id + '/cerrar', {
+        esperado_centavos: arqueo.esperado_centavos, version_corte: arqueo.version_corte, nota,
+        ...(porDenominaciones
+          ? { denominaciones: Object.fromEntries(Object.entries(cantidades).map(([valor, cantidad]) => [valor, Number(cantidad)])) }
+          : { contado_centavos: contado }),
+      });
+      setArqueo(null);
+      setConfirmacion('Corte ' + data.folio + ' guardado. Turno cerrado.');
+      setCortes({ cortes: [data], siguiente: null, filtros: {} });
+      setDetalleCorte(data);
+      await actualizar();
+    });
+  };
 
   if (!caja) return <section className={panel}><h2 className="font-semibold">Control de caja</h2>
     {!puedeOperar && <ModoSupervision />}
@@ -288,59 +337,90 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
       </>}
       <div className="flex flex-wrap gap-2">
         {observado && <button type="button" className={boton} disabled={ocupado} onClick={() => verMovimientos(observado)}>Ver movimientos</button>}
-        {puedeOperar && turno && formulario !== 'cerrar' && <button type="button" className={principal} disabled={ocupado} onClick={iniciarArqueo}>Realizar corte</button>}
+        {puedeOperar && turno && <button type="button" className={principal} ref={botonArqueo} aria-haspopup="dialog" disabled={ocupado} onClick={iniciarArqueo}>Realizar corte</button>}
         {puedeOperar && turno && <button type="button" className={principal} onClick={registrarPago}>Registrar pago</button>}
         {puedeOperar && !turno && !caja.ocupada && <button type="button" className={principal} onClick={abrirCaja}>{caja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
         {!turno && caja.ultimo_corte && <button type="button" className={boton} onClick={() => setDetalleCorte(caja.ultimo_corte)}>Consultar último corte</button>}
       </div>
       {caja.ocupada && !turno && <p className={secundario}>La persona que abrió el turno debe realizar su corte.</p>}
-      {error && <p role="alert" className="text-sm text-[color:var(--accent-warning-ui)]">{error}</p>}
+      {error && !mostrarArqueo && <p role="alert" className="text-sm text-[color:var(--accent-warning-ui)]">{error}</p>}
       {confirmacion && <p role="status" className="text-sm text-[color:var(--accent-success-ui)]">{confirmacion}</p>}
 
-      {puedeOperar && formulario === 'cerrar' && turno?.id === arqueo?.id && turno &&
-        <form onSubmit={guardar} className="space-y-3 border-t border-[var(--surface-border)] pt-4">
-          <h3 className="font-semibold">Arqueo y cierre de turno</h3>
-          <p>{arqueo.folio} · {arqueo.departamento} · {arqueo.cajero}</p>
-          <p className={secundario}>Apertura {fecha(arqueo.abierto_en)} · Preparación {fecha(arqueo.preparado_en)} · Duración <TiempoAbierto apertura={arqueo.abierto_en} hasta={arqueo.preparado_en} /></p>
-          <Metricas turno={arqueo} activo />
-          <p className={secundario}>Rectificaciones de recepción en efectivo {dinero(arqueo.rectificaciones_efectivo_centavos)} · {arqueo.cantidad_movimientos} recibos y movimientos asociados</p>
-          {turno.esperado_centavos !== arqueo.esperado_centavos && <p role="status" className={secundario}>El saldo cambió. Actualiza el resumen del corte y vuelve a contar.</p>}
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={porDenominaciones} onChange={e => setPorDenominaciones(e.target.checked)} />
-            Contar billetes y monedas por denominación
-          </label>
-          {!porDenominaciones && <label className="block max-w-xs text-sm">
-            Efectivo contado (MXN)
-            <input className="input-dark mt-1" type="number" min="0" max="100000000"
-              step="0.01" required value={monto} onChange={e => setMonto(e.target.value)} />
-          </label>}
-          {porDenominaciones && <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {caja.denominaciones.map(valor => <label key={valor} className="flex items-center gap-2 rounded-lg border border-[var(--surface-border)] p-2 text-sm">
-              <span className="min-w-20">{dinero(valor)}</span>
-              <input aria-label={'Cantidad de ' + dinero(valor)} type="number" min="0" max="100000" step="1"
-                className="input-dark min-w-0" value={cantidades[valor] ?? ''}
-                onChange={e => setCantidades({ ...cantidades, [valor]: Number(e.target.value) })} />
-              <span className="min-w-16 text-right tabular-nums">{dinero(valor * (cantidades[valor] || 0))}</span>
-            </label>)}
-          </div>}
-          {diferencia !== null && <div role="status" className="rounded-lg bg-emerald-500/10 p-3">
-            <p>Contado <strong>{dinero(contado)}</strong></p>
-            <p>{diferencia === 0 ? 'Caja cuadrada' : diferenciaTexto(diferencia) + ' de efectivo'} <strong>{dinero(Math.abs(diferencia))}</strong></p>
-          </div>}
-          <label className="block text-sm">
-            {diferencia ? 'Observación de la diferencia (obligatoria)' : 'Observación (opcional)'}
-            <textarea className="input-dark mt-1" maxLength={500} required={Boolean(diferencia)}
-              value={nota} onChange={e => setNota(e.target.value)} />
-          </label>
-          <p className={secundario}>Al confirmar se guardará el corte y se cerrará este turno. Para volver a cobrar efectivo, abre un turno nuevo.</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="submit" className={principal} disabled={ocupado || turno.esperado_centavos !== arqueo.esperado_centavos || diferencia === null || contado > 10000000000 || (diferencia !== 0 && !nota.trim())}>
-              Guardar corte y cerrar turno
-            </button>
-            <button type="button" className={boton} disabled={ocupado} onClick={iniciarArqueo}>Actualizar resumen del corte</button>
-            <button type="button" className={boton} disabled={ocupado} onClick={() => setFormulario('')}>Cancelar</button>
+      {mostrarArqueo && <dialog ref={dialogoArqueo} aria-labelledby="titulo-arqueo"
+        onCancel={e => { if (enCurso.current) e.preventDefault(); }} onClose={() => {
+          setArqueo(null);
+          botonArqueo.current?.focus();
+        }}
+        className="inset-0 m-auto h-fit max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-lg overflow-y-auto overscroll-contain rounded-2xl border border-[var(--surface-border)] bg-[var(--dropdown-bg)] text-[color:var(--text-primary)] shadow-2xl backdrop:bg-black/60 sm:max-h-[90dvh]">
+        <form onSubmit={revisarCorte} className="space-y-4 p-4 sm:p-6">
+          <header>
+            <h2 id="titulo-arqueo" className="text-xl font-semibold">Arqueo y cierre de turno</h2>
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
+              <p className={secundario + ' break-words'}>{arqueo.folio} · {arqueo.cajero}</p>
+              <button type="button" className="inline-flex items-center gap-1.5 rounded-md py-2 text-sm font-semibold text-[color:var(--accent-success-ui)] hover:underline disabled:opacity-50"
+                disabled={ocupado} onClick={actualizarArqueo}><IconoSiga tipo="actualizar" />Actualizar resumen</button>
+            </div>
+          </header>
+          <div role="status" className="space-y-2">
+            <dl className="grid grid-cols-2 gap-2">
+              {[
+                ['Efectivo esperado', dinero(arqueo.esperado_centavos)],
+                ['Efectivo contado', contado === null ? '—' : dinero(contado)],
+              ].map(([etiqueta, importe]) => <div key={etiqueta} className="rounded-xl border border-[var(--surface-border)] bg-[var(--surface-panel-soft)] p-3">
+                <dt className={secundario}>{etiqueta}</dt>
+                <dd className="mt-1 break-words text-lg font-semibold tabular-nums sm:text-xl">{importe}</dd>
+              </div>)}
+            </dl>
+            {resultado && <div className={'flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-xl border p-3 ' + resultado.estilo}>
+              <p><span aria-hidden="true" className="mr-2 font-bold">{resultado.simbolo}</span><strong>{resultado.texto}</strong></p>
+              <p className="text-sm">Diferencia <strong className="ml-1 tabular-nums">{diferencia > 0 ? '+' : ''}{dinero(diferencia)}</strong></p>
+            </div>}
           </div>
-        </form>}
+          {sinRespaldo && <aside role="note" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3">
+            <p className="font-semibold text-[color:var(--accent-warning-ui)]">Efectivo sin respaldo registrado</p>
+            <p className={secundario + ' mt-1'}>No hay movimientos de efectivo que respalden el importe capturado. Verifica el conteo o informa a Finanzas.</p>
+          </aside>}
+          {resumenAnterior && <p role="alert" className={secundario}>El resumen cambió. Actualízalo y verifica el conteo antes de confirmar.</p>}
+          {revisando ? <>
+            <h3 ref={pasoArqueo} tabIndex={-1} className="font-semibold">Confirmar cierre de caja</h3>
+            {nota.trim() && <p className={secundario + ' whitespace-pre-wrap break-words'}><strong>Observación</strong><br />{nota.trim()}</p>}
+            <p className={secundario}>Al confirmar se guardará el corte y se cerrará el turno. Para volver a cobrar efectivo, abre un turno nuevo.</p>
+          </> : <>
+            <fieldset disabled={ocupado} className="space-y-3">
+              {!porDenominaciones && <label className="block text-sm font-medium">
+                Captura el efectivo contado (MXN)
+                <input ref={campoMonto} autoFocus className="input-dark mt-1" type="number" min="0" max="100000000" step="0.01"
+                  inputMode="decimal" required value={monto} onChange={e => setMonto(e.target.value)} />
+              </label>}
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={porDenominaciones} onChange={e => setPorDenominaciones(e.target.checked)} />
+                Contar por denominaciones
+              </label>
+              {porDenominaciones && <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {caja.denominaciones.map(valor => <label key={valor} className="rounded-lg border border-[var(--surface-border)] p-2 text-sm">
+                  {dinero(valor)}
+                  <input aria-label={'Cantidad de ' + dinero(valor)} type="number" min="0" max="100000" step="1" inputMode="numeric"
+                    className="input-dark mt-1" value={cantidades[valor] ?? ''}
+                    onChange={e => setCantidades({ ...cantidades, [valor]: e.target.value })} />
+                </label>)}
+              </div>}
+              <label className="block text-sm font-medium">
+                {diferencia ? 'Justificación de la diferencia (obligatoria)' : 'Observación (opcional)'}
+                <textarea className="input-dark mt-1" rows={2} maxLength={500} required={Boolean(diferencia)}
+                  value={nota} onChange={e => setNota(e.target.value)} />
+              </label>
+            </fieldset>
+          </>}
+          {error && <p role="alert" className="text-sm text-[color:var(--accent-warning-ui)]">{error}</p>}
+          <footer className="flex flex-wrap justify-end gap-2 border-t border-[var(--surface-border)] pt-3">
+            {revisando && <button type="button" className={boton} disabled={ocupado} onClick={() => setRevisando(false)}>Volver al conteo</button>}
+            <button type="button" className={boton} disabled={ocupado} onClick={() => dialogoArqueo.current.close()}>Cancelar</button>
+            {revisando
+              ? <button type="button" className={principal} disabled={!puedeConfirmar} onClick={guardar}>{ocupado ? 'Guardando…' : 'Confirmar y cerrar'}</button>
+              : <button type="submit" className={principal} disabled={!puedeConfirmar}>Revisar corte</button>}
+          </footer>
+        </form>
+      </dialog>}
     </section>
 
     <section className={panel} aria-label="Cortes de caja">
