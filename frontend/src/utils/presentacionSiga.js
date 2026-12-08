@@ -37,3 +37,15 @@ export function fechaDeFiltro(valor) {
   const dia = new Date(iso);
   return Number.isFinite(dia.getTime()) && dia.toISOString().slice(0, 10) === iso ? iso : null;
 }
+
+export function duracionTurno(apertura, fin) {
+  const inicio = Date.parse(apertura);
+  const minutos = Math.floor(((typeof fin === 'number' ? fin : Date.parse(fin)) - inicio) / 60000);
+  if (!Number.isFinite(minutos) || minutos < 0) return '—';
+  if (minutos === 0) return 'Menos de 1 min';
+  const dias = Math.floor(minutos / 1440);
+  const horas = Math.floor(minutos / 60) % 24;
+  const resto = minutos % 60;
+  const reloj = [horas && horas + ' h', resto && resto + ' min'].filter(Boolean).join(' ');
+  return [dias && dias + (dias === 1 ? ' día' : ' días'), reloj].filter(Boolean).join(', ');
+}

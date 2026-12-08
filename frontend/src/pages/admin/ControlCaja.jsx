@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import api from '../../hooks/useApi';
 import ExportarConsultaCobranza from './ExportarConsultaCobranza';
-import { dinero, fecha } from '../../utils/presentacionSiga';
+import { dinero, duracionTurno, fecha } from '../../utils/presentacionSiga';
 import { EstadoSiga } from '../../components/ControlesSiga';
 import { IconoSiga } from '../../components/IconoSiga';
 
@@ -60,12 +60,7 @@ function TiempoAbierto({ apertura, hasta }) {
     const intervalo = setInterval(() => setAhora(Date.now()), 1000 * 60);
     return () => clearInterval(intervalo);
   }, [hasta]);
-  const inicio = Date.parse(apertura);
-  if (!Number.isFinite(inicio)) return '—';
-  const minutos = Math.max(0, Math.floor(((hasta ? Date.parse(hasta) : ahora) - inicio) / 60000));
-  const dias = Math.floor(minutos / 1440);
-  const horas = Math.floor(minutos / 60) % 24;
-  return [dias && dias + ' d', horas && horas + ' h', (minutos % 60) + ' min'].filter(Boolean).join(' ');
+  return duracionTurno(apertura, hasta ?? ahora);
 }
 
 function AvisoEfectivoSinRespaldo() {
@@ -450,6 +445,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
                 disabled={ocupado} onClick={actualizarArqueo}><IconoSiga tipo="actualizar" />Actualizar resumen</button>
             </div>
           </header>
+          <p className={secundario}>Tiempo transcurrido · <TiempoAbierto apertura={turno.abierto_en} /></p>
           <ImportesArqueo esperado={arqueo.esperado_centavos} contado={contado} diferencia={diferencia} enCaptura />
           {sinRespaldo && <AvisoEfectivoSinRespaldo />}
           {resumenAnterior && <p role="alert" className={secundario}>El resumen cambió. Actualízalo y verifica el conteo antes de confirmar.</p>}
@@ -529,7 +525,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
       {!!cortes?.cortes.length && <div className="overflow-x-auto" role="region" aria-label="Historial de cortes" tabIndex={0}>
         <table className="w-full min-w-[56rem] text-left text-sm">
           <thead><tr>
-            {['Folio', 'Titular', 'Apertura', 'Cierre'].map(campo =>
+            {['Folio', 'Titular', 'Apertura', 'Cierre', 'Duración'].map(campo =>
               <th key={campo} scope="col" className="p-2">{campo}</th>)}
             {['Esperado', 'Contado', 'Diferencia'].map(campo =>
               <th key={campo} scope="col" className="p-2 text-right">{campo}</th>)}
@@ -541,6 +537,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
             <td className="p-2">{corte.cajero}</td>
             <td className="p-2">{fecha(corte.abierto_en)}</td>
             <td className="p-2">{fecha(corte.cerrado_en)}</td>
+            <td className="p-2">{duracionTurno(corte.abierto_en, corte.cerrado_en)}</td>
             <td className="whitespace-nowrap p-2 text-right tabular-nums">{importeArqueo(corte.historico_incompleto ? null : corte.esperado_centavos)}</td>
             <td className="whitespace-nowrap p-2 text-right tabular-nums">{importeArqueo(corte.contado_centavos)}</td>
             <td className="whitespace-nowrap p-2 text-right font-semibold tabular-nums">{importeArqueo(corte.historico_incompleto ? null : corte.diferencia_centavos, true)}</td>
@@ -558,7 +555,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
         return <div className="space-y-3 rounded-lg border border-[var(--surface-border)] p-3">
           <h3 className="font-semibold">Detalle de {corte.folio} · {corte.cajero}</h3>
           {corte.historico_incompleto && <p className={secundario}>Corte histórico sin resumen congelado. Algunos datos se reconstruyen desde los registros disponibles.</p>}
-          <p className={secundario}>{corte.departamento || area.nombre} · Apertura {fecha(corte.abierto_en)} · Cierre {fecha(corte.cerrado_en)}</p>
+          <p className={secundario}>{corte.departamento || area.nombre} · Apertura {fecha(corte.abierto_en)} · Cierre {fecha(corte.cerrado_en)} · Duración {duracionTurno(corte.abierto_en, corte.cerrado_en)}</p>
           {corte.periodo && <p className={secundario}>Periodo escolar {corte.periodo}</p>}
           <ImportesArqueo esperado={corte.historico_incompleto ? null : corte.esperado_centavos} contado={corte.contado_centavos}
             diferencia={corte.historico_incompleto ? null : corte.diferencia_centavos} />

@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from services.duracion_caja import formato_duracion_turno, minutos_turno
 from services.indicadores_cobranza import INDICADORES_DOCUMENTALES
 from services.recibo_cobranza import MEDIOS, MOTIVOS_CANCELACION
 from services.timezone import as_mx
@@ -69,7 +70,7 @@ def bandeja_operativa(resultados, devoluciones, estado):
 
 def cortes_operativos(cortes, filtros):
     columnas = {"folio": "Folio", "cajero": "Titular", "apertura": "Apertura", "cierre": "Cierre",
-                "esperado_centavos": "Efectivo esperado", "contado_centavos": "Efectivo contado",
+                "duracion": "Duración", "esperado_centavos": "Efectivo esperado", "contado_centavos": "Efectivo contado",
                 "diferencia_centavos": "Diferencia", "transferencias_centavos": "Transferencias vinculadas",
                 "resultado": "Resultado"}
     filas = []
@@ -80,7 +81,9 @@ def cortes_operativos(cortes, filtros):
         if corte.get("historico_incompleto"):
             resultado = "No registrado al cierre"
             corte = {**corte, "esperado_centavos": None, "diferencia_centavos": None, "transferencias_centavos": None}
+        minutos = minutos_turno(corte["abierto_en"], corte["cerrado_en"])
         filas.append({**{k: corte[k] for k in columnas if k in corte}, "apertura": marca(corte["abierto_en"]),
+                      "duracion": formato_duracion_turno(minutos), "duracion_minutos": minutos,
                       "cierre": marca(corte["cerrado_en"]), "resultado": resultado})
     return documento("Historial de cortes de caja", columnas, filas, filtros, [("Cortes consultados", len(filas), False)],
                      ["Las transferencias se muestran como información complementaria. Los cortes históricos identificados conservan la lectura disponible."])

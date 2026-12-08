@@ -4,11 +4,21 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Validación del importe de transferencias — 2026-12-08
+## [Preparado] — Duración de turnos de caja — 2026-12-08
+
+Caja abierta, arqueo, tarjetas y detalles de cierre, historial, PDF y reportes de cortes muestran días de 24 horas efectivas, horas y minutos. El formato omite unidades en cero y distingue menos de un minuto. Excel conserva apertura y cierre como fechas y agrega minutos enteros para cálculos junto con la duración legible.
+
+El turno no guarda un periodo escolar independiente. Se conserva el periodo histórico de los recibos cuando identifica uno único y la leyenda de ausencia de operaciones cuando corresponde, incluido el caso descrito de TC-000003. No se infiere un periodo desde la selección actual.
+
+Pasaron 291 pruebas de frontend, compilación Vite y pruebas dirigidas en backend aislado. Se verificaron las fechas y minutos numéricos de Excel, el periodo y la duración de los PDF sintéticos y el render de corte e historial. Sin migraciones ni cambios en reglas, cálculos monetarios o persistencia. Nivel 2 por las proyecciones de solo lectura del backend. Pendiente de revisión y autorización de publicación.
+
+---
+
+## [Publicado] — Validación del importe de transferencias — 2026-12-08
 
 Registro de pagos informa junto al campo si el importe está pendiente, es inválido, resulta insuficiente, tiene excedente o coincide. El resumen muestra la diferencia en centavos solo tras captar un importe válido. El excedente pide verificar la transferencia e informar a Finanzas cuando corresponda. Los importes distintos mantienen la confirmación bloqueada y el importe exacto conserva las demás validaciones.
 
-Pasaron las 279 pruebas de frontend y la compilación Vite. Chrome aislado comprobó veinte combinaciones en escritorio y móvil, ambos temas y un cambio de beneficio. Se verificó la comparación exacta y la validación de centavos del backend existente. Pendiente de revisión y autorización de publicación.
+Pasaron las 279 pruebas de frontend y la compilación Vite. Chrome aislado comprobó veinte combinaciones en escritorio y móvil, ambos temas y un cambio de beneficio. Se verificó la comparación exacta y la validación de centavos del backend existente. GitHub, LabControl y dazzling-trust quedaron en 5ba210b333df0e05d222f536fab742c7c691a3a9.
 
 ---
 

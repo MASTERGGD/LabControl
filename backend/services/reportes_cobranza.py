@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, or_
 
 from models.cobranza import ConceptoCobro, EventoCobranza, PagoServicio, TurnoCaja
+from services.duracion_caja import formato_duracion_turno, minutos_turno
 from services.indicadores_cobranza import INDICADORES_DOCUMENTALES
 from services.timezone import MEXICO_TZ, UTC, as_mx, today_mx
 
@@ -236,7 +237,9 @@ def reporte_cortes(consulta, inicio, fin, titular, serializar):
         oficial = bool(turno.corte_snapshot)
         valores = serializar(turno) if oficial else {"folio": f"TC-{turno.id:06d}", "contado_centavos": turno.contado_centavos}
         diferencia = valores["diferencia_centavos"] if oficial else None
+        minutos = minutos_turno(turno.abierto_en, turno.cerrado_en)
         filas.append({"id": turno.id, "folio": valores["folio"], "titular": turno.cajero,
+                      "duracion": formato_duracion_turno(minutos), "duracion_minutos": minutos,
                       "apertura": _marca(turno.abierto_en), "cierre": _marca(turno.cerrado_en),
                       "esperado_centavos": valores["esperado_centavos"] if oficial else None,
                       "contado_centavos": valores["contado_centavos"],
@@ -246,7 +249,7 @@ def reporte_cortes(consulta, inicio, fin, titular, serializar):
                       "resultado": ("Faltante" if diferencia < 0 else "Sobrante" if diferencia > 0 else "Caja cuadrada")
                       if oficial else "No registrado al cierre"})
     columnas = {"folio": "Folio", "titular": "Titular", "apertura": "Apertura", "cierre": "Cierre",
-                "esperado_centavos": "Efectivo esperado", "contado_centavos": "Efectivo contado",
+                "duracion": "Duración", "esperado_centavos": "Efectivo esperado", "contado_centavos": "Efectivo contado",
                 "faltante_centavos": "Faltante", "sobrante_centavos": "Sobrante",
                 "transferencias_centavos": "Transferencias vinculadas", "resultado": "Resultado"}
     indicadores = [{"etiqueta": "Cortes", "valor": len(filas), "moneda": False}]

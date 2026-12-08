@@ -41,6 +41,7 @@ test('la operadora consulta una caja nueva y sus movimientos sin perder acceso a
     expect(host.textContent).toContain('CJ-SINTETICO');
     await act(async () => boton('Realizar corte').click());
     expect(host.textContent).toContain('Arqueo y cierre de turno');
+    expect(host.querySelector('dialog').textContent).toContain('Tiempo transcurrido · Menos de 1 min');
   } finally {
     await act(async () => root.unmount());
     delete global.IS_REACT_ACT_ENVIRONMENT;
@@ -91,16 +92,18 @@ test('calcula el faltante y pide observación antes de cerrar', async () => {
     expect(api.post).toHaveBeenCalledWith('/cobranza/1/caja/7/cerrar', {
       esperado_centavos: 65000, version_corte: version, contado_centavos: 60000, nota: 'Diferencia durante el conteo',
     });
-    await act(async () => resolverCierre({ data: { ...turno, cerrado_en: turno.abierto_en, contado_centavos: 60000,
+    await act(async () => resolverCierre({ data: { ...turno, cerrado_en: new Date(Date.parse(turno.abierto_en) + 2175 * 60000).toISOString(), contado_centavos: 60000,
       diferencia_centavos: -5000 } }));
     const tarjeta = host.querySelector('[aria-labelledby="titulo-corte-guardado"]');
     expect(tarjeta.textContent).toContain('Corte guardado correctamente');
     expect(tarjeta.textContent).toContain('Faltante de efectivo');
+    expect(tarjeta.textContent).toContain('1 día, 12 h 15 min');
     expect(tarjeta.textContent).not.toContain('Caja cuadrada');
     expect(host.querySelector('table')).toBeNull();
     expect(host.textContent).not.toContain('Detalle de TC-000007');
     await act(async () => boton('Ver detalle completo').click());
     expect(host.textContent).toContain('Detalle de TC-000007');
+    expect(host.textContent).toContain('Duración 1 día, 12 h 15 min');
     expect(actualizar).toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());

@@ -52,6 +52,8 @@ def _secciones(reporte, excel=False):
         if clave not in reporte or (not reporte[clave] and clave != "filas"):
             continue
         columnas = {dimension: etiqueta} | DESGLOSE if dimension else reporte["columnas"]
+        if excel and "duracion" in columnas:
+            columnas = {**columnas, "duracion_minutos": "Duración (minutos)"}
         claves = tuple(columnas)
         valores = [tuple(_valor_exportado(k, f, excel) for k in claves) for f in reporte[clave]]
         yield titulo, list(columnas.values()), valores, [k.endswith("_centavos") for k in claves]

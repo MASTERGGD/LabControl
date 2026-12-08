@@ -8,6 +8,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from services.duracion_caja import formato_duracion_turno, minutos_turno
 from services.identidad_institucional import FINANZAS, LOGO, SISTEMA, UNIVERSIDAD
 from services.indicadores_cobranza import INDICADORES_DOCUMENTALES
 from services.recibo_cobranza import BORDE, SECUNDARIO, TEXTO, VERDE
@@ -34,18 +35,6 @@ def _fecha(valor):
 
 def _formatear_fecha(valor):
     return valor.strftime("%d/%m/%Y %H:%M h") if valor else "No registrado"
-
-
-def _duracion(apertura, cierre):
-    if not apertura or not cierre:
-        return "No registrada"
-    segundos = (cierre.astimezone(timezone.utc) - apertura.astimezone(timezone.utc)).total_seconds()
-    if segundos < 0:
-        return "No registrada"
-    minutos = int(segundos // 60)
-    dias, minutos = divmod(minutos, 1440)
-    horas, minutos = divmod(minutos, 60)
-    return (f"{dias} d " if dias else "") + f"{horas} h {minutos:02d} min"
 
 
 def _importe(centavos, *, con_signo=False):
@@ -137,7 +126,7 @@ def generar_corte_pdf(corte):
              dato("Departamento", corte.get("departamento") or "No registrado en el corte"),
              dato("Periodo escolar", periodo)],
             [dato("Apertura", _formatear_fecha(apertura)), dato("Cierre", _formatear_fecha(cierre)),
-             dato("Duración del turno", _duracion(apertura, cierre))],
+             dato("Duración del turno", formato_duracion_turno(minutos_turno(apertura, cierre)))],
         ], [ancho / 3] * 3, ("RIGHTPADDING", (0, 0), (1, -1), 10),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 6)),
         Spacer(1, 4),

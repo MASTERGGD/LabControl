@@ -9,7 +9,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { usePeriodo } from '../../context/PeriodoContext';
-import { dinero, fecha, fechaCorta, estiloNombre, estiloPrograma, fechaDeFiltro } from '../../utils/presentacionSiga';
+import { duracionTurno, dinero, fecha, fechaCorta, estiloNombre, estiloPrograma, fechaDeFiltro } from '../../utils/presentacionSiga';
 import { AutocompleteSiga, CampoBusquedaSiga, Coincidencia, EstadoSiga } from '../../components/ControlesSiga';
 import AdminLayout from '../../components/AdminLayout';
 import api from '../../hooks/useApi';
@@ -1604,7 +1604,7 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
       actualizar={consultarCaja} cerrar={() => setMostrarApertura(false)} />}
     {ultimoCorte && <PanelLateral titulo={'Último corte · ' + ultimoCorte.folio} cerrar={() => setUltimoCorte(null)}>
       <div className={panel}>
-        <p>Turno cerrado el {fecha(ultimoCorte.cerrado_en)}</p>
+        <p>Turno cerrado el {fecha(ultimoCorte.cerrado_en)} · Duración {duracionTurno(ultimoCorte.abierto_en, ultimoCorte.cerrado_en)}</p>
         <dl className="grid grid-cols-2 gap-2 text-sm">
           <dt>Efectivo esperado</dt><dd>{dinero(ultimoCorte.esperado_centavos)}</dd>
           <dt>Efectivo contado</dt><dd>{dinero(ultimoCorte.contado_centavos)}</dd>

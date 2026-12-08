@@ -4,18 +4,14 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ## Versión estable verificada · 8 de diciembre de 2026
 
-- GitHub en `codex/demo-railway`. LabControl y dazzling-trust activos en `aadb7612e6ddefd461d3c00eafd7fe8847fad569` tras el avance directo desde `b37de6a`.
-- La homologación distingue ingresos, folios y eventos por naturaleza. Los cortes históricos mantienen sus cifras y muestran la disponibilidad del desglose. Los cortes nuevos congelan el desglose en el JSON existente. La publicación prescindió de migraciones, cambios de configuración y permisos.
-- El respaldo previo de PostgreSQL y archivos persistentes superó el cotejo SHA-256, el cifrado autenticado y la restauración aislada. Incluyó TC-000002 y las operaciones registradas al momento de la captura. La revalidación previa a la promoción confirmó que la base y el volumen aún coincidían.
-- La portada, /health y /health/db respondieron HTTP 200. Con una sesión institucional se comprobó el acceso a Control de caja, el historial de cortes, el detalle histórico de TC-000002 y las descargas de PDF y Excel. Las comprobaciones fueron de consulta.
-- La corrección del respaldo y el diagnóstico SQL permanente se prepararon en `codex/documentar-respaldo-siga` (`9c4afab`). PostgreSQL en Railway informó 18.6. El diagnóstico verifica esquema, tipos y resolución de la consulta antes de capturar. La restauración aislada y el cotejo de vigencia continúan siendo obligatorios.
-- Siguiente incremento independiente desde el SHA activo: validación visual del importe transferido. Su publicación requiere autorización específica.
+- GitHub en `codex/demo-railway` y LabControl y dazzling-trust en `5ba210b333df0e05d222f536fab742c7c691a3a9`. Transferencias distingue pendiente, inválido, insuficiente, excedente y exacto. La homologación de indicadores sigue publicada.
+- La portada, /health y /health/db respondieron HTTP 200. El paquete publicado se probó con API sintética. El registro de la excepción de respaldo y la política formalizada se conservan en los commits documentales locales 83896a7 y a9716d3.
 
-## Candidata de validación de transferencias · 8 de diciembre de 2026
+## Candidata del formato de duración · 8 de diciembre de 2026
 
-- Rama `codex/transferencia-importe` desde el SHA publicado de indicadores. Pendiente de autorización para Railway.
-- Cobranza muestra estados y diferencia de transferencias junto a la captura y su resumen. La confirmación requiere coincidencia exacta en centavos y conserva los controles existentes. No se modificaron backend, persistencia ni configuración.
-- 279 pruebas Jest, compilación Vite y veinte comprobaciones de Chrome aislado con datos sintéticos. Los escenarios cubren faltantes y excedentes de un centavo, entradas inválidas y cambios de beneficio.
+- Rama `codex/duracion-caja` desde el SHA estable. El formato comparte criterios entre frontend, PDF y Excel. Excel incluye una columna numérica de minutos y conserva las fechas.
+- TC-000003 se reportó sin operaciones. El modelo de turno no tiene un vínculo propio con el periodo. El PDF usa el periodo histórico de los recibos asociado al corte cuando hay uno único y conserva la leyenda de ausencia cuando corresponde.
+- Pasaron 291 pruebas Jest, compilación Vite y las comprobaciones dirigidas de backend y documentos sintéticos. Nivel 2 debido al alcance de lectura de reportes y archivos. No hay migraciones, cambios de permisos, lógica monetaria ni persistencia. Publicación pendiente de autorización.
 
 ## Verificación anterior · 7 de diciembre de 2026
 

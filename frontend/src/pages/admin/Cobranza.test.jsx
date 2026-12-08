@@ -736,7 +736,7 @@ test('la supervisora abre caja en consulta y conserva el tabulador sin acciones 
     expect(indicadores).toMatchObject({ Titular: 'Operadora sintética', 'Folio de caja': 'TC-000007',
       'Efectivo esperado en caja': '$125.00', 'Cobros en efectivo': '$150.00',
       'Devoluciones en efectivo': '$25.00', 'Transferencias vinculadas': '$330.00' });
-    expect(indicadores['Tiempo transcurrido']).toMatch(/^1 d 2 h \d+ min$/);
+    expect(indicadores['Tiempo transcurrido']).toBe('1 día, 2 h 15 min');
     await act(async () => boton('Ver movimientos').click());
     expect(api.get).toHaveBeenCalledWith('/cobranza/1/caja/7/movimientos', { params: { exportable: true } });
     expect(host.textContent).toContain('Movimientos de TC-000007');
