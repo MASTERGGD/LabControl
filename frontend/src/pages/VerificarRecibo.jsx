@@ -30,6 +30,8 @@ export default function VerificarRecibo() {
   const actual = resultado?.codigo === codigo ? resultado : null;
   const invalido = !/^[A-Za-z0-9_-]{32}$/.test(codigo) || actual?.error === 404;
   const recibo = actual?.recibo;
+  const cancelado = recibo?.estado === 'Pago cancelado';
+  const tonoEstado = cancelado ? 'bg-[#f8e8e8] text-[#962335]' : 'bg-[#edf6f1] text-[#075b47]';
 
   const momento = recibo && new Date(recibo.fecha);
   const detalles = recibo && [
@@ -53,10 +55,10 @@ export default function VerificarRecibo() {
       {!invalido && !actual && <p role="status">Consultando el recibo…</p>}
       {recibo && <>
         <div className="space-y-2 text-center" role="status">
-          <span aria-hidden="true" className="mx-auto grid size-12 place-items-center rounded-full bg-[#edf6f1] text-2xl font-bold text-[#075b47]">✓</span>
+          <span aria-hidden="true" className={'mx-auto grid size-12 place-items-center rounded-full text-2xl font-bold ' + tonoEstado}>{cancelado ? '!' : '✓'}</span>
           <h1 className="text-xl font-bold text-[#075b47]">Recibo verificado</h1>
           <p className="text-sm text-[#435a53]">Comprobante localizado en SIGA UTECAN</p>
-          <p className="inline-block rounded-full bg-[#edf6f1] px-3 py-1 text-sm font-semibold text-[#075b47]">{recibo.estado}</p>
+          <p className={'inline-block rounded-full px-3 py-1 text-sm font-semibold ' + tonoEstado}>{recibo.estado}</p>
         </div>
         <div className="space-y-1 border-y border-[#ccdad4] py-4 text-center">
           <p className="text-xs font-semibold uppercase text-[#435a53]">Total pagado</p>

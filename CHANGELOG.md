@@ -4,6 +4,20 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Indicador de pago cancelado en la verificación QR — 2026-12-08
+
+La etiqueta «Pago cancelado» usaba el mismo verde que el pago registrado. La consulta pública ahora muestra fondo rojo claro, texto rojo oscuro y un signo de atención para el pago cancelado. Pasaron 279 pruebas de frontend y la compilación Vite. Sin cambios en API, datos ni código QR. Pendiente comprobar el paquete publicado.
+
+---
+
+## [Publicado] — PDF institucional e historial de cortes de caja — 2026-12-07
+
+LabControl y dazzling-trust quedaron activos en `94a324636360e4c7440ae54f3074e5d26cd1c758`. El PDF muestra duración y resultado del arqueo con importes históricos, y el historial comparte la presentación del diálogo. El aviso de efectivo sin respaldo conserva carácter informativo.
+
+Coincidieron las huellas SHA-256 del respaldo disponible. Portada y salud de API y PostgreSQL respondieron HTTP 200. Historial, PDF y preparación exigieron sesión. El paquete publicado pasó las comprobaciones de filtro, detalle y descarga en Chrome con una API sintética. Queda la comprobación autenticada con un corte existente. Sin migraciones ni operaciones financieras de verificación. [Continuidad](docs/CONTINUIDAD_SIGA.md#versión-estable-verificada--7-de-diciembre-de-2026)
+
+---
+
 ## [Preparado] — PDF institucional e historial de cortes de caja — 2026-12-07
 
 El PDF individual destaca folio, duración, esperado, contado, diferencia y resultado. Organiza integración, operaciones complementarias, denominaciones, notas y firmas. Conserva los importes del cierre y solo presenta el aviso de efectivo sin respaldo cuando existe evidencia suficiente. El historial y su detalle reutilizan colores, texto y signos del arqueo, con una descarga identificada por folio.
