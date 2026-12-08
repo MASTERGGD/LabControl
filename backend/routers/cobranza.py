@@ -24,6 +24,7 @@ from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
 from services.auditoria import registrar as auditar, Recurso
 from services.corte_cobranza import generar_corte_pdf, sin_respaldo_efectivo
+from services.indicadores_cobranza import documentales_del_corte, indicadores_documentales
 from services.exportar_consultas_cobranza import (
     bandeja_operativa, beneficios_operativos, cortes_operativos, historial_operativo, movimientos_operativos,
     tabulador_operativo,
@@ -492,9 +493,10 @@ def _ingresos_historial(db, filas):
         _suma(case((PagoServicio.reaplicado.is_(True), PagoServicio.importe_centavos), else_=0)),
     ).one()
     # Los filtros seleccionan folios por emisión. Sus devoluciones se leen a la fecha de consulta.
-    devuelto_efectivo, devuelto_banco = db.query(
+    devuelto_efectivo, devuelto_banco, devoluciones_ejecutadas = db.query(
         _suma(case((EventoCobranza.tipo == "DEVOLUCION", EventoCobranza.importe_centavos), else_=0)),
         _suma(case((EventoCobranza.tipo == "DEVOLUCION_BANCARIA", EventoCobranza.importe_centavos), else_=0)),
+        func.count(EventoCobranza.id),
     ).filter(
         EventoCobranza.tipo.in_(("DEVOLUCION", "DEVOLUCION_BANCARIA")),
         EventoCobranza.pago_id.in_(filas.with_entities(PagoServicio.id).statement),
@@ -506,7 +508,7 @@ def _ingresos_historial(db, filas):
         "operaciones_efectivo": numero_efectivo, "operaciones_transferencia": numero_transferencias,
         "bruto_centavos": bruto, "devuelto_centavos": devuelto, "neto_centavos": bruto - devuelto,
         "devuelto_efectivo_centavos": devuelto_efectivo, "devuelto_transferencias_centavos": devuelto_banco,
-        "reaplicados_centavos": reaplicados,
+        "reaplicados_centavos": reaplicados, "devoluciones_ejecutadas": devoluciones_ejecutadas,
     }
 
 
@@ -1025,6 +1027,11 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
     cobrados = cantidad - exenciones
     promedio = (2 * total + cobrados) // (2 * cobrados) if cobrados else 0
     resumen = {"importe_centavos": total, "cantidad": cantidad, "promedio_centavos": promedio}
+    documentales = indicadores_documentales(filas)
+    documentales["rectificaciones"] = filas.with_entities(func.count(case((or_(
+        (PagoServicio.medio == "EFECTIVO") & _recepcion_rectificada("EFECTIVO"),
+        (PagoServicio.medio == "TRANSFERENCIA") & _recepcion_rectificada("TRANSFERENCIA"),
+    ), 1)))).scalar()
     beneficios = {"exenciones": exenciones, "descuento_centavos": descuentos, "tarifa_centavos": total + descuentos}
     vigencia = {"ingresos_centavos": importe_vigente, "cancelados_centavos": importe_cancelado,
                 "cancelaciones": numero_cancelado, "devoluciones_pendientes_centavos": pendiente,
@@ -1045,7 +1052,7 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
                        "Caja vinculada": ("Sin turno" if turno == 0 else f"TC-{turno:06d}") if turno is not None else None,
                        "Búsqueda": "Término de búsqueda aplicado" if termino else None}
         todos = filas.order_by(PagoServicio.creado_en.desc(), PagoServicio.id.desc()).all()
-        doc = historial_operativo(todos, filtros_doc, ingresos, resumen, beneficios, vigencia)
+        doc = historial_operativo(todos, filtros_doc, ingresos, resumen, documentales)
         version = _exportar_operacion(exportacion, "historial", doc, db, usuario, dep_id, departamental)
         if exportacion.formato:
             return version
@@ -1067,6 +1074,7 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
         "recibos": [_recibo(p) for p in pagos], "siguiente": siguiente,
         "pagina": pagina, "paginas": paginas, "opciones": opciones,
         "version_consulta": version,
+        "documentales": documentales,
         "facultades": _facultades_pago(db, usuario, dep_id),
         "alcance_departamental": departamental,
         "conceptos": [{"id": id_, "nombre": nombre} for id_, nombre in conceptos],
@@ -1185,29 +1193,35 @@ def _fecha_utc(valor):
 
 def _serializar_turno(db, turno):
     if turno.corte_snapshot:
-        return turno.corte_snapshot["resumen"]
-    efectivo, cantidad, transferencias, descuentos, exenciones = db.query(
-        _suma(_importe_recibido("EFECTIVO")), func.count(PagoServicio.id),
-        _suma(_importe_recibido("TRANSFERENCIA", turno.cerrado_en)),
-        func.coalesce(func.sum(PagoServicio.beneficio["descuento_centavos"].as_integer()), 0),
-        func.count(case((PagoServicio.medio == "EXENTO", 1))),
-    ).filter(PagoServicio.turno_id == turno.id).one()
+        snapshot = turno.corte_snapshot
+        movimientos = snapshot.get("movimientos", {})
+        resumen = {**snapshot["resumen"], "documentales": documentales_del_corte(snapshot)}
+        for clave, lista in (("rectificaciones", "rectificaciones"), ("devoluciones_ejecutadas", "devoluciones")):
+            if lista in movimientos:
+                resumen.setdefault(clave, len(movimientos[lista]))
+        return resumen
     if turno.cerrado_en:
         cobros, recibos = turno.cobros_corte_centavos, turno.recibos_corte
+        transferencias = descuentos = exenciones = devoluciones = esperado = None
     else:
-        cobros, recibos = efectivo, cantidad
-    devoluciones = db.query(func.coalesce(func.sum(EventoCobranza.importe_centavos), 0)).filter(
-        EventoCobranza.turno_id == turno.id, EventoCobranza.tipo == "DEVOLUCION").scalar()
-    esperado = turno.fondo_centavos + cobros - devoluciones
+        cobros, recibos, transferencias, descuentos, exenciones = db.query(
+            _suma(_importe_recibido("EFECTIVO")), func.count(PagoServicio.id),
+            _suma(_importe_recibido("TRANSFERENCIA")),
+            _suma(PagoServicio.beneficio["descuento_centavos"].as_integer()),
+            func.count(case((PagoServicio.medio == "EXENTO", 1))),
+        ).filter(PagoServicio.turno_id == turno.id).one()
+        devoluciones = db.query(_suma(EventoCobranza.importe_centavos)).filter(
+            EventoCobranza.turno_id == turno.id, EventoCobranza.tipo == "DEVOLUCION").scalar()
+        esperado = turno.fondo_centavos + cobros - devoluciones
     return {
         "id": turno.id, "folio": f"TC-{turno.id:06d}", "cajero": turno.cajero,
         "abierto_en": _fecha_utc(turno.abierto_en), "cerrado_en": _fecha_utc(turno.cerrado_en),
         "fondo_centavos": turno.fondo_centavos, "cobros_centavos": cobros, "recibos": recibos,
         "devoluciones_centavos": devoluciones,
         "transferencias_centavos": transferencias, "descuentos_centavos": descuentos, "exenciones": exenciones,
-        "ingresos_centavos": cobros + transferencias,
+        "ingresos_centavos": cobros + transferencias if transferencias is not None else None,
         "esperado_centavos": esperado, "contado_centavos": turno.contado_centavos,
-        "diferencia_centavos": turno.contado_centavos - esperado if turno.cerrado_en else None,
+        "diferencia_centavos": None,
         "nota_apertura": turno.nota_apertura, "nota_corte": turno.nota_corte,
         "denominaciones": turno.denominaciones,
         "historico_incompleto": bool(turno.cerrado_en),
@@ -1252,13 +1266,7 @@ def cortes_caja(dep_id: int, respuesta: Response, antes: int | None = Query(None
     if titular:
         consulta = consulta.filter(func.lower(TurnoCaja.cajero).contains(titular.strip().lower(), autoescape=True))
     if resultado:
-        devuelto = db.query(func.coalesce(func.sum(EventoCobranza.importe_centavos), 0)).filter(
-            EventoCobranza.turno_id == TurnoCaja.id, EventoCobranza.tipo == "DEVOLUCION",
-        ).correlate(TurnoCaja).scalar_subquery()
-        diferencia = func.coalesce(
-            cast(TurnoCaja.corte_snapshot["resumen"]["diferencia_centavos"].as_string(), BigInteger),
-            TurnoCaja.contado_centavos - TurnoCaja.fondo_centavos - TurnoCaja.cobros_corte_centavos + devuelto,
-        )
+        diferencia = cast(TurnoCaja.corte_snapshot["resumen"]["diferencia_centavos"].as_string(), BigInteger)
         consulta = consulta.filter({"cuadrada": diferencia == 0, "faltante": diferencia < 0, "sobrante": diferencia > 0}[resultado])
     consulta = consulta.order_by(TurnoCaja.id.desc())
     respuesta.headers["Cache-Control"] = "no-store"
@@ -1365,13 +1373,17 @@ def _movimientos_corte(db, turno_id, recibos):
 
 def _composicion_corte(db, turno):
     resumen = _serializar_turno(db, turno)
-    pagos = db.query(PagoServicio).filter_by(turno_id=turno.id).order_by(PagoServicio.id.desc()).all()
+    consulta_pagos = db.query(PagoServicio).filter_by(turno_id=turno.id)
+    pagos = consulta_pagos.order_by(PagoServicio.id.desc()).all()
     campos = ("id", "folio", "fecha", "concepto", "medio", "importe_centavos", "estado", "periodo")
     recibos = [{campo: recibo[campo] for campo in campos} for recibo in map(_recibo, pagos)]
     movimientos = _movimientos_corte(db, turno.id, recibos)
     periodos = {pago.periodo for pago in pagos if pago.periodo}
     resumen.update(
         departamento=db.get(Departamento, turno.departamento_id).nombre,
+        documentales=indicadores_documentales(consulta_pagos),
+        rectificaciones=len(movimientos["rectificaciones"]),
+        devoluciones_ejecutadas=len(movimientos["devoluciones"]),
         periodo=next(iter(periodos)) if len(periodos) == 1 and all(p.periodo for p in pagos) else None,
         rectificaciones_efectivo_centavos=sum(e["importe_centavos"] for e in movimientos["rectificaciones"] if e["medio"] == "EFECTIVO"),
         cantidad_movimientos=sum(len(filas) for filas in movimientos.values()),

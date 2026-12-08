@@ -9,6 +9,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from services.identidad_institucional import FINANZAS, LOGO, SISTEMA, UNIVERSIDAD
+from services.indicadores_cobranza import INDICADORES_DOCUMENTALES
 from services.recibo_cobranza import BORDE, SECUNDARIO, TEXTO, VERDE
 from services.timezone import as_mx
 
@@ -168,20 +169,39 @@ def generar_corte_pdf(corte):
             parrafo("La diferencia declarada, por sí sola, no constituye un ingreso registrado por Cobranza."),
         ])]
 
+    documentales = corte.get("documentales", {})
     ancho_tabla = (ancho - 16) / 2
     historia += [Spacer(1, 11), tabla([
         [integracion("Integración del efectivo", [
             ("Fondo inicial", _importe(corte.get("fondo_centavos"))),
             ("Cobros en efectivo", _importe(corte.get("cobros_centavos"))),
             ("Devoluciones en efectivo", _importe(None if historico else corte.get("devoluciones_centavos"))),
-            ("Rectificaciones de recepción (informativo)", _importe(corte.get("rectificaciones_efectivo_centavos"))),
+            ("Importe con recepción rectificada (efectivo)", _importe(corte.get("rectificaciones_efectivo_centavos"))),
         ], ancho_tabla), "", integracion("Operaciones complementarias", [
             ("Transferencias vinculadas", _importe(None if historico else corte.get("transferencias_centavos"))),
-            ("Recibos exentos", "No registrado" if historico else corte.get("exenciones", "No registrado")),
-            ("Recibos vinculados", corte.get("recibos", "No registrado")),
-            ("Recibos y movimientos asociados", corte.get("cantidad_movimientos", "No registrado")),
+            *([] if documentales else [
+                ("Recibos exentos", "No registrado al cierre" if historico else corte.get("exenciones", "No registrado al cierre")),
+                ("Recibos vinculados", corte.get("recibos", "No registrado al cierre")),
+            ]),
+            ("Rectificaciones de recepción", corte.get("rectificaciones", "No registrado al cierre")),
+            ("Devoluciones físicas ejecutadas", corte.get("devoluciones_ejecutadas", "No registrado al cierre")),
+            ("Recibos y eventos asociados", corte.get("cantidad_movimientos", "No registrado al cierre")),
         ], ancho_tabla)],
     ], [ancho_tabla, 16, ancho_tabla])]
+    if documentales:
+        filas_documentales = []
+        for clave, nombre in INDICADORES_DOCUMENTALES.items():
+            cantidad = documentales.get(clave)
+            valor_documental = "No registrado al cierre" if cantidad is None else (
+                _importe(cantidad) if clave.endswith("_centavos") else cantidad
+            )
+            filas_documentales.append((nombre, valor_documental))
+        historia += [Spacer(1, 8), parrafo("Composición documental al cierre", seccion), tabla([
+            [integracion("Folios", filas_documentales[:4], ancho_tabla), "",
+             integracion("Exenciones, reaplicaciones y descuentos", filas_documentales[4:], ancho_tabla)],
+        ], [ancho_tabla, 16, ancho_tabla])]
+    else:
+        historia += [Spacer(1, 7), parrafo("Desglose documental: No registrado al cierre.", etiqueta)]
     if corte.get("denominaciones") is not None:
         denominaciones = corte["denominaciones"]
         cantidades = (" | ".join(f"{cantidad} × {_importe(int(denominacion))}"

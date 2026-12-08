@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from services.indicadores_cobranza import INDICADORES_DOCUMENTALES
 from services.recibo_cobranza import MEDIOS, MOTIVOS_CANCELACION
 from services.timezone import as_mx
 
@@ -21,7 +22,7 @@ def documento(titulo, columnas, filas, filtros, indicadores=(), notas=()):
             "notas": list(notas)}
 
 
-def historial_operativo(pagos, filtros, ingresos, resumen, beneficios, vigencia):
+def historial_operativo(pagos, filtros, ingresos, resumen, documentales):
     columnas = {"fecha": "Fecha de emisión", "folio": "Folio", "concepto": "Concepto", "area": "Área registrada",
                 "periodo": "Periodo escolar", "usuario": "Usuario", "medio": "Método", "turno": "Caja vinculada",
                 "importe_centavos": "Importe documental", "descuento_centavos": "Descuento",
@@ -36,12 +37,13 @@ def historial_operativo(pagos, filtros, ingresos, resumen, beneficios, vigencia)
               ("Devoluciones ejecutadas", "devuelto_centavos"), ("Ingresos netos", "neto_centavos")]
     return documento("Historial de pagos", columnas, filas, filtros,
                      [(titulo, ingresos[clave], True) for titulo, clave in claves] + [
-                         ("Recibos emitidos", resumen["cantidad"], False), ("Importe documental", resumen["importe_centavos"], True),
-                         ("Recibos cancelados", vigencia["cancelaciones"], False),
-                         ("Servicios cubiertos", beneficios["exenciones"], False),
-                         ("Descuentos documentados", beneficios["descuento_centavos"], True),
+                         ("Importe documental", resumen["importe_centavos"], True),
+                         *((nombre, documentales[k], k.endswith("_centavos"))
+                           for k, nombre in INDICADORES_DOCUMENTALES.items()),
+                         ("Recibos con recepción rectificada", documentales["rectificaciones"], False),
+                         ("Eventos de devolución ejecutada", ingresos["devoluciones_ejecutadas"], False),
                      ], ["La fecha filtra los recibos emitidos. Las devoluciones corresponden a esos recibos al consultar.",
-                         "Los importes documentales incluyen recibos corregidos. Los ingresos excluyen la duplicación por reaplicación."])
+                         "Los importes documentales incluyen recibos corregidos. Los descuentos por estado se cuentan en el recibo original. Las reaplicaciones no duplican ingresos ni descuentos."])
 
 
 def bandeja_operativa(resultados, devoluciones, estado):
@@ -73,9 +75,11 @@ def cortes_operativos(cortes, filtros):
     filas = []
     for corte in cortes:
         diferencia = corte["diferencia_centavos"]
-        resultado = "Faltante" if diferencia < 0 else "Sobrante" if diferencia > 0 else "Caja cuadrada"
+        resultado = "No registrado al cierre" if diferencia is None else (
+            "Faltante" if diferencia < 0 else "Sobrante" if diferencia > 0 else "Caja cuadrada")
         if corte.get("historico_incompleto"):
-            resultado += " · Histórico sin resumen congelado"
+            resultado = "No registrado al cierre"
+            corte = {**corte, "esperado_centavos": None, "diferencia_centavos": None, "transferencias_centavos": None}
         filas.append({**{k: corte[k] for k in columnas if k in corte}, "apertura": marca(corte["abierto_en"]),
                       "cierre": marca(corte["cerrado_en"]), "resultado": resultado})
     return documento("Historial de cortes de caja", columnas, filas, filtros, [("Cortes consultados", len(filas), False)],
@@ -101,7 +105,9 @@ def movimientos_operativos(turno, movimientos, al_cierre):
     return documento("Consulta de movimientos de caja", columnas, filas,
                      {"Folio de caja": turno["folio"], "Titular": turno["cajero"], "Vista": vista},
                      [(etiqueta, turno[clave], True) for etiqueta, clave in claves] +
-                     [("Recibos vinculados", len(movimientos["recibos"]), False)],
+                     [("Recibos vinculados", len(movimientos["recibos"]), False),
+                      ("Rectificaciones de recepción", len(movimientos["rectificaciones"]), False),
+                      ("Devoluciones en efectivo ejecutadas", len(movimientos["devoluciones"]), False)],
                      ["Consulta operativa. No sustituye el comprobante oficial del corte.",
                       "La lista conserva recibos y eventos por separado. Los importes de sus filas no se totalizan como efectivo físico."])
 

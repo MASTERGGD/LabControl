@@ -747,3 +747,130 @@ def test_cobros_y_devoluciones_concurrentes_conservan_corte(caja_pg):
     assert (historial["bruto_centavos"], historial["devuelto_centavos"], historial["neto_centavos"]) == (
         82500, 27500, 55000,
     )
+
+
+def test_homologacion_documental_congela_el_corte_y_reconcilia_exportaciones(caja_pg, tmp_path):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    client, ruta, area, caja, _, admin, _, concepto = caja_pg
+    identidad = _para(caja)
+    turno_id = _abrir(client, ruta, caja).json()["id"]
+    sesion = client.app.dependency_overrides[get_db]
+    ahora = datetime.now(timezone.utc)
+
+    # Siete folios sintéticos: normal, transferencia, exento, pendiente con descuento,
+    # rectificado con descuento, devuelto y reaplicado con copia documental del descuento.
+    casos = [
+        ("EFECTIVO", "REGISTRADO", 100000, None, False),
+        ("TRANSFERENCIA", "REGISTRADO", 80000, None, False),
+        ("EXENTO", "REGISTRADO", 0, 25000, False),
+        ("EFECTIVO", "CANCELACION_PENDIENTE", 20000, 5000, False),
+        ("EFECTIVO", "CANCELADO", 30000, 30000, False),
+        ("EFECTIVO", "CANCELADO", 10000, None, False),
+        ("EFECTIVO", "REGISTRADO", 100000, 30000, True),
+    ]
+    with closing(sesion()) as sesiones:
+        db = next(sesiones)
+        pagos = [
+            PagoServicio(departamento_id=area, turno_id=turno_id, operacion=str(uuid4()), concepto_id=concepto,
+                         matricula=f"SINT-{i}", alumno="Persona de prueba", periodo="PRUEBA", concepto="Servicio de prueba",
+                         cajero_id=caja, cajero="Caja", importe_centavos=importe, recibido_centavos=importe,
+                         medio=medio, estado=estado, reaplicado=reaplicado, creado_en=ahora,
+                         beneficio={"nombre": "Beneficio de prueba", "descuento_centavos": descuento,
+                                    "tarifa_centavos": importe + descuento} if descuento is not None else None)
+            for i, (medio, estado, importe, descuento, reaplicado) in enumerate(casos)
+        ]
+        db.add_all(pagos)
+        db.flush()
+        primer_id = pagos[0].id
+        rectificado_id = pagos[4].id
+        db.add_all([
+            EventoCobranza(pago_id=rectificado_id, tipo="RECTIFICACION", usuario="Admin", nota="Sin recepción",
+                           fecha=ahora, importe_centavos=30000),
+            EventoCobranza(pago_id=pagos[5].id, tipo="DEVOLUCION", usuario="Admin", nota="Devolución de prueba",
+                           fecha=ahora, turno_id=turno_id, importe_centavos=10000),
+        ])
+        db.commit()
+
+    consulta = client.get(ruta + "/pagos", headers=identidad, params={"exportable": True})
+    assert consulta.status_code == 200, consulta.text
+    datos = consulta.json()
+    assert datos["documentales"] == {"emitidos": 7, "vigentes": 5, "cancelados": 2, "pendientes": 1,
+                                     "exentos": 1, "reaplicaciones": 1, "descuento_vigente_centavos": 30000,
+                                     "descuento_cancelado_centavos": 30000, "rectificaciones": 1}
+    assert datos["ingresos"]["bruto_centavos"] == 210000
+    assert datos["ingresos"]["neto_centavos"] == 200000
+    assert datos["ingresos"]["devoluciones_ejecutadas"] == 1
+
+    tc_prueba = client.get(ruta + "/pagos", headers=identidad, params={"q": f"CJ-{rectificado_id:08d}"}).json()
+    assert tc_prueba["documentales"]["emitidos"] == tc_prueba["documentales"]["rectificaciones"] == 1
+    assert tc_prueba["documentales"]["descuento_cancelado_centavos"] == 30000
+    assert tc_prueba["documentales"]["descuento_vigente_centavos"] == tc_prueba["ingresos"]["bruto_centavos"] == 0
+
+    for formato, extension in (("excel", "xlsx"), ("pdf", "pdf")):
+        exportado = client.get(ruta + "/pagos", headers=identidad,
+                               params={"formato": formato, "version": datos["version_consulta"]})
+        assert exportado.status_code == 200, exportado.text
+        (tmp_path / f"historial-indicadores.{extension}").write_bytes(exportado.content)
+        if formato == "excel":
+            libro = load_workbook(BytesIO(exportado.content), read_only=True)
+            indicadores = dict(list(libro["Indicadores"].values)[1:])
+            assert indicadores["Recibos vigentes"] == datos["documentales"]["vigentes"]
+            assert indicadores["Descuentos en recibos cancelados"] == datos["documentales"]["descuento_cancelado_centavos"] / 100
+            assert indicadores["Ingresos netos"] == datos["ingresos"]["neto_centavos"] / 100
+            libro.close()
+
+    beneficios = client.get(ruta + "/reportes", headers=_para(admin), params={"vista": "beneficios", "rango": "hoy"}).json()
+    totales = {i["etiqueta"]: i["valor"] for i in beneficios["indicadores"]}
+    assert totales["Descuentos en recibos vigentes"] == 30000
+    assert totales["Descuentos en recibos cancelados"] == 30000
+
+    base = f"{ruta}/caja/{turno_id}"
+    preparado = client.get(base + "/preparar-corte", headers=identidad).json()
+    assert preparado["esperado_centavos"] == 120000
+    assert preparado["cantidad_movimientos"] == 9
+    respuesta = client.post(base + "/cerrar", headers=identidad, json={
+        "esperado_centavos": 120000, "contado_centavos": 120000, "version_corte": preparado["version_corte"],
+    })
+    assert respuesta.status_code == 200, respuesta.text
+    corte = respuesta.json()
+    assert corte["documentales"]["emitidos"] == 7
+    assert corte["rectificaciones"] == corte["devoluciones_ejecutadas"] == 1
+
+    with closing(sesion()) as sesiones:
+        db = next(sesiones)
+        db.get(PagoServicio, primer_id).estado = "CANCELADO"
+        # Un cierre anterior con composición pero sin importe de descuento por folio.
+        historico = TurnoCaja(departamento_id=area, cajero_id=caja, cajero="Caja", operacion=str(uuid4()),
+                             abierto_en=ahora, cerrado_en=ahora, fondo_centavos=0, contado_centavos=0,
+                             corte_snapshot={"resumen": {**corte, "id": 999, "folio": "TC-000999",
+                                                        "recibos": 1, "documentales": None},
+                                             "movimientos": {"recibos": [{"id": rectificado_id, "estado": "CANCELADO"}]}})
+        historico.corte_snapshot["resumen"].pop("documentales")
+        sin_snapshot = TurnoCaja(departamento_id=area, cajero_id=caja, cajero="Caja",
+                                 operacion=str(uuid4()), abierto_en=ahora, cerrado_en=ahora,
+                                 fondo_centavos=0, contado_centavos=100, cobros_corte_centavos=0,
+                                 recibos_corte=0)
+        db.add_all([historico, sin_snapshot])
+        db.commit()
+        historico_id = historico.id
+        sin_snapshot_id = sin_snapshot.id
+    historial = client.get(ruta + "/caja/cortes", headers=identidad).json()["cortes"]
+    assert next(c for c in historial if c["id"] == turno_id) == corte
+    doc_historico = next(c for c in historial if c["folio"] == "TC-000999")["documentales"]
+    assert doc_historico["emitidos"] == doc_historico["cancelados"] == 1
+    assert "descuento_cancelado_centavos" not in doc_historico
+    antiguo = next(c for c in historial if c["id"] == sin_snapshot_id)
+    assert antiguo["contado_centavos"] == 100
+    assert antiguo["esperado_centavos"] is antiguo["diferencia_centavos"] is None
+    cuadrados = client.get(ruta + "/caja/cortes", headers=identidad, params={"resultado": "cuadrada"}).json()
+    assert sin_snapshot_id not in {c["id"] for c in cuadrados["cortes"]}
+
+    pdf = client.get(base + "/corte.pdf", headers=identidad)
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    (tmp_path / "corte-indicadores.pdf").write_bytes(pdf.content)
+    legado = client.get(f"{ruta}/caja/{historico_id}/corte.pdf", headers=identidad)
+    assert legado.status_code == 200
+    (tmp_path / "corte-indicadores-legado.pdf").write_bytes(legado.content)

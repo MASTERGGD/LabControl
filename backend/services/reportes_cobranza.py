@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, or_
 
 from models.cobranza import ConceptoCobro, EventoCobranza, PagoServicio, TurnoCaja
+from services.indicadores_cobranza import INDICADORES_DOCUMENTALES
 from services.timezone import MEXICO_TZ, UTC, as_mx, today_mx
 
 
@@ -25,7 +26,9 @@ DEVOLUCIONES = {"DEVOLUCION", "DEVOLUCION_BANCARIA"}
 CIFRAS = {"bruto_centavos": "Ingresos brutos recibidos", "efectivo_centavos": "Efectivo recibido",
           "transferencias_centavos": "Ingresos por transferencias registradas", "tarjeta_centavos": "Tarjeta recibida",
           "devuelto_centavos": "Devoluciones ejecutadas", "neto_centavos": "Ingresos netos",
-          "recibos": "Recibos emitidos", "cancelados": "Recibos cancelados", "exentos": "Recibos exentos"}
+          "recibos": "Recibos emitidos", "vigentes": "Recibos vigentes", "cancelados": "Recibos cancelados",
+          "pendientes": "Vigentes con cancelación pendiente", "exentos": "Recibos exentos",
+          "reaplicaciones": "Recibos por reaplicación"}
 AGRUPADO = {"recibos": "Recibos", "original_centavos": "Importe original conocido",
             "sin_importe_original": "Original no registrado", "descuento_centavos": "Descuentos",
             "efectivo_centavos": "Efectivo", "transferencias_centavos": "Transferencias registradas",
@@ -133,6 +136,9 @@ def operaciones_reporte(filas, vista, inicio, fin, importe_recibido, existe_even
             ultima_id = pago.id
             total["recibos"] += 1
             total["cancelados"] += pago.estado == "CANCELADO"
+            total["vigentes"] += pago.estado != "CANCELADO"
+            total["pendientes"] += pago.estado == "CANCELACION_PENDIENTE"
+            total["reaplicaciones"] += bool(pago.reaplicado)
             total["exentos"] += pago.medio == "EXENTO"
             dia = _dia(pago.creado_en)
             for cifras in (total, dias[dia], medios[pago.medio]):
@@ -187,7 +193,7 @@ def operaciones_reporte(filas, vista, inicio, fin, importe_recibido, existe_even
         }[vista]
         valores = AGRUPADO if vista != "beneficios" else {
             "recibos": "Aplicaciones", "estudiantes": "Estudiantes distintos", "original_centavos": "Tarifa histórica",
-            "sin_importe_original": "Tarifa no registrada", "descuento_centavos": "Descuento",
+            "sin_importe_original": "Tarifa no registrada", "descuento_centavos": "Descuento documentado",
             "bruto_centavos": "Efectivamente recibido", "exentos": "Servicios cubiertos",
         }
         columnas = dimensiones | valores
@@ -199,9 +205,18 @@ def operaciones_reporte(filas, vista, inicio, fin, importe_recibido, existe_even
     elif vista == "beneficios":
         cifras = [(valores[k], sum(f[k] for f in datos), k.endswith("_centavos"))
                   for k in ("recibos", "original_centavos", "descuento_centavos", "bruto_centavos", "exentos")]
-        cifras.append(("Estudiantes distintos", len(set().union(*estudiantes.values())), False))
+        cifras += [
+            (INDICADORES_DOCUMENTALES["descuento_vigente_centavos"],
+             sum(f["descuento_centavos"] for f in datos if f["estado"] != "CANCELADO"), True),
+            (INDICADORES_DOCUMENTALES["descuento_cancelado_centavos"],
+             sum(f["descuento_centavos"] for f in datos if f["estado"] == "CANCELADO"), True),
+            ("Estudiantes distintos", len(set().union(*estudiantes.values())), False),
+        ]
     else:
         cifras = [(etiqueta, total[k], k.endswith("_centavos")) for k, etiqueta in CIFRAS.items()]
+        if vista == "resumen":
+            cifras += [("Rectificaciones de recepción", cuentas_eventos["RECTIFICACION"], False),
+                       ("Eventos de devolución ejecutada", sum(cuentas_eventos[tipo] for tipo in DEVOLUCIONES), False)]
     return {"columnas": columnas, "filas": datos, "opciones": opciones,
             "indicadores": [{"etiqueta": etiqueta, "valor": valor, "moneda": moneda} for etiqueta, valor, moneda in cifras],
             "serie": [{"fecha": dia, **{k: valores[k] for k in ("bruto_centavos", "devuelto_centavos", "neto_centavos")}}
@@ -229,12 +244,12 @@ def reporte_cortes(consulta, inicio, fin, titular, serializar):
                       "sobrante_centavos": max(diferencia, 0) if oficial else None,
                       "transferencias_centavos": valores["transferencias_centavos"] if oficial else None,
                       "resultado": ("Faltante" if diferencia < 0 else "Sobrante" if diferencia > 0 else "Caja cuadrada")
-                      if oficial else "Corte histórico sin resumen congelado"})
+                      if oficial else "No registrado al cierre"})
     columnas = {"folio": "Folio", "titular": "Titular", "apertura": "Apertura", "cierre": "Cierre",
                 "esperado_centavos": "Efectivo esperado", "contado_centavos": "Efectivo contado",
                 "faltante_centavos": "Faltante", "sobrante_centavos": "Sobrante",
                 "transferencias_centavos": "Transferencias vinculadas", "resultado": "Resultado"}
     indicadores = [{"etiqueta": "Cortes", "valor": len(filas), "moneda": False}]
-    indicadores.extend({"etiqueta": columnas[k], "valor": sum(f[k] or 0 for f in filas), "moneda": True}
-                       for k in ("faltante_centavos", "sobrante_centavos"))
+    indicadores.extend({"etiqueta": columnas[k], "valor": sum(f[k] for f in filas if f[k] is not None), "moneda": True}
+                       for k in ("faltante_centavos", "sobrante_centavos") if any(f[k] is not None for f in filas))
     return {"columnas": columnas, "filas": filas, "indicadores": indicadores, "opciones": {"titular": titulares}}

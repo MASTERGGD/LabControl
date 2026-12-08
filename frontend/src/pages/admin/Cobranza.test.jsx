@@ -556,13 +556,13 @@ test('los filtros rápidos conservan el resumen y la lista al cerrar el detalle'
     await act(async () => boton('Más filtros').click());
     expect(avanzados.hidden).toBe(false);
     await act(async () => boton('Más filtros').click());
-    expect(host.textContent).toContain('Descuentos vigentes');
+    expect(host.textContent).toContain('Descuentos en recibos vigentes');
     expect(host.textContent).toContain('$275.00');
     expect(host.textContent).toContain('$225.00');
     expect(host.textContent).toContain('Devoluciones ejecutadas');
     expect(host.textContent).not.toContain('$4,650.00');
     expect([...host.querySelectorAll('h3')].map(el => el.textContent)).toEqual([
-      'Ingresos recibidos', 'Recibos vigentes', 'Becas y descuentos', 'Cancelaciones',
+      'Ingresos brutos recibidos', 'Recibos emitidos', 'Descuentos en recibos vigentes', 'Recibos cancelados',
     ]);
     await act(async () => boton('Solo cancelados').click());
     expect(api.get).toHaveBeenLastCalledWith('/cobranza/1/pagos', {
@@ -719,7 +719,7 @@ test('la supervisora abre caja en consulta y conserva el tabulador sin acciones 
     const indicadores = Object.fromEntries([...host.querySelectorAll('dt')].map(dt => [dt.textContent, dt.nextElementSibling.textContent]));
     expect(indicadores).toMatchObject({ Titular: 'Operadora sintética', 'Folio de caja': 'TC-000007',
       'Efectivo esperado en caja': '$125.00', 'Cobros en efectivo': '$150.00',
-      'Devoluciones en efectivo': '$25.00', 'Transferencias vinculadas': '$330.00', 'Operaciones registradas': '2' });
+      'Devoluciones en efectivo': '$25.00', 'Transferencias vinculadas': '$330.00' });
     expect(indicadores['Tiempo transcurrido']).toMatch(/^1 d 2 h \d+ min$/);
     await act(async () => boton('Ver movimientos').click());
     expect(api.get).toHaveBeenCalledWith('/cobranza/1/caja/7/movimientos', { params: { exportable: true } });

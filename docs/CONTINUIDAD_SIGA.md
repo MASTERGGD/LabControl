@@ -4,16 +4,18 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ## Versión estable verificada · 8 de diciembre de 2026
 
-- GitHub en `codex/demo-railway` y Railway en `0c51422b1d598434f9a9dd5bf837d3dec021ea38` para LabControl y dazzling-trust. La página pública del recibo distingue el pago cancelado en rojo y el registrado en verde. Sin cambios en el QR, la API o los datos.
-- Pasaron 279 pruebas de frontend y la compilación. Se verificaron las huellas del respaldo disponible, los dos colores en Chrome con el paquete publicado y las rutas de salud HTTP 200. La comprobación en Chrome usó recibos sintéticos.
-- El código del incremento está integrado. Queda pendiente la comprobación autenticada del PDF de corte registrada en la publicación anterior.
+- GitHub en `codex/demo-railway` y Railway en `b37de6aa0eec237f0af31732f725bd7bdfa3fcf9`. LabControl y dazzling-trust en línea, sin operaciones de despliegue pendientes. [LabControl](https://railway.com/project/e77b354d-48ca-4f3c-92fb-b6e07b3b90cf/service/a4d63e50-ade1-469e-8f0a-d9734cdd1a47?id=ebc03e65-cd36-4160-b420-f11675f46147) · [dazzling-trust](https://railway.com/project/e77b354d-48ca-4f3c-92fb-b6e07b3b90cf/service/74842978-91ab-4556-947f-ace14beb53e7?id=ac04f9f9-0e2c-457d-86dd-1c1b0a0fdf11)
+- La confirmación del cierre muestra folio, resultado y descarga principal. Luego de recargar, la API proporciona el último corte. Los filtros, el historial y el detalle siguen disponibles a solicitud.
+- Pasaron 279 pruebas Jest, compilación y cinco escenarios sintéticos de Chrome. Coincidieron las dos huellas SHA-256 del respaldo institucional del 6 de diciembre, previamente ensayado. El incremento es de interfaz y la reversión de aplicación recupera `0c51422`.
+- Portada, `/health` y `/health/db` respondieron HTTP 200. Cobranza y Control de caja exigieron sesión. Con la sesión institucional de operación se consultó el detalle de TC-000002 y se confirmó la descarga del PDF en Edge. La verificación no generó operaciones financieras.
+- No hay migraciones, cambios de permisos ni cambios de configuración. El trabajo previo queda preservado en sus ramas originales. Siguiente actividad: revisión institucional de la propuesta de indicadores y del [diagnóstico existente](cobranza/DIAGNOSTICO_INDICADORES_CORTE.md) antes de implementar cambios de presentación o de semántica.
 
-## Candidata posterior al cierre de caja · 8 de diciembre de 2026
+## Candidata de homologación de indicadores · 8 de diciembre de 2026
 
-- `codex/post-cierre-caja` parte de `0c51422b1d598434f9a9dd5bf837d3dec021ea38`, confirmado en GitHub y en LabControl y dazzling-trust. El trabajo previo se preservó en sus árboles originales.
-- El estado recién cerrado se basa en la respuesta de confirmación y se mantiene en memoria en Control de caja. El último corte consultable tras una recarga viene de la API. El éxito de guardado se distingue del resultado de arqueo. Se preservan filtros, exportaciones, permisos, reglas monetarias y PDF.
-- Validado con 279 pruebas Jest, compilación y cinco escenarios Chrome con API sintética. El [diagnóstico de indicadores](cobranza/DIAGNOSTICO_INDICADORES_CORTE.md) revisó el código sin consultar ni alterar registros institucionales.
-- Siguiente actividad: esperar autorización. Antes de promover, verificar el SHA activo y el respaldo disponible. Después comprobar los dos servicios y una consulta con corte existente. La reversión de aplicación vuelve a `0c51422`.
+- Rama `codex/indicadores-cobranza` aislada desde `b37de6aa0eec237f0af31732f725bd7bdfa3fcf9`, confirmado en GitHub, LabControl y dazzling-trust. Los trabajos locales previos se preservaron en sus árboles originales.
+- Descuentos documentales por vigencia, folios por estado, eventos e ingresos distinguidos en Cobranza. La caja prioriza cifras financieras. Los cierres nuevos congelan el desglose en el JSON existente y los anteriores conservan la evidencia disponible.
+- 279 pruebas de frontend, compilación y 39 pruebas de backend en PostgreSQL 18.7 y SQLite aislados. Comparación de PDF y Excel y comprobación de escritorio y móvil con datos sintéticos. [Diccionario, inconsistencias y comparativo](cobranza/DICCIONARIO_INDICADORES_COBRANZA.md)
+- Siguiente actividad: revisión y autorización de publicación. Antes de promover, revalidar base, respaldo y ventana de operación. Coordinar backend y frontend. Un arqueo preparado con una versión anterior requiere actualizarse al cambiar la composición versionada. Reversión de código a `b37de6a` y conservación de los cortes ya guardados. Sin migraciones.
 
 ## Verificación anterior · 7 de diciembre de 2026
 

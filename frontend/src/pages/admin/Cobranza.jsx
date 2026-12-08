@@ -915,7 +915,7 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
     }
     const { data } = await api.get(base + '/pagos', { params: { ...params, pagina, por_pagina: tamano, exportable: true } });
     setExportacionHistorial({ filtros: params, version: data.version_consulta });
-    setResumenHistorial({ ...(data.resumen ?? resumenVacio), beneficios: data.beneficios, ingresos: data.ingresos, vigencia: data.vigencia });
+    setResumenHistorial({ ...(data.resumen ?? resumenVacio), beneficios: data.beneficios, ingresos: data.ingresos, vigencia: data.vigencia, documentales: data.documentales });
     setFiltrosAplicados(criterios);
     setHistorial(data.recibos);
     setFacultades(data.facultades ?? {});
@@ -1409,7 +1409,7 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
           filtros={exportacionHistorial?.filtros} version={exportacionHistorial?.version} deshabilitado={ocupado} />
       </header>
       {resumenHistorial && <Indicadores compacto filas={[
-        ['pago', 'Ingresos recibidos', resumenHistorial.ingresos ? dinero(resumenHistorial.ingresos.bruto_centavos) : '—', [
+        ['pago', 'Ingresos brutos recibidos', resumenHistorial.ingresos ? dinero(resumenHistorial.ingresos.bruto_centavos) : '—', [
           ['Efectivo', dinero(resumenHistorial.ingresos?.efectivo_centavos ?? 0)],
           ['Transferencia', dinero(resumenHistorial.ingresos?.transferencias_centavos ?? 0)],
           ...(resumenHistorial.ingresos?.tarjeta_centavos ? [['Tarjeta', dinero(resumenHistorial.ingresos.tarjeta_centavos)]] : []),
@@ -1418,17 +1418,24 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
             ['Ingreso neto', dinero(resumenHistorial.ingresos.neto_centavos)],
           ] : []),
         ]],
-        ['servicio', 'Recibos vigentes', resumenHistorial.vigencia?.operaciones ?? resumenHistorial.cantidad, [
-          ['Exenciones vigentes', resumenHistorial.vigencia?.exenciones ?? resumenHistorial.beneficios?.exenciones ?? 0],
+        ['servicio', 'Recibos emitidos', resumenHistorial.documentales?.emitidos ?? resumenHistorial.cantidad, [
+          ['Recibos vigentes', resumenHistorial.documentales?.vigentes ?? resumenHistorial.vigencia?.operaciones ?? '—'],
+          ['Vigentes con cancelación pendiente', resumenHistorial.documentales?.pendientes ?? '—'],
+          ['Recibos exentos', resumenHistorial.documentales?.exentos ?? '—'],
+          ['Recibos por reaplicación', resumenHistorial.documentales?.reaplicaciones ?? '—'],
           ...(resumenHistorial.vigencia?.ingresos_centavos != null ?
             [['Importe en recibos vigentes', dinero(resumenHistorial.vigencia.ingresos_centavos)]] : []),
           ...(resumenHistorial.ingresos?.reaplicados_centavos ?
             [['Saldo reaplicado en los folios filtrados', dinero(resumenHistorial.ingresos.reaplicados_centavos)]] : []),
         ]],
-        ['total', 'Becas y descuentos', dinero(resumenHistorial.vigencia?.descuentos_centavos ?? resumenHistorial.beneficios?.descuento_centavos ?? 0), [
-          ['Descuentos vigentes', ''],
+        ['total', 'Descuentos en recibos vigentes', resumenHistorial.documentales
+          ? dinero(resumenHistorial.documentales.descuento_vigente_centavos) : '—', [
+          ['Descuentos en recibos cancelados', resumenHistorial.documentales
+            ? dinero(resumenHistorial.documentales.descuento_cancelado_centavos) : '—'],
         ]],
-        ['servicio', 'Cancelaciones', resumenHistorial.vigencia?.cancelaciones ?? 0, [
+        ['servicio', 'Recibos cancelados', resumenHistorial.documentales?.cancelados ?? resumenHistorial.vigencia?.cancelaciones ?? 0, [
+          ['Recibos con recepción rectificada', resumenHistorial.documentales?.rectificaciones ?? '—'],
+          ['Eventos de devolución ejecutada', resumenHistorial.ingresos?.devoluciones_ejecutadas ?? '—'],
           ['Importe cancelado', dinero(resumenHistorial.vigencia?.cancelados_centavos ?? 0)],
           ...(resumenHistorial.vigencia?.devoluciones_pendientes_centavos > 0 ?
             [['Devoluciones pendientes', dinero(resumenHistorial.vigencia.devoluciones_pendientes_centavos)]] : []),
@@ -1442,7 +1449,7 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
       <p className="text-xs text-[color:var(--text-secondary)]">
         {hayFiltrosAplicados ? 'Indicadores de todos los recibos que coinciden con los filtros aplicados.' :
           'Indicadores de todos los recibos del historial disponible.'}
-        {' Las devoluciones ejecutadas corresponden a esos folios y pueden haberse realizado en otra fecha o turno.'}
+        {' Los filtros de fecha seleccionan folios por emisión. Las devoluciones de esos folios pueden haberse ejecutado en otra fecha o turno.'}
         {controlCaja && ' Los movimientos físicos se consultan en Control de caja.'}
       </p>
       <div className="flex flex-wrap gap-2" aria-label="Filtros rápidos de fecha">

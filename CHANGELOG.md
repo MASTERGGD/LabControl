@@ -4,11 +4,19 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Confirmación posterior al cierre de caja — 2026-12-08
+## [Preparado] — Homologación de indicadores de Cobranza — 2026-12-08
+
+Control de caja prioriza efectivo, devoluciones, transferencias vinculadas e ingresos brutos. El desglose identifica folios únicos por estado, pendientes dentro de vigentes, rectificaciones, devoluciones ejecutadas y reaplicaciones. Los descuentos se presentan por estado del folio original. Historial, Reportes y sus documentos distinguen las fechas de emisión, eventos y cierre.
+
+Los nuevos cortes congelan el desglose en la composición existente. Los históricos conservan sus cifras acreditadas y señalan la información faltante. Pasaron 279 pruebas de frontend, compilación y 39 pruebas de backend con PostgreSQL 18.7 y SQLite aislados. Se validaron la reproducción sintética de TC-000002, Excel, PDF y Chrome. Sin migraciones, cambios de permisos ni datos institucionales. Pendiente autorización para publicar. [Diccionario y comparativo](docs/cobranza/DICCIONARIO_INDICADORES_COBRANZA.md)
+
+---
+
+## [Publicado] — Confirmación posterior al cierre de caja — 2026-12-08
 
 El corte recién guardado muestra folio, titular, cierre, duración y arqueo. La descarga PDF tiene prioridad. Historial y detalle quedan disponibles a solicitud y, tras recargar, el último PDF se recupera del estado de caja devuelto por la API. La confirmación de guardado se distingue del resultado financiero y conserva el aviso informativo de efectivo sin respaldo.
 
-Pasaron 279 pruebas de frontend y compilación Vite. Chrome con API sintética comprobó cinco casos de arqueo en escritorio y móvil, ambos temas, descarga, movimientos, recarga, apertura y supervisión. Jest comprobó error de comunicación y protección ante doble confirmación. El diagnóstico de indicadores es de solo lectura. Pendiente autorización para publicar. [Diagnóstico](docs/cobranza/DIAGNOSTICO_INDICADORES_CORTE.md)
+Pasaron 279 pruebas de frontend y compilación Vite. Chrome con API sintética comprobó cinco casos de arqueo en escritorio y móvil, ambos temas, descarga, movimientos, recarga, apertura y supervisión. Jest comprobó error de comunicación y protección ante doble confirmación. El diagnóstico de indicadores es de solo lectura. LabControl y dazzling-trust quedaron activos en `b37de6aa0eec237f0af31732f725bd7bdfa3fcf9`. La portada, API y PostgreSQL respondieron HTTP 200. En una sesión institucional se consultó el último corte existente TC-000002 y se comprobó la descarga de su PDF, sin generar operaciones financieras. [Diagnóstico](docs/cobranza/DIAGNOSTICO_INDICADORES_CORTE.md)
 
 ---
 

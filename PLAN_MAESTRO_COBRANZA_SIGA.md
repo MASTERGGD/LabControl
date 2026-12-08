@@ -226,3 +226,9 @@ El primer incremento propuesto reúne las etapas 1 y 2 y deja pendiente la Etapa
 El primer incremento ya tiene candidata local, rama `codex/cobranza-release-01`, con código `9bfea1b42600c05bf08939266c51255b3b8a6e8e` sobre `d6a139fa6c8aa7e1bd86415f9ab0bda8a6e8c4ac`. La comprobación concurrente se ejecutó en PostgreSQL 18.7 aislado. Quedan la transición institucional, el respaldo restaurable y la autorización de promoción. [Candidata de publicación 01](docs/cobranza/CANDIDATA_PUBLICACION_01.md)
 
 La metodología incremental se aplica a todo SIGA. Cada funcionalidad parte de una base estable recién verificada, se aísla en una rama o worktree y se integra con un commit identificable solo después de probar la candidata exacta. Al autorizar una promoción se registran las versiones reales de los dos servicios y su reversión. El siguiente trabajo parte de la nueva base estable, con puntos de integración antes de acumular etapas. [Continuidad de SIGA](docs/CONTINUIDAD_SIGA.md)
+
+## Homologación financiera y documental · 8 de diciembre de 2026
+
+La candidata independiente parte de `b37de6a` y conserva la confirmación posterior al cierre. Efectivo y bruto recibido permanecen al frente de la caja. El desglose separa folios, rectificaciones, devoluciones, reaplicaciones y descuentos por estado. Las cifras acreditadas de cortes históricos se conservan y se distingue la ausencia de evidencia.
+
+Se contrastaron los contratos de caja, Historial, Reportes, movimientos, PDF y Excel. Pasaron 279 pruebas de frontend, 39 de backend y la validación sintética en Chrome. Queda la autorización para promover, la revalidación de la base y el respaldo y la verificación institucional no destructiva tras la publicación. [Diccionario y validación](docs/cobranza/DICCIONARIO_INDICADORES_COBRANZA.md)

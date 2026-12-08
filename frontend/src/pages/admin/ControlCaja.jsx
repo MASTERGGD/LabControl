@@ -89,19 +89,44 @@ function Metricas({ turno, activo = false }) {
       <p className={secundario}>Efectivo físico · Excluye transferencias</p>
     </div>}
     {[
-      ['Fondo inicial', dinero(turno.fondo_centavos)],
-      ['Cobros en efectivo', dinero(turno.cobros_centavos)],
-      ...(activo ? [['Devoluciones en efectivo', dinero(turno.devoluciones_centavos ?? 0)]] : []),
-      [activo ? 'Transferencias vinculadas' : 'Transferencias registradas', dinero(turno.transferencias_centavos ?? 0)],
-      ['Descuentos otorgados', dinero(turno.descuentos_centavos ?? 0)],
-      ['Servicios cubiertos', turno.exenciones ?? 0],
-      ['Ingresos recibidos del turno', dinero(turno.ingresos_centavos ?? turno.cobros_centavos)],
-      ...(!activo && turno.devoluciones_centavos ? [['Devoluciones del turno', dinero(turno.devoluciones_centavos)]] : []),
-      [activo ? 'Operaciones registradas' : 'Recibos emitidos', turno.recibos],
+      ['Fondo inicial', importeArqueo(turno.fondo_centavos)],
+      ['Cobros en efectivo', importeArqueo(turno.cobros_centavos)],
+      ['Devoluciones en efectivo', importeArqueo(turno.historico_incompleto ? null : turno.devoluciones_centavos)],
+      ['Transferencias vinculadas', importeArqueo(turno.historico_incompleto ? null : turno.transferencias_centavos)],
+      ['Ingresos brutos recibidos del turno', importeArqueo(turno.historico_incompleto ? null : turno.ingresos_centavos)],
     ].map(([nombre, valor]) => <div key={nombre} className="rounded-xl border border-[var(--surface-border)] bg-emerald-500/5 p-3">
       <dt className={secundario}>{nombre}</dt><dd className="text-lg font-semibold tabular-nums">{valor}</dd>
     </div>)}
   </dl>;
+}
+
+function IndicadoresDocumentalesCorte({ corte }) {
+  const doc = corte.documentales ?? {};
+  const importeAlCierre = valor => valor == null ? 'No registrado al cierre' : dinero(valor);
+  return <details className="rounded-lg border border-[var(--surface-border)] p-3">
+    <summary className="cursor-pointer font-semibold">Composición documental y movimientos</summary>
+    <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {[
+        ['Recibos emitidos', doc.emitidos ?? corte.recibos],
+        ['Recibos vigentes', doc.vigentes],
+        ['Recibos cancelados', doc.cancelados],
+        ['Vigentes con cancelación pendiente', doc.pendientes],
+        ['Recibos exentos', doc.exentos],
+        ['Recibos por reaplicación', doc.reaplicaciones],
+        ['Descuentos en recibos vigentes', importeAlCierre(doc.descuento_vigente_centavos)],
+        ['Descuentos en recibos cancelados', importeAlCierre(doc.descuento_cancelado_centavos)],
+        ['Rectificaciones de recepción', corte.rectificaciones],
+        ['Devoluciones en efectivo ejecutadas', corte.devoluciones_ejecutadas],
+        ['Importe con recepción rectificada (efectivo)', importeAlCierre(corte.rectificaciones_efectivo_centavos)],
+        ['Recibos y eventos asociados', corte.cantidad_movimientos],
+        ...(doc.descuento_vigente_centavos == null && corte.descuentos_centavos != null
+          ? [['Descuento documental total al cierre', importeAlCierre(corte.descuentos_centavos)]] : []),
+      ].map(([nombre, valor]) => <div key={nombre}>
+        <dt className={secundario}>{nombre}</dt><dd className="text-sm font-medium">{valor ?? 'No registrado al cierre'}</dd>
+      </div>)}
+    </dl>
+    <p className={secundario + ' mt-3'}>La cancelación pendiente forma parte de los recibos vigentes. El total de registros asociados reúne recibos y eventos de rectificación o devolución física.</p>
+  </details>;
 }
 
 export function AperturaCaja({ base, area, caja, responsable, actualizar, cerrar }) {
@@ -516,10 +541,10 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
             <td className="p-2">{corte.cajero}</td>
             <td className="p-2">{fecha(corte.abierto_en)}</td>
             <td className="p-2">{fecha(corte.cerrado_en)}</td>
-            <td className="whitespace-nowrap p-2 text-right tabular-nums">{importeArqueo(corte.esperado_centavos)}</td>
+            <td className="whitespace-nowrap p-2 text-right tabular-nums">{importeArqueo(corte.historico_incompleto ? null : corte.esperado_centavos)}</td>
             <td className="whitespace-nowrap p-2 text-right tabular-nums">{importeArqueo(corte.contado_centavos)}</td>
-            <td className="whitespace-nowrap p-2 text-right font-semibold tabular-nums">{importeArqueo(corte.diferencia_centavos, true)}</td>
-            <td className="p-2"><ResultadoArqueo diferencia={corte.diferencia_centavos} /></td>
+            <td className="whitespace-nowrap p-2 text-right font-semibold tabular-nums">{importeArqueo(corte.historico_incompleto ? null : corte.diferencia_centavos, true)}</td>
+            <td className="p-2"><ResultadoArqueo diferencia={corte.historico_incompleto ? null : corte.diferencia_centavos} /></td>
             <td className="space-x-2 whitespace-nowrap p-2">
               <button type="button" className={boton} aria-label={'Detalle de ' + corte.folio} onClick={() => setDetalleCorte(corte)}>Detalle</button>
               <button type="button" className={boton} disabled={ocupado} aria-label={'Descargar PDF de ' + corte.folio}
@@ -535,9 +560,10 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
           {corte.historico_incompleto && <p className={secundario}>Corte histórico sin resumen congelado. Algunos datos se reconstruyen desde los registros disponibles.</p>}
           <p className={secundario}>{corte.departamento || area.nombre} · Apertura {fecha(corte.abierto_en)} · Cierre {fecha(corte.cerrado_en)}</p>
           {corte.periodo && <p className={secundario}>Periodo escolar {corte.periodo}</p>}
-          <ImportesArqueo esperado={corte.esperado_centavos} contado={corte.contado_centavos} diferencia={corte.diferencia_centavos} />
+          <ImportesArqueo esperado={corte.historico_incompleto ? null : corte.esperado_centavos} contado={corte.contado_centavos}
+            diferencia={corte.historico_incompleto ? null : corte.diferencia_centavos} />
           <Metricas turno={corte} />
-          {corte.cantidad_movimientos != null && <p className={secundario}>Rectificaciones de recepción en efectivo {dinero(corte.rectificaciones_efectivo_centavos)} · {corte.cantidad_movimientos} recibos y movimientos asociados</p>}
+          <IndicadoresDocumentalesCorte corte={corte} />
           {corte.nota_apertura && <p className={secundario}>Apertura · {corte.nota_apertura}</p>}
           {corte.nota_corte && <p className={secundario}>Corte · {corte.nota_corte}</p>}
           {corte.denominaciones && <p className={secundario}>{Object.entries(corte.denominaciones).map(([valor, cantidad]) => cantidad + ' × ' + dinero(Number(valor))).join(' · ') || 'Sin billetes ni monedas'}</p>}
