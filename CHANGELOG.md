@@ -4,9 +4,17 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Indicador de pago cancelado en la verificación QR — 2026-12-08
+## [Preparado] — Confirmación posterior al cierre de caja — 2026-12-08
 
-La etiqueta «Pago cancelado» usaba el mismo verde que el pago registrado. La consulta pública ahora muestra fondo rojo claro, texto rojo oscuro y un signo de atención para el pago cancelado. Pasaron 279 pruebas de frontend y la compilación Vite. Sin cambios en API, datos ni código QR. Pendiente comprobar el paquete publicado.
+El corte recién guardado muestra folio, titular, cierre, duración y arqueo. La descarga PDF tiene prioridad. Historial y detalle quedan disponibles a solicitud y, tras recargar, el último PDF se recupera del estado de caja devuelto por la API. La confirmación de guardado se distingue del resultado financiero y conserva el aviso informativo de efectivo sin respaldo.
+
+Pasaron 279 pruebas de frontend y compilación Vite. Chrome con API sintética comprobó cinco casos de arqueo en escritorio y móvil, ambos temas, descarga, movimientos, recarga, apertura y supervisión. Jest comprobó error de comunicación y protección ante doble confirmación. El diagnóstico de indicadores es de solo lectura. Pendiente autorización para publicar. [Diagnóstico](docs/cobranza/DIAGNOSTICO_INDICADORES_CORTE.md)
+
+---
+
+## [Publicado] — Indicador de pago cancelado en la verificación QR — 2026-12-08
+
+La etiqueta «Pago cancelado» usaba el mismo verde que el pago registrado. La consulta pública ahora muestra fondo rojo claro, texto rojo oscuro y un signo de atención para el pago cancelado. Pasaron 279 pruebas de frontend y la compilación Vite. Sin cambios en API, datos ni código QR. LabControl y dazzling-trust quedaron activos en `0c51422b1d598434f9a9dd5bf837d3dec021ea38`. Chrome confirmó rojo para el pago cancelado y verde para el pago registrado en el paquete publicado con respuestas sintéticas. La API y PostgreSQL respondieron HTTP 200.
 
 ---
 

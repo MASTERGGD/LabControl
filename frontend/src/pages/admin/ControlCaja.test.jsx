@@ -58,7 +58,8 @@ test('calcula el faltante y pide observación antes de cerrar', async () => {
   api.get.mockResolvedValueOnce({ data: { ...turno, version_corte: version, preparado_en: turno.abierto_en,
     rectificaciones_efectivo_centavos: 0, cantidad_movimientos: 1 } });
   let resolverCierre;
-  api.post.mockImplementation(() => new Promise(resolve => { resolverCierre = resolve; }));
+  api.post.mockRejectedValueOnce(new Error('sin conexión'))
+    .mockImplementation(() => new Promise(resolve => { resolverCierre = resolve; }));
   const boton = texto => [...host.querySelectorAll('button')].find(b => b.textContent === texto);
   const escribir = (elemento, texto) => {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(elemento), 'value').set.call(elemento, texto);
@@ -78,16 +79,28 @@ test('calcula el faltante y pide observación antes de cerrar', async () => {
     await act(async () => dialogo.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     expect(api.post).not.toHaveBeenCalled();
     expect(dialogo.textContent).toContain('Confirmar cierre de caja');
+    await act(async () => boton('Confirmar cierre con diferencia').click());
+    expect(dialogo.textContent).toContain('No se pudo completar la operación');
+    expect(host.textContent).not.toContain('Corte guardado correctamente');
     await act(async () => {
       const confirmar = boton('Confirmar cierre con diferencia');
       confirmar.click();
       confirmar.click();
     });
-    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post).toHaveBeenCalledTimes(2);
     expect(api.post).toHaveBeenCalledWith('/cobranza/1/caja/7/cerrar', {
       esperado_centavos: 65000, version_corte: version, contado_centavos: 60000, nota: 'Diferencia durante el conteo',
     });
-    await act(async () => resolverCierre({ data: turno }));
+    await act(async () => resolverCierre({ data: { ...turno, cerrado_en: turno.abierto_en, contado_centavos: 60000,
+      diferencia_centavos: -5000 } }));
+    const tarjeta = host.querySelector('[aria-labelledby="titulo-corte-guardado"]');
+    expect(tarjeta.textContent).toContain('Corte guardado correctamente');
+    expect(tarjeta.textContent).toContain('Faltante de efectivo');
+    expect(tarjeta.textContent).not.toContain('Caja cuadrada');
+    expect(host.querySelector('table')).toBeNull();
+    expect(host.textContent).not.toContain('Detalle de TC-000007');
+    await act(async () => boton('Ver detalle completo').click());
+    expect(host.textContent).toContain('Detalle de TC-000007');
     expect(actualizar).toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());

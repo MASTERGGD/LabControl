@@ -68,6 +68,13 @@ function TiempoAbierto({ apertura, hasta }) {
   return [dias && dias + ' d', horas && horas + ' h', (minutos % 60) + ' min'].filter(Boolean).join(' ');
 }
 
+function AvisoEfectivoSinRespaldo() {
+  return <aside role="note" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3">
+            <p className="font-semibold text-[color:var(--accent-warning-ui)]">Efectivo sin respaldo registrado</p>
+            <p className={secundario + ' mt-1'}>No hay movimientos de efectivo que respalden el importe capturado. Verifica el conteo o informa a Finanzas.</p>
+          </aside>;
+}
+
 function ModoSupervision() {
   return <p className={secundario + ' inline-flex items-center gap-1.5'}>
     <IconoSiga tipo="candado" />Modo de supervisión · Solo consulta
@@ -171,13 +178,15 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
   const [errorCortes, setErrorCortes] = useState('');
   const [movimientos, setMovimientos] = useState(null);
   const [error, setError] = useState('');
-  const [confirmacion, setConfirmacion] = useState('');
+  const [cierreReciente, setCierreReciente] = useState(null);
+  const tituloCierre = useRef(null);
   const [ocupado, setOcupado] = useState(false);
   const enCurso = useRef(false);
   const [arqueo, setArqueo] = useState(null);
-  const turno = caja?.turno;
+  const turno = cierreReciente && caja?.turno?.id === cierreReciente.id ? null : caja?.turno;
   const puedeOperar = area.puede_operar !== false;
   const observado = turno || caja?.turno_departamental;
+  const mostrarCierre = Boolean(puedeOperar && cierreReciente && !observado && !caja?.ocupada);
   const conteoPorDenominaciones = Object.entries(cantidades).filter(([, valor]) => valor !== '');
   const cantidadesValidas = conteoPorDenominaciones.length > 0 && conteoPorDenominaciones.every(([, valor]) => {
     const cantidad = Number(valor);
@@ -210,6 +219,11 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
   useEffect(() => {
     if (arqueo && !mostrarArqueo) setArqueo(null);
   }, [arqueo, mostrarArqueo]);
+
+  useEffect(() => {
+    if (mostrarCierre) tituloCierre.current?.focus();
+    if (observado || caja?.ocupada) setCierreReciente(null);
+  }, [mostrarCierre, observado, caja?.ocupada]);
 
   const ejecutar = async tarea => {
     if (enCurso.current) return;
@@ -279,7 +293,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
     setPorDenominaciones(false);
     setRevisando(false);
     setRequiereActualizar(false);
-    setConfirmacion('');
+    setCierreReciente(null);
     setArqueo(data);
   });
 
@@ -306,9 +320,10 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
           : { contado_centavos: contado }),
       });
       setArqueo(null);
-      setConfirmacion('Corte ' + data.folio + ' guardado. Turno cerrado.');
-      setCortes({ cortes: [data], siguiente: null, filtros: {} });
-      setDetalleCorte(data);
+      setCierreReciente({ ...data, avisoSinRespaldo: sinRespaldo });
+      setCortes(null);
+      setDetalleCorte(null);
+      setMovimientos(null);
       await actualizar();
     });
   };
@@ -328,10 +343,10 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
         </div>
         <div className="flex max-w-full flex-col gap-1 sm:ml-auto sm:items-end">
           <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-            {errorCaja ? <EstadoSiga tono="pendiente">Estado sin confirmar</EstadoSiga> : (
+            {mostrarCierre && !errorCaja ? null : errorCaja ? <EstadoSiga tono="pendiente">Estado sin confirmar</EstadoSiga> : (
               <EstadoSiga tono={observado ? 'ok' : caja.ocupada ? 'pendiente' : 'neutro'}>
                 {turno ? 'Caja abierta · Mi turno' : observado ? 'Caja abierta' : caja.ocupada ? 'Caja ocupada por otro usuario'
-                  : !puedeOperar ? 'Sin caja abierta' : caja.ultimo_corte ? 'Turno finalizado' : 'Caja disponible'}
+                  : !puedeOperar ? 'Sin caja abierta' : caja.ultimo_corte || mostrarCierre ? 'Sin turno abierto' : 'Caja disponible'}
               </EstadoSiga>
             )}
             <button type="button" className={boton + ' inline-flex items-center gap-2'} onClick={actualizar}>
@@ -360,16 +375,40 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
         {observado.nota_apertura && <p className={secundario}>{observado.nota_apertura}</p>}
         <Metricas turno={observado} activo />
       </>}
-      <div className="flex flex-wrap gap-2">
+      {mostrarCierre ? <section className="space-y-4 border-t border-[var(--surface-border)] pt-4" aria-labelledby="titulo-corte-guardado">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="titulo-corte-guardado" tabIndex={-1} ref={tituloCierre} className="text-lg font-semibold">
+            Corte guardado correctamente
+          </h3>
+          <EstadoSiga tono="neutro">Turno finalizado</EstadoSiga>
+        </div>
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div><dt className={secundario}>Folio</dt><dd className="font-semibold">{cierreReciente.folio}</dd></div>
+          <div><dt className={secundario}>Titular</dt><dd className="break-words">{cierreReciente.cajero}</dd></div>
+          <div><dt className={secundario}>Cierre</dt><dd><time dateTime={cierreReciente.cerrado_en}>{fecha(cierreReciente.cerrado_en)}</time></dd></div>
+          <div><dt className={secundario}>Duración</dt><dd><TiempoAbierto apertura={cierreReciente.abierto_en} hasta={cierreReciente.cerrado_en} /></dd></div>
+        </dl>
+        <ImportesArqueo esperado={cierreReciente.esperado_centavos} contado={cierreReciente.contado_centavos}
+          diferencia={cierreReciente.diferencia_centavos} />
+        {cierreReciente.avisoSinRespaldo && <AvisoEfectivoSinRespaldo />}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={principal} disabled={ocupado} onClick={() => descargarCorte(cierreReciente)}>Descargar PDF</button>
+          <button type="button" className={boton} onClick={() => setDetalleCorte(cierreReciente)}>Ver detalle completo</button>
+          <button type="button" className={boton} disabled={ocupado} onClick={() => verMovimientos(cierreReciente)}>Ver movimientos</button>
+          <button type="button" className={boton} disabled={ocupado || errorCaja || Boolean(caja.turno)} onClick={abrirCaja}>Abrir nuevo turno</button>
+        </div>
+      </section> : <div className="flex flex-wrap gap-2">
         {observado && <button type="button" className={boton} disabled={ocupado} onClick={() => verMovimientos(observado)}>Ver movimientos</button>}
         {puedeOperar && turno && <button type="button" className={principal} ref={botonArqueo} aria-haspopup="dialog" disabled={ocupado} onClick={iniciarArqueo}>Realizar corte</button>}
         {puedeOperar && turno && <button type="button" className={principal} onClick={registrarPago}>Registrar pago</button>}
         {puedeOperar && !turno && !caja.ocupada && <button type="button" className={principal} onClick={abrirCaja}>{caja.ultimo_corte ? 'Abrir nuevo turno' : 'Abrir caja'}</button>}
-        {!turno && caja.ultimo_corte && <button type="button" className={boton} onClick={() => setDetalleCorte(caja.ultimo_corte)}>Consultar último corte</button>}
-      </div>
+        {!turno && caja.ultimo_corte && <>
+          <button type="button" className={boton} onClick={() => setDetalleCorte(caja.ultimo_corte)}>Consultar último corte</button>
+          <button type="button" className={boton} disabled={ocupado} onClick={() => descargarCorte(caja.ultimo_corte)}>Descargar último PDF</button>
+        </>}
+      </div>}
       {caja.ocupada && !turno && <p className={secundario}>La persona que abrió el turno debe realizar su corte.</p>}
       {error && !mostrarArqueo && <p role="alert" className="text-sm text-[color:var(--accent-warning-ui)]">{error}</p>}
-      {confirmacion && <p role="status" className="text-sm text-[color:var(--accent-success-ui)]">{confirmacion}</p>}
 
       {mostrarArqueo && <dialog ref={dialogoArqueo} aria-labelledby="titulo-arqueo"
         onCancel={e => { if (enCurso.current) e.preventDefault(); }} onClose={() => {
@@ -387,10 +426,7 @@ export default function ControlCaja({ base, area, caja, actualizar, errorCaja, u
             </div>
           </header>
           <ImportesArqueo esperado={arqueo.esperado_centavos} contado={contado} diferencia={diferencia} enCaptura />
-          {sinRespaldo && <aside role="note" className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-3">
-            <p className="font-semibold text-[color:var(--accent-warning-ui)]">Efectivo sin respaldo registrado</p>
-            <p className={secundario + ' mt-1'}>No hay movimientos de efectivo que respalden el importe capturado. Verifica el conteo o informa a Finanzas.</p>
-          </aside>}
+          {sinRespaldo && <AvisoEfectivoSinRespaldo />}
           {resumenAnterior && <p role="alert" className={secundario}>El resumen cambió. Actualízalo y verifica el conteo antes de confirmar.</p>}
           {revisando ? <>
             <h3 ref={pasoArqueo} tabIndex={-1} className="font-semibold">Confirmar cierre de caja</h3>

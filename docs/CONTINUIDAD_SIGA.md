@@ -2,7 +2,20 @@
 
 Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al código. No dependen del historial de un chat ni de un equipo concreto. Solo quedan protegidos frente a la pérdida del equipo cuando sus commits se suben al repositorio remoto.
 
-## Versión estable verificada · 7 de diciembre de 2026
+## Versión estable verificada · 8 de diciembre de 2026
+
+- GitHub en `codex/demo-railway` y Railway en `0c51422b1d598434f9a9dd5bf837d3dec021ea38` para LabControl y dazzling-trust. La página pública del recibo distingue el pago cancelado en rojo y el registrado en verde. Sin cambios en el QR, la API o los datos.
+- Pasaron 279 pruebas de frontend y la compilación. Se verificaron las huellas del respaldo disponible, los dos colores en Chrome con el paquete publicado y las rutas de salud HTTP 200. La comprobación en Chrome usó recibos sintéticos.
+- El código del incremento está integrado. Queda pendiente la comprobación autenticada del PDF de corte registrada en la publicación anterior.
+
+## Candidata posterior al cierre de caja · 8 de diciembre de 2026
+
+- `codex/post-cierre-caja` parte de `0c51422b1d598434f9a9dd5bf837d3dec021ea38`, confirmado en GitHub y en LabControl y dazzling-trust. El trabajo previo se preservó en sus árboles originales.
+- El estado recién cerrado se basa en la respuesta de confirmación y se mantiene en memoria en Control de caja. El último corte consultable tras una recarga viene de la API. El éxito de guardado se distingue del resultado de arqueo. Se preservan filtros, exportaciones, permisos, reglas monetarias y PDF.
+- Validado con 279 pruebas Jest, compilación y cinco escenarios Chrome con API sintética. El [diagnóstico de indicadores](cobranza/DIAGNOSTICO_INDICADORES_CORTE.md) revisó el código sin consultar ni alterar registros institucionales.
+- Siguiente actividad: esperar autorización. Antes de promover, verificar el SHA activo y el respaldo disponible. Después comprobar los dos servicios y una consulta con corte existente. La reversión de aplicación vuelve a `0c51422`.
+
+## Verificación anterior · 7 de diciembre de 2026
 
 - GitHub en `codex/demo-railway` y Railway producción en `94a324636360e4c7440ae54f3074e5d26cd1c758`. LabControl y dazzling-trust en línea con una réplica activa cada uno. [LabControl](https://railway.com/project/e77b354d-48ca-4f3c-92fb-b6e07b3b90cf/service/a4d63e50-ade1-469e-8f0a-d9734cdd1a47?id=63013995-01ae-4464-96d5-da802441cb4c) · [dazzling-trust](https://railway.com/project/e77b354d-48ca-4f3c-92fb-b6e07b3b90cf/service/74842978-91ab-4556-947f-ace14beb53e7?id=1bb705ab-f461-4300-8c07-3e53985dcb16)
 - PDF individual e historial de cortes publicados. El comprobante usa importes históricos, duración, firmas sin asignar y un aviso informativo de efectivo sin respaldo cuando la evidencia lo permite. Historial y detalle usan los estados del diálogo sin cambiar filtros, permisos ni exportaciones. El criterio informativo se comparte a través de la preparación del corte y no forma parte del resumen congelado ni de la huella del cierre.
