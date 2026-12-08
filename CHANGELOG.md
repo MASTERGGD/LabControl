@@ -4,11 +4,19 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
-## [Preparado] — Homologación de indicadores de Cobranza — 2026-12-08
+## [Preparado] — Validación del importe de transferencias — 2026-12-08
+
+Registro de pagos informa junto al campo si el importe está pendiente, es inválido, resulta insuficiente, tiene excedente o coincide. El resumen muestra la diferencia en centavos solo tras captar un importe válido. El excedente pide verificar la transferencia e informar a Finanzas cuando corresponda. Los importes distintos mantienen la confirmación bloqueada y el importe exacto conserva las demás validaciones.
+
+Pasaron las 279 pruebas de frontend y la compilación Vite. Chrome aislado comprobó veinte combinaciones en escritorio y móvil, ambos temas y un cambio de beneficio. Se verificó la comparación exacta y la validación de centavos del backend existente. Pendiente de revisión y autorización de publicación.
+
+---
+
+## [Publicado] — Homologación de indicadores de Cobranza — 2026-12-08
 
 Control de caja prioriza efectivo, devoluciones, transferencias vinculadas e ingresos brutos. El desglose identifica folios únicos por estado, pendientes dentro de vigentes, rectificaciones, devoluciones ejecutadas y reaplicaciones. Los descuentos se presentan por estado del folio original. Historial, Reportes y sus documentos distinguen las fechas de emisión, eventos y cierre.
 
-Los nuevos cortes congelan el desglose en la composición existente. Los históricos conservan sus cifras acreditadas y señalan la información faltante. Pasaron 279 pruebas de frontend, compilación y 39 pruebas de backend con PostgreSQL 18.7 y SQLite aislados. Se validaron la reproducción sintética de TC-000002, Excel, PDF y Chrome. Sin migraciones, cambios de permisos ni datos institucionales. Pendiente autorización para publicar. [Diccionario y comparativo](docs/cobranza/DICCIONARIO_INDICADORES_COBRANZA.md)
+Los nuevos cortes congelan el desglose en la composición existente. Los históricos conservan sus cifras acreditadas y señalan la información faltante. Pasaron 279 pruebas de frontend, compilación y 39 pruebas de backend con PostgreSQL 18.7 y SQLite aislados. Se validaron la reproducción sintética de TC-000002, Excel, PDF y Chrome. Sin migraciones, cambios de permisos ni datos institucionales. GitHub, LabControl y dazzling-trust quedaron en aadb7612e6ddefd461d3c00eafd7fe8847fad569. El respaldo previo de PostgreSQL y archivos persistentes superó el cotejo SHA-256, el cifrado autenticado y la restauración aislada. Incluyó TC-000002 y las operaciones registradas al momento de la captura. La revalidación previa a la promoción confirmó que la base y el volumen aún coincidían. La portada, /health y /health/db respondieron HTTP 200. Con una sesión institucional se comprobó el acceso a Control de caja, el historial de cortes, el detalle histórico de TC-000002 y las descargas de PDF y Excel. Las comprobaciones fueron de consulta. [Diccionario y comparativo](docs/cobranza/DICCIONARIO_INDICADORES_COBRANZA.md)
 
 ---
 

@@ -4,18 +4,18 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 ## Versión estable verificada · 8 de diciembre de 2026
 
-- GitHub en `codex/demo-railway` y Railway en `b37de6aa0eec237f0af31732f725bd7bdfa3fcf9`. LabControl y dazzling-trust en línea, sin operaciones de despliegue pendientes. [LabControl](https://railway.com/project/e77b354d-48ca-4f3c-92fb-b6e07b3b90cf/service/a4d63e50-ade1-469e-8f0a-d9734cdd1a47?id=ebc03e65-cd36-4160-b420-f11675f46147) · [dazzling-trust](https://railway.com/project/e77b354d-48ca-4f3c-92fb-b6e07b3b90cf/service/74842978-91ab-4556-947f-ace14beb53e7?id=ac04f9f9-0e2c-457d-86dd-1c1b0a0fdf11)
-- La confirmación del cierre muestra folio, resultado y descarga principal. Luego de recargar, la API proporciona el último corte. Los filtros, el historial y el detalle siguen disponibles a solicitud.
-- Pasaron 279 pruebas Jest, compilación y cinco escenarios sintéticos de Chrome. Coincidieron las dos huellas SHA-256 del respaldo institucional del 6 de diciembre, previamente ensayado. El incremento es de interfaz y la reversión de aplicación recupera `0c51422`.
-- Portada, `/health` y `/health/db` respondieron HTTP 200. Cobranza y Control de caja exigieron sesión. Con la sesión institucional de operación se consultó el detalle de TC-000002 y se confirmó la descarga del PDF en Edge. La verificación no generó operaciones financieras.
-- No hay migraciones, cambios de permisos ni cambios de configuración. El trabajo previo queda preservado en sus ramas originales. Siguiente actividad: revisión institucional de la propuesta de indicadores y del [diagnóstico existente](cobranza/DIAGNOSTICO_INDICADORES_CORTE.md) antes de implementar cambios de presentación o de semántica.
+- GitHub en `codex/demo-railway`. LabControl y dazzling-trust activos en `aadb7612e6ddefd461d3c00eafd7fe8847fad569` tras el avance directo desde `b37de6a`.
+- La homologación distingue ingresos, folios y eventos por naturaleza. Los cortes históricos mantienen sus cifras y muestran la disponibilidad del desglose. Los cortes nuevos congelan el desglose en el JSON existente. La publicación prescindió de migraciones, cambios de configuración y permisos.
+- El respaldo previo de PostgreSQL y archivos persistentes superó el cotejo SHA-256, el cifrado autenticado y la restauración aislada. Incluyó TC-000002 y las operaciones registradas al momento de la captura. La revalidación previa a la promoción confirmó que la base y el volumen aún coincidían.
+- La portada, /health y /health/db respondieron HTTP 200. Con una sesión institucional se comprobó el acceso a Control de caja, el historial de cortes, el detalle histórico de TC-000002 y las descargas de PDF y Excel. Las comprobaciones fueron de consulta.
+- La corrección del respaldo y el diagnóstico SQL permanente se prepararon en `codex/documentar-respaldo-siga` (`9c4afab`). PostgreSQL en Railway informó 18.6. El diagnóstico verifica esquema, tipos y resolución de la consulta antes de capturar. La restauración aislada y el cotejo de vigencia continúan siendo obligatorios.
+- Siguiente incremento independiente desde el SHA activo: validación visual del importe transferido. Su publicación requiere autorización específica.
 
-## Candidata de homologación de indicadores · 8 de diciembre de 2026
+## Candidata de validación de transferencias · 8 de diciembre de 2026
 
-- Rama `codex/indicadores-cobranza` aislada desde `b37de6aa0eec237f0af31732f725bd7bdfa3fcf9`, confirmado en GitHub, LabControl y dazzling-trust. Los trabajos locales previos se preservaron en sus árboles originales.
-- Descuentos documentales por vigencia, folios por estado, eventos e ingresos distinguidos en Cobranza. La caja prioriza cifras financieras. Los cierres nuevos congelan el desglose en el JSON existente y los anteriores conservan la evidencia disponible.
-- 279 pruebas de frontend, compilación y 39 pruebas de backend en PostgreSQL 18.7 y SQLite aislados. Comparación de PDF y Excel y comprobación de escritorio y móvil con datos sintéticos. [Diccionario, inconsistencias y comparativo](cobranza/DICCIONARIO_INDICADORES_COBRANZA.md)
-- Siguiente actividad: revisión y autorización de publicación. Antes de promover, revalidar base, respaldo y ventana de operación. Coordinar backend y frontend. Un arqueo preparado con una versión anterior requiere actualizarse al cambiar la composición versionada. Reversión de código a `b37de6a` y conservación de los cortes ya guardados. Sin migraciones.
+- Rama `codex/transferencia-importe` desde el SHA publicado de indicadores. Pendiente de autorización para Railway.
+- Cobranza muestra estados y diferencia de transferencias junto a la captura y su resumen. La confirmación requiere coincidencia exacta en centavos y conserva los controles existentes. No se modificaron backend, persistencia ni configuración.
+- 279 pruebas Jest, compilación Vite y veinte comprobaciones de Chrome aislado con datos sintéticos. Los escenarios cubren faltantes y excedentes de un centavo, entradas inválidas y cambios de beneficio.
 
 ## Verificación anterior · 7 de diciembre de 2026
 

@@ -657,6 +657,19 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
   const notaSinCaja = exento ? 'La exención no requiere abrir caja.'
     : transferencia ? 'La transferencia no requiere abrir caja.' : '';
   const centavosTransferidos = aCentavos(transferido);
+  const importeTransferidoValido = centavosTransferidos > 0 && centavosTransferidos <= 100000000;
+  const diferenciaTransferencia = concepto && importeTransferidoValido ? centavosTransferidos - importe : null;
+  const estadoImporteTransferido = !transferido.trim() ? 'pendiente' : !importeTransferidoValido ? 'invalido' :
+    diferenciaTransferencia < 0 ? 'insuficiente' : diferenciaTransferencia > 0 ? 'excedente' :
+      diferenciaTransferencia === 0 ? 'exacto' : null;
+  const mensajeImporteTransferido = {
+    pendiente: 'Captura el importe transferido.',
+    invalido: 'Captura un importe transferido válido con hasta dos decimales.',
+    insuficiente: 'Faltan ' + dinero(-diferenciaTransferencia) + ' para cubrir el total.',
+    excedente: 'Excedente de ' + dinero(diferenciaTransferencia) + '. Verifica la transferencia y, si el excedente es real, informa a Finanzas.',
+    exacto: 'El importe transferido coincide con el total.',
+  }[estadoImporteTransferido];
+  const errorImporteTransferido = ['invalido', 'insuficiente', 'excedente'].includes(estadoImporteTransferido);
   const referenciaValida = /[\p{L}\p{N}]/u.test(referenciaBanco.normalize('NFKC'));
   const duplicada = Boolean(referenciaDuplicada && referenciaDuplicada === referenciaBanco.trim());
   const diferencia = centavosRecibidos - importe;
@@ -673,7 +686,7 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
         !importe || importe > reemplazo.saldo ? 'El total debe ser positivo y caber en el saldo autorizado.' : '') :
         exento ? '' : transferencia ? (!referenciaValida ? 'Captura la clave de rastreo o referencia bancaria.' :
         duplicada ? 'La referencia bancaria ya está registrada.' :
-          centavosTransferidos !== importe ? 'El importe transferido debe coincidir exactamente con el total.' :
+          estadoImporteTransferido !== 'exacto' ? mensajeImporteTransferido :
             !verificada ? 'Confirma que verificaste la transferencia conforme al procedimiento de Finanzas.' : '') :
         !disponibleParaCobrar ? 'Verifica que tu caja esté disponible para cobrar.' :
         !exento && (!centavosRecibidos || centavosRecibidos > 100000000) ? 'Captura un importe de efectivo válido.' :
@@ -681,7 +694,7 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
   const puedeCobrar = !revisarServicio && !pendientePago && !errorObservacion;
   const selectorPendiente = pendienteBeneficio ? '[aria-invalid="true"]' : !alumno ? 'input[role="combobox"]' :
     !concepto ? '[name="concepto"]' : transferencia ? (!referenciaValida || duplicada ? '[name="referenciaBanco"]' :
-      centavosTransferidos !== importe ? '[name="transferido"]' : '[name="verificada"]') :
+      estadoImporteTransferido !== 'exacto' ? '[name="transferido"]' : '[name="verificada"]') :
       disponibleParaCobrar && !exento ? '[name="efectivo"]' : null;
   useEffect(() => { setVerificada(false); }, [alumno?.id, concepto?.id, importe]);
   useEffect(() => {
@@ -1320,8 +1333,14 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
           </label>
           <label className="block">Importe transferido (MXN)
             <input name="transferido" className="input-dark mt-1" inputMode="decimal" required value={transferido}
-              aria-invalid={Boolean(transferido && centavosTransferidos !== importe)} onChange={e => { setTransferido(e.target.value); setVerificada(false); }} />
+              aria-invalid={errorImporteTransferido} aria-describedby="importe-transferido-estado" onChange={e => { setTransferido(e.target.value); setVerificada(false); }} />
           </label>
+          <p id="importe-transferido-estado" role="status" className={'text-sm font-medium ' +
+            (estadoImporteTransferido === 'excedente' ? 'text-[color:var(--accent-warning-ui)]' :
+              estadoImporteTransferido === 'exacto' ? 'text-[color:var(--accent-success-ui)]' :
+              errorImporteTransferido ? 'text-red-300 [.theme-day_&]:text-red-800' : 'text-[color:var(--text-secondary)]')}>
+            {mensajeImporteTransferido}
+          </p>
           <label className="block">Observaciones de transferencia (opcional)
             <textarea className="input-dark mt-1" maxLength={500} value={notaBanco} onChange={e => setNotaBanco(e.target.value)} />
           </label>
@@ -1345,7 +1364,12 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
         </div>
         {!revisarServicio && transferencia && alumno && concepto && <dl className="grid grid-cols-2 gap-1 text-sm">
           <dt>Método</dt><dd className="text-right">Transferencia</dd>
-          <dt>Transferido</dt><dd className="text-right">{transferido ? dinero(centavosTransferidos) : '—'}</dd>
+          <dt>Transferido</dt><dd className="text-right">{importeTransferidoValido ? dinero(centavosTransferidos) : '—'}</dd>
+          {diferenciaTransferencia !== null && <>
+            <dt>Diferencia</dt><dd className="text-right font-semibold tabular-nums">
+              {diferenciaTransferencia > 0 ? '+' : ''}{dinero(diferenciaTransferencia)}
+            </dd>
+          </>}
         </dl>}
         {!reaplica && !revisarServicio && !exento && !transferencia && disponibleParaCobrar && <>
         <label className="block">Efectivo recibido
@@ -1374,7 +1398,8 @@ function Caja({ area, usuarioId, responsable, periodos, periodoSeleccionado, vis
         {!revisarServicio && exento && <p className="text-sm">El beneficio autorizado cubre el importe completo del servicio.</p>}
         {pendienteBeneficio && <p role="status" className="text-sm text-[color:var(--accent-warning-ui)]">{pendienteBeneficio}</p>}
         {revisarServicio && !alumno && <p className="text-sm">Selecciona al estudiante para continuar.</p>}
-        {!revisarServicio && !pendienteBeneficio && pendientePago && <p role="status" className="text-sm">{pendientePago}</p>}
+        {!revisarServicio && !pendienteBeneficio && pendientePago &&
+          (!transferencia || pendientePago !== mensajeImporteTransferido) && <p role="status" className="text-sm">{pendientePago}</p>}
         {selectorPendiente && (pendienteBeneficio || (!revisarServicio && pendientePago) || !alumno) &&
           <button type="button" className={boton}
             onClick={() => formularioCobro.current?.querySelector(selectorPendiente)?.focus()}>Ir al campo pendiente</button>}

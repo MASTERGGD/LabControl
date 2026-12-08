@@ -6,7 +6,13 @@ SIGA ya cubre la captura de pagos, la emisión de recibos y el ciclo básico de 
 
 El plan toma como procedimiento objetivo una sola caja física, una operadora habitual, una supervisora, alrededor de diez operaciones diarias, apertura en $0 y corte manual cuando Finanzas lo decida. El ciclo puede durar varios días o repetirse el mismo día.
 
-## Estado vigente · 5 de diciembre de 2026
+## Estado vigente · 8 de diciembre de 2026
+
+La homologación de indicadores está publicada en GitHub y en ambos servicios de Railway en `aadb7612e6ddefd461d3c00eafd7fe8847fad569`. La consulta histórica y las descargas PDF y Excel se comprobaron en producción. [Diccionario de indicadores](docs/cobranza/DICCIONARIO_INDICADORES_COBRANZA.md)
+
+El siguiente incremento aclara en pantalla los importes de transferencia pendientes, inválidos, insuficientes, excedentes y exactos. Conserva la coincidencia exacta exigida por la API y queda sujeto a revisión y autorización independientes.
+
+## Estado anterior · 5 de diciembre de 2026
 
 Las etapas 1 a 4 están publicadas en Railway. La versión estable `22f93ca` incluye el corte versionado, su comprobante y el historial. El [control de publicación 01](docs/cobranza/CONTROL_PUBLICACION_01.md#resultado-en-producción--5-de-diciembre-de-2026) conserva el resultado de las primeras dos etapas. El diagnóstico original se conserva como referencia histórica.
 

@@ -233,10 +233,26 @@ test('registra una transferencia verificada sin turno y bloquea referencia dupli
     await act(async () => referencia.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
     expect(host.textContent).toContain('La referencia bancaria ya está registrada.');
     await cambiar(referencia, 'REF-350');
-    await cambiar(host.querySelector('[name="transferido"]'), '349.99');
-    expect(host.textContent).toContain('El importe transferido debe coincidir exactamente con el total.');
+    const importeTransferido = host.querySelector('[name="transferido"]');
+    const estadoImporte = () => host.querySelector('#importe-transferido-estado').textContent;
+    const resumenPago = host.querySelector('[aria-label="Resumen del cobro"]');
+    expect(estadoImporte()).toContain('Captura el importe transferido');
+    expect(resumenPago.textContent).not.toContain('Diferencia');
+    for (const [valor, mensaje] of [['ABC', 'importe transferido válido'], ['350.001', 'importe transferido válido'],
+      ['1000000.01', 'importe transferido válido'], ['0', 'importe transferido válido'],
+      ['250', 'Faltan $100.00'], ['349.99', 'Faltan $0.01'], ['350.01', 'Excedente de $0.01'],
+      ['450', 'Excedente de $100.00']]) {
+      await cambiar(importeTransferido, valor);
+      expect(estadoImporte()).toContain(mensaje);
+      expect(importeTransferido.getAttribute('aria-invalid')).toBe('true');
+      expect(boton('Confirmar pago y emitir recibo').disabled).toBe(true);
+      expect(resumenPago.textContent.includes('Diferencia')).toBe(!mensaje.includes('válido'));
+    }
+    expect(estadoImporte()).toContain('informa a Finanzas');
     expect(host.textContent).not.toContain('Efectivo recibido');
-    await cambiar(host.querySelector('[name="transferido"]'), '350');
+    await cambiar(importeTransferido, '350');
+    expect(estadoImporte()).toContain('coincide con el total');
+    expect(resumenPago.textContent).toContain('Diferencia$0.00');
     const confirmar = boton('Confirmar pago y emitir recibo');
     expect(confirmar.disabled).toBe(true);
     await act(async () => host.querySelector('[name="verificada"]').click());
