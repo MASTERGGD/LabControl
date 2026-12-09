@@ -1,3 +1,4 @@
+import './TableroCierre.css';
 import VentanaExtraordinaria from './VentanaExtraordinaria';
 import RevisionesSesion from './RevisionesSesion';
 import { claveMateria, etiquetasMaterias, resumenParaDocente, sesionesEnDetalle, sesionesPorAtender } from './pendientesAcademicos';
@@ -250,8 +251,27 @@ function MateriaCierre({ bloques, titulo, copiar, cierre, abrirReapertura, abrir
 
 const superficieCierre = 'rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-panel)]';
 const textoSecundario = 'text-[color:var(--text-secondary)]';
+const focoCierre = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
 const fechaCierre = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const formatearFechaCierre = fecha => fecha ? fechaCierre.format(new Date(`${fecha}T12:00:00Z`)) : 'fecha sin definir';
+
+function EsqueletoCierre() {
+  return <div className="space-y-3" role="status" aria-live="polite">
+    <span className="sr-only">Cargando tablero de cierre…</span>
+    <div aria-hidden="true" className="space-y-3 motion-safe:animate-pulse">
+      <div className={`${superficieCierre} h-16`}><div className="m-4 h-3 w-2/5 rounded bg-[var(--surface-panel-soft)]" /></div>
+      <div className="cierre-indicadores">
+        {[0, 1, 2].map(item => <div key={item} className={`${superficieCierre} p-3`}>
+          <div className="h-3 w-3/4 rounded bg-[var(--surface-panel-soft)]" />
+          <div className="mt-3 h-6 w-1/4 rounded bg-[var(--surface-panel-soft)]" />
+        </div>)}
+      </div>
+      <div className={`${superficieCierre} space-y-3 p-4`}>
+        {[0, 1, 2].map(item => <div key={item} className="h-7 rounded bg-[var(--surface-panel-soft)]" />)}
+      </div>
+    </div>
+  </div>;
+}
 
 function IndicadoresCierre({ cierre, mostrarAvance, historicas }) {
   const { total_cargas: total, confirmadas, administrativas, resueltas, operaciones_academicas_activas: activas } = cierre;
@@ -263,13 +283,13 @@ function IndicadoresCierre({ cierre, mostrarAvance, historicas }) {
     { etiqueta: 'Pendientes', cantidad: pendientes, color: 'bg-slate-400/50' },
   ];
   const bloqueos = cierre.laboratorios?.sesiones_abiertas;
-  return <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-    <div className={`${superficieCierre} col-span-2 min-w-0 p-3 sm:col-span-1`}>
+  return <div className="cierre-indicadores">
+    <div className={`${superficieCierre} min-w-0 p-3`}>
       <h3 className={`text-sm font-medium ${textoSecundario}`}>Padrón de cierre</h3>
       <p className="mt-0.5 text-2xl font-semibold tabular-nums">{total ?? '—'} <span className="text-sm font-normal">cargas</span></p>
       {avance && <>
         <div className="mt-2 flex items-center justify-between gap-2 text-xs">
-          <span>Avance administrativo</span><strong>{Math.round(resueltas * 100 / total)} %</strong>
+          <span>Avance administrativo</span><strong className="shrink-0 whitespace-nowrap">{Math.round(resueltas * 100 / total)} %</strong>
         </div>
         <div role="progressbar" aria-label="Avance administrativo del cierre" aria-valuemin={0} aria-valuemax={total}
           aria-valuenow={resueltas} className="my-1.5 flex h-2 overflow-hidden rounded-full bg-slate-400/30">
@@ -281,6 +301,7 @@ function IndicadoresCierre({ cierre, mostrarAvance, historicas }) {
             <dt>{etiqueta}</dt><dd className="font-semibold tabular-nums">{cantidad ?? '—'}</dd>
           </div>)}
         </dl>
+        <p className={`mt-2 text-xs ${textoSecundario}`}>Mide la resolución de cargas; no mide cumplimiento académico ni clases impartidas.</p>
       </>}
     </div>
     <div className={`${superficieCierre} p-3`}>
@@ -306,7 +327,7 @@ function OperacionesHistoricas({ cierre, abrirAdministrativo }) {
   const pendientes = (cierre.operaciones_historicas || []).flatMap(fila => fila.sesiones)
     .filter(sesion => ['ABIERTA', 'CORRECCION'].includes(sesion.estado)).length;
   return <details className={`${superficieCierre} px-3 py-2`}>
-    <summary className="cursor-pointer text-sm">
+    <summary className={`cursor-pointer rounded text-sm ${focoCierre}`}>
       <strong>Excepciones históricas</strong>
       <span className={`ml-2 ${textoSecundario}`}>{pendientes} {pendientes === 1 ? 'operación pendiente' : 'operaciones pendientes'} · {porDocente.size} {porDocente.size === 1 ? 'docente' : 'docentes'}</span>
     </summary>
@@ -314,7 +335,7 @@ function OperacionesHistoricas({ cierre, abrirAdministrativo }) {
     {[...porDocente].map(([docente, filas]) => {
       const elegibles = filas.filter(fila => fila.sesiones.some(sesion => sesion.estado !== 'RESUELTA_ADMINISTRATIVA') && !fila.cierre_administrativo);
       return <details key={docente} className="mt-2 border-t border-[var(--surface-border)] py-2">
-        <summary className="cursor-pointer font-medium">{filas[0].docente}</summary>
+        <summary className={`cursor-pointer rounded font-medium ${focoCierre}`}>{filas[0].docente}</summary>
         <ul className="my-2 space-y-2 text-sm">
           {filas.map(fila => <li key={fila.carga_id}>
             <p className="font-medium">{fila.materia}{fila.grupo ? ` · ${fila.grupo}` : ''}</p>
@@ -327,7 +348,7 @@ function OperacionesHistoricas({ cierre, abrirAdministrativo }) {
           </li>)}
         </ul>
         {cierre.permite_cierre_administrativo && elegibles.length > 0 && <button type="button"
-          className="rounded-lg border border-slate-500/40 px-3 py-2 text-sm font-semibold"
+          className={`rounded-lg border border-slate-500/40 px-3 py-2 text-sm font-semibold ${focoCierre}`}
           onClick={() => abrirAdministrativo(elegibles)}>Resolver operaciones históricas</button>}
       </details>;
     })}
@@ -378,7 +399,7 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
       <h2 id="seguimiento-docente" className="font-semibold">Seguimiento por docente</h2>
       <p className={`text-xs ${textoSecundario}`}>Una sesión sin registro indica que falta evidencia en SIGA. Las clases abiertas o en corrección se muestran aparte.</p>
     </div>
-    <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+    <div className="cierre-filtros">
       <label className="text-sm">Buscar docente, materia, grupo o programa
         <input type="search" className="input-dark mt-1 w-full" value={busqueda} onChange={e => setBusqueda(e.target.value)} />
       </label>
@@ -387,13 +408,13 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
           <option value="todas">Todas</option>
           <option value="pendientes">Sin resolver</option>
           <option value="sin-registro">Con fechas sin registro</option>
-          <option value="abiertas">Con clases abiertas o en corrección</option>
+          <option value="abiertas">Con operaciones activas</option>
           <option value="reposicion">Con reposición pendiente</option>
         </select>
       </label>
       <label className="text-sm">Ordenar docentes
         <select className="input-dark mt-1 w-full" value={orden} onChange={e => setOrden(e.target.value)}>
-          <option value="pendientes">Más registros y operaciones por revisar</option>
+          <option value="pendientes">Más por revisar</option>
           <option value="nombre">Nombre</option>
         </select>
       </label>
@@ -423,18 +444,19 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
       const activas = cargas.reduce((total, carga) => total + (carga.resumen.clases_abiertas || 0), 0);
       return <section key={id} className="border-t border-[var(--surface-border)] pt-1">
         <button type="button" aria-expanded={Boolean(abierto)} onClick={() => setDocenteAbierto(abierto ? false : id)}
-          className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 py-2 text-left md:grid-cols-[minmax(12rem,1fr)_minmax(0,3fr)_auto] hover:bg-[var(--surface-panel-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500">
-          <span className="font-semibold">{nombre}</span>
-          <span aria-hidden="true" className="row-span-2 self-center md:col-start-3 md:row-span-1 md:row-start-1">{abierto ? '▴' : '▾'}</span>
-          <span className={`flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums md:col-start-2 md:row-start-1 ${textoSecundario}`}>
-            <span>{cargas.length} {cargas.length === 1 ? 'carga' : 'cargas'}</span>
+          className={`cierre-docente-fila w-full rounded-lg px-2 py-2 text-left hover:bg-[var(--surface-panel-soft)] ${focoCierre}`}>
+          <span className="cierre-docente-nombre font-semibold">{nombre}</span>
+          <span className={`cierre-docente-datos text-xs tabular-nums ${textoSecundario}`}>
+            <span><strong>{cargas.length}</strong> {cargas.length === 1 ? 'carga' : 'cargas'}</span>
+            <span>{sinRegistro == null ? 'Sin registro: no determinable' : <><strong>{sinRegistro}</strong> sin registro</>}</span>
+            <span className={activas > 0 ? 'text-[color:var(--accent-warning-ui)]' : ''}><strong>{activas}</strong> {activas === 1 ? 'operación activa' : 'operaciones activas'}</span>
             {['CONFIRMACION', 'CERRADO'].includes(cierre.estado) && <>
-              <span>{confirmadas} confirmadas</span><span>{administrativas} administrativas</span>
-              <span>{cargas.length - confirmadas - administrativas} pendientes</span>
+              <span><strong>{confirmadas}</strong> confirmadas</span>
+              <span><strong>{administrativas}</strong> administrativas</span>
+              <span><strong>{cargas.length - confirmadas - administrativas}</strong> pendientes</span>
             </>}
-            <span>{sinRegistro == null ? 'Sin registro: no determinable' : `${sinRegistro} sin registro`}</span>
-            <span className={activas > 0 ? 'font-semibold text-[color:var(--accent-warning-ui)]' : ''}>{activas} {activas === 1 ? 'operación activa' : 'operaciones activas'}</span>
           </span>
+          <span aria-hidden="true" className="cierre-docente-expansion">{abierto ? '▴' : '▾'}</span>
         </button>
         {abierto && <div className="mt-2">
           <details className="mb-2 text-xs text-slate-500">
@@ -445,7 +467,7 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
             ayuda="Incluye las cargas visibles con los filtros actuales" clase="mb-2 inline-grid px-3 py-2"
             copiar={() => copiar(nombre, cargas, etiquetas)} />}
           {cierre.permite_cierre_administrativo && cargas.some(carga => !resuelta(carga)) && (
-            <button type="button" className="mb-3 rounded border border-amber-500/40 px-3 py-2"
+            <button type="button" className={`mb-3 rounded border border-amber-500/40 px-3 py-2 ${focoCierre}`}
               onClick={() => abrirAdministrativo(cierre.cargas.filter(carga => (carga.docente_id ?? carga.docente ?? 'sin-docente') === id && !resuelta(carga)))}>
               Resolver cargas administrativamente
             </button>
@@ -504,8 +526,7 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
       setConsultaCierre({ id, estado: 'lista' });
     } catch (e) {
       if (solicitud !== solicitudCierre.current) return;
-      setConsultaCierre({ id, estado: 'error' });
-      setError(e.response?.data?.detail || 'No se pudo cargar el calendario.');
+      setConsultaCierre({ id, estado: 'error', detalle: e.response?.data?.detail });
     }
   }, []);
 
@@ -665,7 +686,10 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
     cierre.operaciones_academicas_activas > 0 && 'clases abiertas o en corrección',
     cierre.laboratorios?.sesiones_abiertas > 0 && 'bloqueos de laboratorio',
   ].filter(Boolean) : [];
-  const historicasActivas = (cierre?.operaciones_historicas || []).flatMap(fila => fila.sesiones)
+  const snapshot = cuatrimestreCerrado && Number.isInteger(cierre?.reporte_final?.total_cargas)
+    ? cierre.reporte_final : null;
+  const datosIndicadores = snapshot || cierre;
+  const historicasActivas = (datosIndicadores?.operaciones_historicas || []).flatMap(fila => fila.sesiones)
     .filter(sesion => ['ABIERTA', 'CORRECCION'].includes(sesion.estado)).length;
   const solicitudesPorRevisar = (cierre?.cargas || []).flatMap(carga => carga.revisiones_sesion || [])
     .filter(revision => revision.estado === 'EN_REVISION').length;
@@ -677,26 +701,30 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
           <div><h1 className="text-2xl font-bold text-white">{tituloSeccion}</h1></div>
         </div>
         {error && <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{typeof error === 'string' ? error : JSON.stringify(error)}</div>}
+        {seccion !== 'cierre' && consultaCierre?.id === periodoId && consultaCierre.estado === 'error' && (
+          <p role="alert" className="rounded-xl border border-red-500/30 p-3 text-sm text-red-300 [.theme-day_&]:text-red-700">No se pudo consultar el calendario.</p>
+        )}
         {mensaje && <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">{mensaje}</div>}
         {puedeAdministrar && <nav aria-label="Calendario académico" className="flex flex-wrap gap-2">
           {[['fechas', 'Calendario de fechas'], ['cierre', 'Cierre académico'], ['regularizacion', solicitudesPorRevisar ? `Regularización (${solicitudesPorRevisar})` : 'Regularización']].map(([id, etiqueta]) => (
             <button key={id} type="button" aria-pressed={seccion === id} onClick={() => setSeccion(id)}
-              className={`rounded-xl px-4 py-2 text-sm font-semibold ${seccion === id ? 'bg-emerald-700 text-white' : 'glass text-slate-400'}`}>
+              className={`rounded-xl px-4 py-2 text-sm font-semibold ${focoCierre} ${seccion === id ? 'bg-emerald-700 text-[#fff]' : 'border border-[var(--surface-border)] text-[color:var(--text-primary)] hover:bg-[var(--surface-panel-soft)]'}`}>
               {etiqueta}
             </button>
           ))}
         </nav>}
         {puedeAdministrar && seccion === 'cierre' && (
-          <section className="space-y-3 text-[color:var(--text-primary)]" aria-label="Resumen del cierre académico">
+          <section className="cierre-tablero space-y-3 text-[color:var(--text-primary)]" aria-label="Resumen del cierre académico">
             {(consultaCierre?.id !== periodoId || consultaCierre.estado === 'cargando') ? (
-              <p className={`${superficieCierre} p-4`} role="status">Cargando tablero de cierre…</p>
+              <EsqueletoCierre />
             ) : consultaCierre.estado === 'error' ? (
               <div className={`${superficieCierre} p-4`} role="alert">
                 <p>No se pudo consultar el tablero de cierre.</p>
+                {typeof consultaCierre.detalle === 'string' && <p className={`text-sm ${textoSecundario}`}>{consultaCierre.detalle}</p>}
                 <button type="button" onClick={() => { setError(''); cargar(periodoId); }} className="mt-2 rounded-lg border border-[var(--surface-border)] px-3 py-2">Reintentar</button>
               </div>
             ) : cierre ? <>
-            <header className={`${superficieCierre} flex flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-4`}>
+            <header className={`${superficieCierre} flex flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-4 ${cuatrimestreCerrado ? 'border-l-4 border-l-emerald-500' : ''}`}>
               <div className="min-w-0">
                 <h2 className="font-semibold">{cierre.periodo || periodo?.clave} <span className={`font-normal ${textoSecundario}`}>· {cuatrimestreCerrado ? 'Cuatrimestre cerrado' : estadoCierre === 'CONFIRMACION' ? cierre.permite_cierre_administrativo ? 'Resolución administrativa' : 'Confirmación docente' : estadoCierre === 'PRECIERRE' ? 'Pre-cierre' : 'Periodo en curso'}</span></h2>
                 {cuatrimestreCerrado ? <p className={`text-sm ${textoSecundario}`}>Consulta histórica{cierre.cerrado_en && ` · Cerrado el ${new Date(`${cierre.cerrado_en}Z`).toLocaleString('es-MX')}`}</p>
@@ -712,9 +740,19 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
                   <button disabled={guardando} onClick={abrirConfirmacion} className="rounded-lg border border-[var(--surface-border)] px-3 py-2 text-sm font-semibold disabled:opacity-50">Ampliar plazo</button>
                   {bloqueosCierre.length === 0 && <button disabled={guardando} title="Cierra definitivamente el cuatrimestre y archiva su calendario" onClick={() => abrirAccion('cerrar')} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-[#fff] disabled:opacity-50">Cerrar definitivamente</button>}
                 </>}
+                {cierre?.reporte_final && <button type="button" onClick={() => {
+              const archivo = new Blob([JSON.stringify(cierre.reporte_final, null, 2)], { type: 'application/json' });
+              const url = URL.createObjectURL(archivo);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = `Cierre ${cierre.periodo}.json`;
+              link.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }} className={`rounded-lg border border-[var(--surface-border)] px-3 py-2 text-sm font-semibold hover:bg-[var(--surface-panel-soft)] ${focoCierre}`}>Descargar reporte final (JSON)</button>}
               </div>
             </header>
-            <IndicadoresCierre cierre={cierre} mostrarAvance={['CONFIRMACION', 'CERRADO'].includes(estadoCierre)} historicas={historicasActivas} />
+            {cuatrimestreCerrado && <h3 className={`px-1 text-sm font-semibold ${textoSecundario}`}>{snapshot ? 'Indicadores registrados al cierre' : 'Indicadores actuales · Sin instantánea disponible'}</h3>}
+            <IndicadoresCierre cierre={datosIndicadores} mostrarAvance={['CONFIRMACION', 'CERRADO'].includes(estadoCierre)} historicas={historicasActivas} />
             {cierre?.historial_plazos?.length > 0 && <details className="mt-2 text-xs text-slate-400">
               <summary>Historial de plazos</summary>
               {cierre.historial_plazos.map(p => <p key={p.fecha}>{new Date(p.fecha + 'Z').toLocaleString('es-MX')} · {p.inicio} a {p.fin}</p>)}
@@ -723,15 +761,7 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
               <summary>Ver sesiones de laboratorio pendientes</summary>
               {cierre.laboratorios.detalle_abiertas.map(sesion => <p key={sesion.tipo + sesion.id}>{sesion.laboratorio} · {sesion.tipo} {sesion.id}{sesion.reservacion_id && ` · Reserva ${sesion.reservacion_id}`} · {sesion.estado}</p>)}
             </details>}
-            {cierre?.reporte_final && <button type="button" onClick={() => {
-              const archivo = new Blob([JSON.stringify(cierre.reporte_final, null, 2)], { type: 'application/json' });
-              const url = URL.createObjectURL(archivo);
-              const link = document.createElement('a');
-              link.href = url;
-              link.download = `Cierre ${cierre.periodo}.json`;
-              link.click();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
-            }} className="mt-3 rounded border border-white/20 px-3 py-2 text-xs">Descargar reporte final (JSON)</button>}
+            {cuatrimestreCerrado && <p className={`px-1 text-sm ${textoSecundario}`}>El seguimiento y las excepciones muestran el estado actual e incluyen las reaperturas registradas.</p>}
             <OperacionesHistoricas cierre={cierre} abrirAdministrativo={cargas => {
               setError('');
               setFormCierre({ motivo: '' });

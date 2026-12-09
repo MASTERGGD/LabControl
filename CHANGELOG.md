@@ -8,7 +8,7 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 División consulta el periodo, el avance administrativo, las operaciones académicas activas y los bloqueos de laboratorio en un resumen compacto. Las excepciones históricas se agrupan en una sección plegable y el seguimiento separa las cargas de las sesiones sin evidencia y de las operaciones activas. Se distinguen carga, error y ausencia de resultados. La vista previa administrativa conserva el flujo existente.
 
-Validación en el layout SIGA con datos sintéticos, regresiones de frontend y cierre y compilación. Candidata sin publicar, pendiente de revisión visual. Sin cambios en contratos, permisos ni reglas académicas.
+El ajuste final adapta la cuadrícula al ancho del contenedor, distribuye los indicadores del seguimiento por docente y distingue los datos congelados al cierre del seguimiento actual. La carga usa un esqueleto visual y los fallos de consulta se presentan una sola vez. Validación en el layout SIGA con datos sintéticos, regresiones de frontend y cierre y compilación. Candidata sin publicar, pendiente de revisión visual. Sin cambios en contratos, permisos ni reglas académicas.
 
 ## [Preparado] — Padrón de cierre sin borradores vacíos — 2026-12-08
 

@@ -6,6 +6,7 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 
 - Base estable verificada en GitHub, LabControl y dazzling-trust: `ccc62623c5a45c6891fe47b9bdd4d46cf379d02d`. Rama de trabajo `codex/ux-cierre-academico`, pendiente de aprobación visual y publicación.
 - Ajuste exclusivo del tablero y los estados de consulta. Conserva reglas, permisos, contratos, filtros, orden, acciones, diálogo administrativo y datos. Las referencias históricas de esta continuidad corresponden a sus respectivas etapas.
+- Ajuste final de presentación clasificado como Nivel 1. Para la futura publicación, aplicar el límite de 72 horas para respaldo reutilizable, con integridad, cifrado, restauración acreditada y reversión de aplicación compatible, conforme al procedimiento vigente. Sigue pendiente la autorización final.
 - El contrato no devuelve el responsable del cierre definitivo ni el número de borradores excluidos. El tablero conserva la fecha de cierre, el reporte JSON y los indicadores disponibles.
 
 ## Cierre académico de transición · 8 de diciembre de 2026
