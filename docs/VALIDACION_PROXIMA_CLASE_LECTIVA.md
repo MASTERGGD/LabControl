@@ -32,3 +32,9 @@ La regla diaria da permisos por defecto cuando la fecha queda fuera de los event
 Base verificada `516b552030accb007530f6bb6a64e50f660f5440`. Candidata local de Nivel 2. Antes de publicar corresponde revalidar los SHA activos, la vigencia del respaldo de hasta 24 horas y su evidencia de cifrado, integridad y restauración. La autorización de publicación queda pendiente.
 
 La reversión consiste en volver ambos servicios al código base y comprobar portada, salud, base de datos e Inicio docente. No se necesita restaurar datos. La reversión recuperaría la proyección anterior hasta reaplicar la corrección. No hubo despliegue ni escritura en producción durante esta actividad.
+
+## Publicación en Railway
+
+El 9 de diciembre se verificó la publicación de eddfad31fdef731dd163f5930178bd0d2c155775 en GitHub, LabControl y dazzling-trust. La portada, la ruta de salud y la conexión con PostgreSQL respondieron HTTP 200. El paquete activo index-BJV59pKt.js contenía el nuevo estado de proyección y su mensaje. Las pruebas sintéticas de este mismo SHA acreditan el límite y la sustitución del paquete sin conexión. La validación con una sesión docente institucional queda pendiente.
+
+El respaldo CierreAcademico-20261208-205043 tenía 10,14 horas antes de promover. Coincidieron las huellas del manifiesto y de ambos archivos cifrados. La restauración aislada ya estaba acreditada. La reversión de código sigue disponible al SHA base. Las verificaciones se limitaron a consultas.

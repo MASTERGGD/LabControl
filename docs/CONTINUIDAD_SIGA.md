@@ -2,12 +2,18 @@
 
 Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al código. No dependen del historial de un chat ni de un equipo concreto. Solo quedan protegidos frente a la pérdida del equipo cuando sus commits se suben al repositorio remoto.
 
-## Próxima clase lectiva de Inicio docente · Candidata local
+## Versión estable verificada · 9 de diciembre de 2026
 
-- Base verificada para este incremento en GitHub y ambos servicios de Railway: `516b552030accb007530f6bb6a64e50f660f5440`. Rama `codex/proxima-clase-lectiva`.
-- La proyección ordinaria usa el calendario publicado y queda acotada al periodo de la carga. El paquete para trabajo sin conexión incluye la misma proyección y su estado.
-- Nivel 2. Pendiente de autorización de publicación y de acreditar respaldo cifrado, íntegro y restaurado con antigüedad máxima de 24 horas al publicar. Reversión de código al SHA base compatible con el mismo esquema.
-- Pendiente separado de Nivel 3: revisar inicio ordinario, asistencia y captura extemporánea fuera del tramo lectivo. El procedimiento y el resultado sintético están en [Validación de próxima clase lectiva](VALIDACION_PROXIMA_CLASE_LECTIVA.md).
+- GitHub codex/demo-railway y ambos servicios en Railway: eddfad31fdef731dd163f5930178bd0d2c155775. Candidata de Inicio docente publicada. Portada, salud y base de datos respondieron HTTP 200.
+- Respaldo Nivel 2 reutilizado: CierreAcademico-20261208-205043, con antigüedad de 10,14 horas antes de publicar, huellas verificadas y restauración aislada acreditada. Reversión de código a 516b552030accb007530f6bb6a64e50f660f5440.
+- Se verificó el paquete público. La comprobación de Inicio docente con una cuenta institucional queda pendiente. [Informe](VALIDACION_PROXIMA_CLASE_LECTIVA.md#publicación-en-railway)
+
+## Integridad lectiva · Candidata local
+
+- Rama codex/integridad-lectiva, basada en el SHA desplegado. El servidor valida el límite oficial de la fecha académica en las nuevas capturas ordinarias. Las clases existentes, la regularización autorizada de fechas lectivas y las reposiciones conservan sus vías.
+- Pendiente de autorización expresa y del control completo Nivel 3 antes de cualquier publicación. [Validación preventiva](VALIDACION_INTEGRIDAD_LECTIVA.md)
+
+## Antecedentes de incrementos anteriores
 
 ## Seguimiento operativo por docente · Candidata local
 

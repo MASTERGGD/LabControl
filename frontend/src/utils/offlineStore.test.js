@@ -1,7 +1,7 @@
 import { indexedDB } from 'fake-indexeddb';
 import { configureOfflineAccess, unlockOfflineAccess } from './offlineAccess';
 import { lockOfflineData } from './offlineCrypto';
-import { saveOfflineSnapshot, getOfflineSnapshot, enqueueOfflineOperation, listOfflineOperations } from './offlineStore';
+import { saveOfflineSnapshot, getOfflineSnapshot, enqueueOfflineOperation, listOfflineOperations, flushOfflineQueue } from './offlineStore';
 
 const { webcrypto } = require('crypto');
 const v8 = require('v8');
@@ -66,4 +66,20 @@ test('another account cannot decrypt a saved academic record', async () => {
   lockOfflineData();
   await configureOfflineAccess('654321', {...user,id:99}, period);
   expect(await getOfflineSnapshot('clase:42:1')).toBeNull();
+});
+
+test('conserva la captura completa si el servidor rechaza una fecha fuera del tramo lectivo', async () => {
+  const data = { carga_id: 7, fecha: '2026-12-19', capturada_en: '2026-12-19T08:00:00-06:00', bitacora: { tema_impartido: 'Tema ficticio' } };
+  const detail = 'Las actividades lectivas ordinarias de este cuatrimestre han concluido';
+  const api = { post: jest.fn().mockRejectedValue({ response: { status: 409, data: { detail } } }) };
+  await enqueueOfflineOperation({ ownerId: 42, kind: 'OFFLINE_CLASS', data });
+  sessionStorage.setItem('token', 'sesion-sintetica');
+  try {
+    expect(await flushOfflineQueue(api, 42)).toEqual({ synced: 0, conflicts: 1, pending: 0 });
+    expect(await listOfflineOperations(42)).toEqual([expect.objectContaining({ status: 'CONFLICT', error: detail, data })]);
+    await flushOfflineQueue(api, 42);
+    expect(api.post).toHaveBeenCalledTimes(1);
+  } finally {
+    sessionStorage.removeItem('token');
+  }
 });

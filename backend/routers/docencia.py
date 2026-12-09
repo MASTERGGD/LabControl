@@ -845,7 +845,22 @@ def _fecha_programada_carga(carga: CargaDocente, fecha: datetime.date, *, usar_f
     return datetime.datetime.combine(fecha, hora, tzinfo=MX)
 
 
+AVISO_FIN_LECTIVO = "Las actividades lectivas ordinarias de este cuatrimestre han concluido"
+AVISO_SIN_LIMITE_LECTIVO = "No hay información oficial suficiente para determinar el fin lectivo del cuatrimestre."
+
+
+def _fuera_del_fin_lectivo(fecha, fin_lectivo):
+    return fin_lectivo is not None and fecha > fin_lectivo
+
+
+def _validar_fin_lectivo_ordinario(db, periodo_id, fecha):
+    _, fin_lectivo = limites_proyeccion_lectiva(db, periodo_id)
+    if _fuera_del_fin_lectivo(fecha, fin_lectivo):
+        raise HTTPException(409, AVISO_FIN_LECTIVO)
+
+
 def _validar_ventana_extemporanea(db: Session, carga: CargaDocente, fecha: datetime.date):
+    _validar_fin_lectivo_ordinario(db, carga.periodo_id, fecha)
     ahora = _ahora_mx()
     inicio_programado = _fecha_programada_carga(carga, fecha)
     fin_programado = _fecha_programada_carga(carga, fecha, usar_fin=True)
@@ -1324,6 +1339,7 @@ def capturas_extemporaneas_disponibles(
     if not actual:
         return []
     ahora = _ahora_mx()
+    _, fin_lectivo = limites_proyeccion_lectiva(db, actual.id)
     cargas = db.query(CargaDocente).filter(
         CargaDocente.docente_id == current_user.id,
         CargaDocente.periodo_id == actual.id,
@@ -1341,6 +1357,8 @@ def capturas_extemporaneas_disponibles(
     opciones = []
     for dias_atras in range(0, PLAZO_CAPTURA_EXTEMPORANEA.days + 1):
         fecha = ahora.date() - datetime.timedelta(days=dias_atras)
+        if _fuera_del_fin_lectivo(fecha, fin_lectivo):
+            continue
         for carga in cargas:
             if carga.dia_semana != fecha.weekday():
                 continue
@@ -1370,6 +1388,8 @@ def capturas_extemporaneas_disponibles(
     for revision in autorizaciones_vigentes(db).filter_by(docente_id=current_user.id).all():
         carga = cargas_por_id.get(revision.carga_id)
         fecha = revision.fecha
+        if _fuera_del_fin_lectivo(fecha, fin_lectivo):
+            continue
         if not carga or (carga.id, fecha.isoformat()) in fechas_existentes or _clase_existente_en_linaje(db, carga, fecha):
             continue
         if carga.dia_semana != fecha.weekday() or not estado_fecha_academica(db, carga.periodo_id, fecha)["requiere_asistencia"]:
@@ -1513,6 +1533,7 @@ def clases_de_hoy(
     actual = _periodo_actual(db)
     if not actual:
         return []
+    _, fin_lectivo = limites_proyeccion_lectiva(db, actual.id)
     cargas = db.query(CargaDocente).filter(
         CargaDocente.docente_id == current_user.id,
         CargaDocente.activo == True,
@@ -1535,6 +1556,11 @@ def clases_de_hoy(
         item["clase_id"] = clase.id if clase else None
         item["clase_estado"] = estado_operativo(clase, resoluciones) if clase else None
         item["calendario"] = estado_fecha_academica(db, carga.periodo_id, hoy.date())
+        if carga.tipo_actividad == "CLASE" and not clase:
+            if _fuera_del_fin_lectivo(hoy.date(), fin_lectivo):
+                item["motivo_fin_lectivo"] = AVISO_FIN_LECTIVO
+            elif fin_lectivo is None:
+                item["aviso_limite_lectivo"] = AVISO_SIN_LIMITE_LECTIVO
         resultado.append(item)
     reposiciones = db.query(ClaseDocente).join(CargaDocente).filter(
         CargaDocente.docente_id == current_user.id,
@@ -1746,6 +1772,7 @@ def iniciar_clase(
     ).first()
     if existente:
         return _serializar_clase(existente)
+    _validar_fin_lectivo_ordinario(db, carga.periodo_id, hoy.date())
     tolerancia = datetime.timedelta(minutes=15)
     inicio_programado = datetime.datetime.combine(
         hoy.date(), datetime.time.fromisoformat(carga.hora_inicio), tzinfo=MX,
@@ -2129,6 +2156,7 @@ def iniciar_clase_offline(
     ).first()
     if existente:
         return _serializar_clase(existente)
+    _validar_fin_lectivo_ordinario(db, carga.periodo_id, data.fecha)
     capturada = data.capturada_en
     if capturada.tzinfo is None:
         capturada = capturada.replace(tzinfo=MX)
@@ -3245,6 +3273,7 @@ def dashboard_docente(
         (clase.carga_docente_id, clase.fecha): clase for clase in clases
     }
 
+    inicio_lectivo, fin_oficial = limites_proyeccion_lectiva(db, actual.id)
     jornada = []
     for carga in cargas:
         if carga.dia_semana != hoy.weekday():
@@ -3315,6 +3344,11 @@ def dashboard_docente(
                 'espacio': practica.reservacion.laboratorio.nombre, 'hora_inicio': rango['hora_inicio'],
                 'hora_fin': rango['hora_fin'], 'estado': 'CERRADA' if practica.estado == 'CERRADA' else 'EN_CURSO' if practica.estado == 'EN_CURSO' else 'PROGRAMADA',
                 'calendario': estado_fecha_academica(db, actual.id, hoy), 'resumen': None})
+    if _fuera_del_fin_lectivo(hoy, fin_oficial):
+        for item in jornada:
+            if item["tipo_actividad"] == "CLASE" and not item["clase_id"] and not item.get("practica_id"):
+                item["motivo_fin_lectivo"] = AVISO_FIN_LECTIVO
+                item["estado"] = "NO_LECTIVA"
     jornada.sort(key=lambda x: x['hora_inicio'])
 
     # Una materia puede tener varios bloques semanales. El dashboard debe
@@ -3479,7 +3513,7 @@ def dashboard_docente(
     if cierre == "CERRADO":
         estado_proxima_clase = "PERIODO_CERRADO"
     elif cargas_proyectables:
-        inicio_lectivo, fin_lectivo = limites_proyeccion_lectiva(db, actual.id)
+        fin_lectivo = fin_oficial
         estado_proxima_clase = "SIN_LIMITE_OFICIAL"
         if fin_lectivo and (inicio_lectivo is None or inicio_lectivo <= fin_lectivo):
             inicio_busqueda = max(hoy, inicio_lectivo or hoy)
@@ -3549,7 +3583,7 @@ def dashboard_docente(
                 clases_semana_lectivas += 1
 
     calendario_hoy = next(
-        (item["calendario"] for item in jornada if item["estado"] == "NO_LECTIVA"), None,
+        (item["calendario"] for item in jornada if item["estado"] == "NO_LECTIVA" and not item["calendario"]["requiere_asistencia"]), None,
     )
     return {
         "fecha": hoy.isoformat(),
@@ -3568,6 +3602,7 @@ def dashboard_docente(
         "jornada": jornada,
         "asistencias_pendientes": pendientes_asistencia_detalle,
         "calendario_hoy": calendario_hoy,
+        "motivo_fin_lectivo": AVISO_FIN_LECTIVO if any(item.get("motivo_fin_lectivo") for item in jornada) else None,
         "proxima_clase": proxima_clase,
         "estado_proxima_clase": estado_proxima_clase,
         "grupos": grupos,

@@ -120,3 +120,22 @@ test('un fallo de consulta se distingue de la ausencia de clases', async () => {
   expect(host.textContent).not.toContain('No tienes más clases lectivas');
   expect(host.textContent).not.toContain('Todavía no has registrado tus materias');
 });
+
+test('muestra el fin lectivo y deja el bloque de hoy como referencia', async () => {
+  const motivo = 'Las actividades lectivas ordinarias de este cuatrimestre han concluido';
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/docencia/offline/paquete' ? {
+    operacion: {
+      fecha: '2026-09-03', resumen: { grupos_activos: 1 },
+      grupos: [], alumnos_prioritarios: [],
+      jornada: [{ carga_id: 12, materia: 'Inteligencia artificial', tipo_actividad: 'CLASE', estado: 'NO_LECTIVA',
+        hora_inicio: '10:15', hora_fin: '12:00', motivo_fin_lectivo: motivo }],
+      estado_proxima_clase: 'SIN_CLASES_RESTANTES', motivo_fin_lectivo: motivo,
+    }, clases: {},
+  } : [] }));
+  await act(async () => root.render(<DashboardDocente />));
+  await act(async () => jest.advanceTimersByTime(1000));
+  expect(host.textContent).toContain(motivo);
+  expect(host.textContent).toContain('Inteligencia artificial');
+  expect(host.textContent).toContain('Horario de referencia');
+  expect(host.textContent).not.toContain('Iniciar clase');
+});

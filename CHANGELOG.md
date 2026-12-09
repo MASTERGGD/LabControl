@@ -4,6 +4,16 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Prevención de altas ordinarias fuera del tramo lectivo — 2026-12-09
+
+Inicio ordinario, captura extemporánea, declaración ordinaria sin registro previo y alta por sincronización comparten el límite de calendario publicado. La jornada y las opciones de captura muestran únicamente acciones ordinarias compatibles. Los casos sin límites oficiales conservan las validaciones vigentes y muestran una advertencia. Se mantienen las rutas para registros existentes, reposiciones y regularización autorizada de fechas lectivas.
+
+Nivel 3. Pruebas sintéticas de fechas y plazos, regresión del cierre y conservación de conflictos offline. Publicación pendiente de autorización y respaldo Nivel 3. [Validación preventiva](docs/VALIDACION_INTEGRIDAD_LECTIVA.md)
+
+## [Publicado] — Límite de próxima clase lectiva en Inicio docente — 2026-12-09
+
+GitHub, LabControl y dazzling-trust quedaron en eddfad31fdef731dd163f5930178bd0d2c155775. Portada, salud y conexión de base de datos respondieron correctamente. Se comprobó el paquete activo y se reutilizó la evidencia sintética del SHA exacto para calendario y reemplazo del paquete sin conexión. La comprobación con una cuenta institucional queda pendiente. [Verificación de publicación](docs/VALIDACION_PROXIMA_CLASE_LECTIVA.md#publicación-en-railway)
+
 ## [Preparado] — Límite de próxima clase lectiva en Inicio docente — 2026-12-09
 
 Inicio docente acota la proyección ordinaria al calendario oficial publicado y al cuatrimestre de la carga. Cuando existen dos finales oficiales, aplica el más temprano. Distingue periodo cerrado, falta de cargas, falta de límites y fallo de consulta. La actualización del paquete sin conexión sustituye la proyección anterior.

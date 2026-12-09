@@ -499,7 +499,9 @@ export default function DashboardDocente() {
 
   const { prefijo, nombre: nombreCorto } = saludar(usuario?.nombre);
   const semana = semanaDelPeriodo(periodo?.clave);
-  const mensajeProximaClase = mensajesProximaClase[errorConsulta ? 'ERROR' : operacion?.estado_proxima_clase];
+  const mensajeProximaClase = errorConsulta
+    ? mensajesProximaClase.ERROR
+    : (jornadaVigente && operacion?.motivo_fin_lectivo) || mensajesProximaClase[operacion?.estado_proxima_clase];
   const mostrarCalendarioHoy = jornadaVigente && operacion?.calendario_hoy;
   const sinCarga = !errorConsulta && (!operacion?.estado_proxima_clase || operacion.estado_proxima_clase === 'SIN_CARGAS') && !loading && !sinDatosLocales && !operacion?.resumen?.grupos_activos && !operacion?.jornada?.length && !proximaClase;
   const prepararOffline = async () => {
@@ -723,12 +725,12 @@ export default function DashboardDocente() {
                     CORRECCION: ['En corrección', 'bg-amber-500/15 text-amber-300'],
                     FINALIZADA: ['Finalizada', 'bg-slate-500/15 text-slate-400'],
                     SIN_REGISTRO: ['Sin registro', 'bg-red-500/15 text-red-300'],
-                    NO_LECTIVA: [item.calendario?.motivo || 'Día no lectivo', 'bg-slate-500/15 text-slate-300'],
+                    NO_LECTIVA: [item.calendario?.motivo || (item.motivo_fin_lectivo ? 'Fin de actividades lectivas' : 'Día no lectivo'), 'bg-slate-500/15 text-slate-300'],
                   }[item.estado] || [item.estado, 'bg-slate-500/15 text-slate-400'];
                   return (
                     <tr key={item.carga_id} className="hover:bg-white/3">
                       <td className="px-5 py-3 font-bold text-white">{item.hora_inicio}–{item.hora_fin}</td>
-                      <td><p className="font-semibold text-white">{item.materia}</p><p className="text-xs text-slate-500">{item.estado === 'NO_LECTIVA' ? `Calendario oficial · ${item.calendario?.motivo}` : item.carrera}</p></td>
+                      <td><p className="font-semibold text-white">{item.materia}</p><p className="text-xs text-slate-500">{item.estado === 'NO_LECTIVA' ? (item.calendario?.motivo || 'Horario de referencia') : item.carrera}</p></td>
                       <td className="text-slate-400">{item.grupo}</td>
                       <td className="text-slate-400">{item.espacio}</td>
                       <td><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${estado[1]}`}>{estado[0]}</span></td>

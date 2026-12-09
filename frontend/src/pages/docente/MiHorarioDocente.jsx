@@ -84,6 +84,7 @@ export const estadoActividad = (item, minutoActual) => {
   if (item.calendario && !item.calendario.requiere_asistencia) return 'NO_LECTIVA';
   if (['CERRADA', 'NO_IMPARTIDA', 'RESUELTA_ADMINISTRATIVA'].includes(item.clase_estado)) return 'FINALIZADA';
   if (['ABIERTA', 'CORRECCION'].includes(item.clase_estado)) return 'EN_CURSO';
+  if (item.motivo_fin_lectivo && !item.practica_id) return 'NO_LECTIVA';
   if (minutoActual < minutosDeHora(item.hora_inicio)) return 'PROXIMA';
   if (minutoActual <= minutosDeHora(item.hora_fin)) return 'ACTUAL';
   return 'PENDIENTE';
@@ -984,6 +985,9 @@ export default function MiHorarioDocente() {
           </div>
         )}
 
+        {esPeriodoActual && hoy.some(item => item.aviso_limite_lectivo) && (
+          <p role="status" className="rounded-xl border p-3 text-sm">{hoy.find(item => item.aviso_limite_lectivo).aviso_limite_lectivo}</p>
+        )}
         {esPeriodoActual && actividadPrincipal && (
           <section className="glass overflow-hidden rounded-2xl">
             <div className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between md:p-5">
@@ -1003,7 +1007,7 @@ export default function MiHorarioDocente() {
                   </p>
                   {esNoLectiva(actividadPrincipal) && (
                     <p className="mt-2 text-sm font-semibold text-slate-300">
-                      {actividadPrincipal.calendario?.motivo} · No se requiere registrar clase ni asistencia.
+                      {actividadPrincipal.motivo_fin_lectivo || actividadPrincipal.calendario?.motivo} · No se requiere registrar clase ni asistencia.
                     </p>
                   )}
                   {!esNoLectiva(actividadPrincipal) && recordatorioPrincipal?.length > 0 && (
@@ -1194,7 +1198,7 @@ export default function MiHorarioDocente() {
                     ACTUAL: 'Ahora',
                     PROXIMA: 'Próxima',
                     PENDIENTE: 'Pendiente',
-                    NO_LECTIVA: item.calendario?.motivo || 'No lectiva',
+                    NO_LECTIVA: item.motivo_fin_lectivo || item.calendario?.motivo || 'No lectiva',
                   }[item.estadoDia];
                   return (
                     <li key={item.id} className={`rounded-xl border p-4 ${esNoLectiva(item) ? 'border-slate-500/30 bg-slate-500/[0.07]' : destacada ? 'border-emerald-500/50 bg-emerald-500/10' : 'border-white/10 bg-white/[0.03]'}`}>
