@@ -4,13 +4,27 @@ Base de producción consultada en Railway: `2e12b9573aa67ffc63bbabb3b51df47f6bad
 
 ## Conciliación
 
-Se preparó una consulta PostgreSQL en transacción REPEATABLE READ y READ ONLY que devuelve exclusivamente totales de SEP–DIC 2026. La consulta diferencia el padrón actual, las cargas retiradas con sucesora activa, las clases históricas y activas fuera del padrón y los bloqueos de laboratorio conforme a los criterios del router. La autenticación SSH solicitó la frase de la llave en el entorno local. No se registran cifras institucionales hasta recibir la salida agregada. Si el número de periodos coincidentes es distinto de uno, se debe aclarar el alcance antes de interpretar los totales.
+Consulta PostgreSQL en REPEATABLE READ y READ ONLY ejecutada por el operador el 8 de diciembre de 2026. Se recibió únicamente la salida agregada para un periodo coincidente, SEP–DIC 2026.
 
-Las cargas retiradas se concilian como antecedente. La candidata no reconstruye asignaciones ni regulariza sus operaciones automáticamente. Un bloqueo de laboratorio vinculado a una clase del periodo conserva su efecto aunque esa clase esté fuera del padrón.
+| Indicador | Total |
+| --- | ---: |
+| Cargas activas de tipo clase sujetas al cierre | 291 |
+| Cargas activas de docentes inactivos | 0 |
+| Cargas activas con estado distinto de ACTIVO | 11 |
+| Cargas retiradas | 41 |
+| Retiradas con sucesora activa por linaje | 38 |
+| Otras cargas inactivas | 19 |
+| Clases históricas en cargas retiradas | 71 |
+| Clases abiertas o en corrección en el padrón | 56 |
+| Clases abiertas o en corrección fuera del padrón, todas en cargas retiradas | 5 |
+| Sesiones de laboratorio bloqueantes | 0 |
+| Prácticas de laboratorio bloqueantes | 0 |
+
+Las 11 cargas con discrepancia entre indicador y estado están incluidas en las 291. División debe confirmar que corresponda incluirlas. Las 56 son operaciones detectadas dentro del padrón en la captura y requieren resolución explícita si siguen activas al cierre. Las cinco de cargas retiradas quedan fuera de ese control académico. Requieren revisión histórica separada, sin cambiar su titularidad ni reconstruir obligaciones automáticamente. Para tres cargas retiradas no se identificó sucesora activa por el criterio de linaje de la consulta. El conteo de laboratorio representa el momento de la consulta.
 
 ## Respaldo antes de una publicación autorizada
 
-Aplicar Nivel 3 por las escrituras de resoluciones. Coordinar la pausa operativa, capturar PostgreSQL y archivos persistentes con el procedimiento institucional vigente, verificar cifrado y SHA-256, restaurar de forma aislada y acreditar la revalidación conforme a ese procedimiento. Registrar el SHA activo compatible y el punto de corte del respaldo. Antes de reanudar el uso, verificar la salud de ambos servicios y la disponibilidad de las pantallas. Mantener la publicación pendiente hasta contar con los resultados de conciliación y la autorización correspondiente.
+Aplicar Nivel 3 por las escrituras de resoluciones. Coordinar la pausa operativa, capturar PostgreSQL y archivos persistentes con el procedimiento institucional vigente, verificar cifrado y SHA-256, restaurar de forma aislada y acreditar la revalidación conforme a ese procedimiento. Registrar el SHA activo compatible y el punto de corte del respaldo. Antes de reanudar el uso, verificar la salud de ambos servicios y la disponibilidad de las pantallas. Mantener la publicación pendiente del tratamiento de las discrepancias, el respaldo de Nivel 3 y la autorización correspondiente.
 
 ## Reversión de aplicación y recuperación de datos
 
@@ -23,4 +37,4 @@ Aplicar Nivel 3 por las escrituras de resoluciones. Coordinar la pausa operativa
 
 Las capturas se generan con una API sintética interceptada en el navegador. La consulta HTTP de la resolución desde una solicitud posterior y la conservación de datos se prueban independientemente contra bases de prueba persistentes. La prueba de División usa una cuenta administrativa responsable de su departamento, con la validación de permisos existente. PostgreSQL 18.7 aislado comprueba reintentos simultáneos del mismo lote.
 
-Resultados de la revisión final: 43 pruebas de backend aprobadas, incluida concurrencia en PostgreSQL 18.7 aislado. 15 pruebas de frontend aprobadas y compilación Vite satisfactoria. Capturas de escritorio oscuro y móvil claro, tablero recargado, historial, horario, pendientes y respuesta de bloqueo de laboratorio con datos ficticios.
+Resultados de la revisión final: 83 pruebas de backend aprobadas, incluidas 40 de laboratorio y prácticas y la concurrencia en PostgreSQL 18.7 aislado. 15 pruebas de frontend aprobadas y compilación Vite satisfactoria. Capturas de escritorio oscuro y móvil claro, tablero recargado, historial, horario, pendientes y respuesta de bloqueo de laboratorio con datos ficticios.
