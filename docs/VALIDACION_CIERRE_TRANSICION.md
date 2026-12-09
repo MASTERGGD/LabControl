@@ -62,3 +62,9 @@ Se excluyen borradores sin clases del padrón compartido. Mi horario conserva su
 El acta previa fue validada el 8 de diciembre a las 09:38, hora local. Las huellas de PostgreSQL, volumen y manifiesto coinciden. El último cotejo compartido detectó diferencias en auth_sessions y no acredita revalidación estricta vigente de Nivel 3. Usar una ventana coordinada y el procedimiento existente para acreditar un respaldo vigente antes de promover.
 
 Validación del ajuste final: 34 pruebas de cierre, calendario, promociones y concurrencia aprobadas, con PostgreSQL 18.7 sintético para la concurrencia. Quince pruebas de frontend y compilación Vite aprobadas.
+
+## Publicación del cierre académico de transición · 8 de diciembre de 2026
+
+GitHub y ambos servicios Railway ejecutan el SHA autorizado ccc62623c5a45c6891fe47b9bdd4d46cf379d02d. La base de reversión es 2e12b9573aa67ffc63bbabb3b51df47f6bad7e98. Ambos despliegues finalizaron en SUCCESS. La portada y Calendario oficial devolvieron 200 y el JavaScript servido contiene la revisión histórica. La API protegió la consulta de cierre sin sesión con 401. Las rutas /health y /health/db devolvieron 200 y healthy. Queda pendiente la verificación autenticada de División y el recotejo del padrón en línea. La referencia conciliada es 280 cargas, 56 operaciones activas dentro del padrón y cinco históricas fuera.
+
+El respaldo de Nivel 3 del 8 de diciembre a las 20:52:55 quedó restaurado de forma aislada y fue revalidado antes de publicar. Se comprobaron las huellas de PostgreSQL, volumen y manifiesto. La base y la candidata coinciden en Alembic 9ef1bfa65210. No se ejecutaron cierres de prueba en producción. La reversión después de registrar lotes exige preservar las resoluciones JSON y aplicar las condiciones de compatibilidad descritas en este informe.

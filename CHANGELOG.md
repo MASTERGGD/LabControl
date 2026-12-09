@@ -4,6 +4,10 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Publicado] — Cierre académico de transición — 2026-12-08
+
+Railway publicó el cierre administrativo múltiple, la resolución de operaciones históricas y el padrón sin borradores vacíos en ccc62623c5a45c6891fe47b9bdd4d46cf379d02d. LabControl y dazzling-trust en SUCCESS. Portada, Calendario oficial, /health y /health/db en HTTP 200. Respaldo Nivel 3 restaurado y revalidado. Queda pendiente la comprobación autenticada de División y el recotejo institucional posterior.
+
 ## [Preparado] — Padrón de cierre sin borradores vacíos — 2026-12-08
 
 El padrón de confirmación excluye los borradores sin clases registradas. Conserva borradores con evidencia y cargas habilitadas sin registros. La regla se aplica al tablero, confirmación, cierre administrativo y definitivo. La revisión independiente de clases abiertas o en corrección sigue incluyendo las cargas retiradas. Sin migraciones, permisos nuevos ni cambios institucionales. Publicación pendiente de respaldo Nivel 3 vigente.

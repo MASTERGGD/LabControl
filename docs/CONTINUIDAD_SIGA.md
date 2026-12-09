@@ -2,6 +2,12 @@
 
 Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al código. No dependen del historial de un chat ni de un equipo concreto. Solo quedan protegidos frente a la pérdida del equipo cuando sus commits se suben al repositorio remoto.
 
+## Versión estable verificada · 8 de diciembre de 2026 — Cierre académico
+
+- GitHub y Railway producción en ccc62623c5a45c6891fe47b9bdd4d46cf379d02d. Base de reversión 2e12b9573aa67ffc63bbabb3b51df47f6bad7e98.
+- Ambos servicios en SUCCESS. Portada, Calendario oficial, /health y /health/db en 200. Respaldo Nivel 3 cifrado, restaurado y revalidado antes de publicar. Alembic 9ef1bfa65210 coincide con el esquema acreditado.
+- Quedan pendientes la comprobación autenticada de División y el recotejo institucional posterior. Ver [Validación de cierre](VALIDACION_CIERRE_TRANSICION.md) para reversión compatible con las resoluciones JSON.
+
 ## Cierre académico de transición · 8 de diciembre de 2026
 
 - Candidata local en la rama `codex/cierre-transicion`. Base verificada en Railway para LabControl y dazzling-trust y referencia local de GitHub `2e12b9573aa67ffc63bbabb3b51df47f6bad7e98`. Ambas instancias consultadas figuraban SUCCESS. Candidata pendiente de publicación.
