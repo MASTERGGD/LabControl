@@ -4,6 +4,12 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Refinamiento del tablero de cierre académico — 2026-12-08
+
+División consulta el periodo, el avance administrativo, las operaciones académicas activas y los bloqueos de laboratorio en un resumen compacto. Las excepciones históricas se agrupan en una sección plegable y el seguimiento separa las cargas de las sesiones sin evidencia y de las operaciones activas. Se distinguen carga, error y ausencia de resultados. La vista previa administrativa conserva el flujo existente.
+
+Validación en el layout SIGA con datos sintéticos, regresiones de frontend y cierre y compilación. Candidata sin publicar, pendiente de revisión visual. Sin cambios en contratos, permisos ni reglas académicas.
+
 ## [Preparado] — Padrón de cierre sin borradores vacíos — 2026-12-08
 
 El padrón de confirmación excluye los borradores sin clases registradas. Conserva borradores con evidencia y cargas habilitadas sin registros. La regla se aplica al tablero, confirmación, cierre administrativo y definitivo. La revisión independiente de clases abiertas o en corrección sigue incluyendo las cargas retiradas. Sin migraciones, permisos nuevos ni cambios institucionales. Publicación pendiente de respaldo Nivel 3 vigente.
