@@ -345,7 +345,7 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
             copiar={() => copiar(nombre, cargas, etiquetas)} />}
           {cierre.permite_cierre_administrativo && cargas.some(carga => !resuelta(carga)) && (
             <button type="button" className="mb-3 rounded border border-amber-500/40 px-3 py-2"
-              onClick={() => abrirAdministrativo(cargas.filter(carga => !resuelta(carga)))}>
+              onClick={() => abrirAdministrativo(cierre.cargas.filter(carga => (carga.docente_id ?? carga.docente ?? 'sin-docente') === id && !resuelta(carga)))}>
               Resolver cargas administrativamente
             </button>
           )}
@@ -649,38 +649,71 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
         </form>
       </div>}
       {modal && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"><form onSubmit={guardarEvento} className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/10 bg-slate-900 p-6 shadow-2xl"><div className="flex justify-between"><div><h2 className="text-lg font-bold text-white">{modal.tipo === 'nuevo' ? 'Nueva actividad' : 'Editar actividad'}</h2><p className="text-xs text-slate-400">Define cómo esta fecha afecta la operación docente.</p></div><button type="button" onClick={() => setModal(null)} className="text-2xl text-slate-400">×</button></div><div className="mt-5 grid gap-4 sm:grid-cols-2"><label className="text-sm text-slate-300 sm:col-span-2">Nombre *<input required value={form.titulo} onChange={e => setForm({ ...form, titulo: e.target.value })} className="input-dark mt-1" /></label><label className="text-sm text-slate-300 sm:col-span-2">Tipo<select value={form.tipo} onChange={e => cambiarTipo(e.target.value)} className="input-dark mt-1">{TIPOS.map(t => <option key={t[0]} value={t[0]}>{t[1]}</option>)}</select></label><label className="text-sm text-slate-300">Fecha inicial<input required type="date" value={form.fecha_inicio} onChange={e => setForm({ ...form, fecha_inicio: e.target.value })} className="input-dark mt-1" /></label><label className="text-sm text-slate-300">Fecha final<input required type="date" value={form.fecha_fin} onChange={e => setForm({ ...form, fecha_fin: e.target.value })} className="input-dark mt-1" /></label><label className="text-sm text-slate-300 sm:col-span-2">Descripción<textarea value={form.descripcion || ''} onChange={e => setForm({ ...form, descripcion: e.target.value })} className="input-dark mt-1 min-h-20" /></label><div className="space-y-2 rounded-xl border border-white/10 p-4 text-sm text-slate-300 sm:col-span-2">{[['requiere_asistencia','Requiere registro de asistencia'],['permite_iniciar_clase','Permite iniciar una clase'],['genera_alertas','Genera alertas por falta de registro']].map(([key,label]) => <label key={key} className="flex items-center gap-2"><input type="checkbox" checked={form[key]} onChange={e => setForm({ ...form, [key]: e.target.checked })} />{label}</label>)}</div>{calendario.estado === 'PUBLICADO' && <label className="text-sm text-slate-300 sm:col-span-2">Motivo del cambio *<textarea required minLength={5} value={form.motivo_cambio} onChange={e => setForm({ ...form, motivo_cambio: e.target.value })} className="input-dark mt-1" /></label>}</div><div className="mt-6 flex justify-between gap-3">{modal.tipo === 'editar' ? <button type="button" onClick={cancelarEvento} className="rounded-lg border border-red-500/30 px-4 py-2 text-sm text-red-300">Cancelar actividad</button> : <span />}<div className="flex gap-2"><button type="button" onClick={() => setModal(null)} className="rounded-lg bg-white/5 px-4 py-2 text-sm text-slate-300">Cerrar</button><button disabled={guardando} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">{guardando ? 'Guardando…' : 'Guardar'}</button></div></div></form></div>}
-      {modalCierre?.tipo === 'administrativo' && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/75 p-4">
+      {modalCierre?.tipo === 'administrativo' && <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-3 sm:p-5">
         <form role="dialog" aria-modal="true" aria-labelledby="titulo-resolucion" onSubmit={guardarModalCierre}
-          className="max-h-[90dvh] w-full max-w-xl space-y-4 overflow-y-auto rounded-xl bg-slate-900 p-5">
-          <h2 id="titulo-resolucion" className="font-semibold text-white">Resolver cargas administrativamente</h2>
-          <p>{modalCierre.cargas[0].docente} · {cierre.periodo}</p>
-          {modalCierre.vista ? <div className="space-y-2" aria-live="polite">
-            {modalCierre.vista.cargas.map(carga => <div key={carga.carga_id} className="rounded border border-white/15 p-2">
-              <p className="font-medium">{modalCierre.cargas.find(item => item.carga_id === carga.carga_id)?.materia} · {modalCierre.cargas.find(item => item.carga_id === carga.carga_id)?.grupo}</p>
-              <p>Sesiones sin registro: {carga.resumen.clases_esperadas == null ? 'No determinable' : carga.resumen.fechas_sin_registro.length}</p>
-              {carga.sesiones_activas.map(sesion => <p key={sesion.id}>{sesion.fecha} · {sesion.estado === 'CORRECCION' ? 'En corrección' : 'Abierta'}</p>)}
-            </div>)}
-            <p className="text-sm">La confirmación incluye las clases activas de arriba y conserva los registros originales.</p>
-          </div> : <fieldset disabled={guardando} className="space-y-2">
-            <legend>Selecciona las cargas</legend>
-            {modalCierre.cargas.map(carga => <label key={carga.carga_id} className="flex gap-2">
-              <input type="checkbox" checked={modalCierre.seleccion.includes(carga.carga_id)}
-                onChange={e => setModalCierre({ ...modalCierre, seleccion: e.target.checked
-                  ? [...modalCierre.seleccion, carga.carga_id]
-                  : modalCierre.seleccion.filter(id => id !== carga.carga_id) })} />
-              {carga.materia} · {carga.grupo} · {agendaCarga(carga) || 'Sin horario'}
-            </label>)}
-          </fieldset>}
-          <label className="block">Motivo<textarea required minLength={5} maxLength={1000} readOnly={Boolean(modalCierre.vista)}
-            value={formCierre.motivo} onChange={e => setFormCierre({ ...formCierre, motivo: e.target.value })} className="input-dark mt-1 w-full" /></label>
-          {error && <p role="alert" className="text-sm text-red-300">{typeof error === 'string' ? error : JSON.stringify(error)}</p>}
-          <div className="flex flex-wrap justify-end gap-3">
-            <button type="button" disabled={guardando} onClick={() => setModalCierre(null)}>Cancelar</button>
-            {modalCierre.vista && <button type="button" disabled={guardando} onClick={() => setModalCierre({ ...modalCierre, vista: null })}>Editar selección</button>}
-            <button disabled={guardando || !modalCierre.seleccion.length} className="rounded bg-amber-700 px-3 py-2 text-white">
+          className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 shadow-xl [.theme-day_&]:border-slate-200 [.theme-day_&]:bg-white [.theme-day_&]:text-slate-900">
+          <header className="space-y-2 px-4 pb-3 pt-4 sm:px-6">
+            <h2 id="titulo-resolucion" className="text-lg font-semibold">Resolver cargas administrativamente</h2>
+            <p className="text-sm">{modalCierre.cargas[0].docente} · {cierre.periodo}</p>
+            <ol aria-label="Progreso" className="flex flex-wrap gap-2 text-xs font-semibold">
+              {['Selección', 'Confirmación'].map((paso, indice) => {
+                const actual = indice === Number(Boolean(modalCierre.vista));
+                return <li key={paso} aria-current={actual ? 'step' : undefined}
+                  className={actual ? 'rounded-full bg-emerald-700 px-3 py-1 text-[#fff]' : 'rounded-full border border-current px-3 py-1'}>
+                  {indice + 1}. {paso}
+                </li>;
+              })}
+            </ol>
+          </header>
+          <div className="min-h-0 space-y-3 overflow-y-auto px-4 pb-4 sm:px-6">
+            {modalCierre.vista ? <>
+              <dl className="grid grid-cols-3 gap-2 text-sm">
+                <div className="rounded-lg border border-slate-500/40 p-2"><dt>Cargas</dt><dd className="text-lg font-semibold">{modalCierre.vista.cargas.length}</dd></div>
+                <div className="rounded-lg border border-slate-500/40 p-2"><dt>Sin registro</dt><dd className="text-lg font-semibold">{modalCierre.vista.cargas.some(carga => carga.resumen.clases_esperadas == null) ? 'Parcial' : modalCierre.vista.cargas.reduce((total, carga) => total + carga.resumen.fechas_sin_registro.length, 0)}</dd></div>
+                <div className="rounded-lg border border-slate-500/40 p-2"><dt>Abiertas o en corrección</dt><dd className="text-lg font-semibold">{modalCierre.vista.cargas.reduce((total, carga) => total + carga.sesiones_activas.length, 0)}</dd></div>
+              </dl>
+              <ul className="space-y-2">
+                {modalCierre.vista.cargas.map(carga => {
+                  const original = modalCierre.cargas.find(item => item.carga_id === carga.carga_id);
+                  return <li key={carga.carga_id} className="rounded-lg border border-slate-500/40 p-3 text-sm">
+                    <h3 className="font-semibold">{original.materia} · {original.grupo}</h3>
+                    <p>{agendaCarga(original) || 'Sin horario'} · Sin registro: {carga.resumen.clases_esperadas == null ? 'No determinable' : carga.resumen.fechas_sin_registro.length}</p>
+                    {carga.sesiones_activas.map(sesion => <p key={sesion.id}><time dateTime={sesion.fecha}>{new Date(sesion.fecha + 'T12:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })}</time> · {sesion.estado === 'CORRECCION' ? 'En corrección' : 'Abierta'}</p>)}
+                  </li>;
+                })}
+              </ul>
+              <div className="rounded-lg bg-slate-500/10 p-3 text-sm"><h3 className="font-semibold">Motivo registrado</h3><p className="whitespace-pre-wrap break-words">{formCierre.motivo.trim()}</p></div>
+              <p className="text-sm">Se resolverán las cargas y las clases activas enumeradas. Se conservan los faltantes, las asistencias y la bitácora. La resolución no acredita impartición ni elimina bloqueos de laboratorio.</p>
+            </> : <>
+              <fieldset disabled={guardando} className="space-y-2 text-sm">
+                <legend className="mb-2 font-semibold">Cargas elegibles</legend>
+                <label className="flex min-h-10 items-center gap-2 font-semibold">
+                  <input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={modalCierre.seleccion.length === modalCierre.cargas.length}
+                    onChange={e => setModalCierre({ ...modalCierre, seleccion: e.target.checked ? modalCierre.cargas.map(carga => carga.carga_id) : [] })} />
+                  Seleccionar todas las cargas elegibles
+                </label>
+                <p aria-live="polite">{modalCierre.seleccion.length} de {modalCierre.cargas.length} seleccionadas</p>
+                {modalCierre.cargas.map(carga => <label key={carga.carga_id} className="flex min-h-10 items-center gap-2 rounded-lg border border-slate-500/40 p-2">
+                  <input type="checkbox" className="h-4 w-4 shrink-0 accent-emerald-600" checked={modalCierre.seleccion.includes(carga.carga_id)}
+                    onChange={e => setModalCierre({ ...modalCierre, seleccion: e.target.checked
+                      ? [...modalCierre.seleccion, carga.carga_id] : modalCierre.seleccion.filter(id => id !== carga.carga_id) })} />
+                  {carga.materia} · {carga.grupo} · {agendaCarga(carga) || 'Sin horario'}
+                </label>)}
+              </fieldset>
+              <label className="block text-sm font-semibold">Motivo (obligatorio)
+                <textarea required minLength={5} maxLength={1000} value={formCierre.motivo}
+                  onChange={e => setFormCierre({ ...formCierre, motivo: e.target.value })} className="input-dark mt-1 min-h-20 w-full" />
+              </label>
+            </>}
+            {error && <p role="alert" className="text-sm text-red-400 [.theme-day_&]:text-red-700">{typeof error === 'string' ? error : JSON.stringify(error)}</p>}
+          </div>
+          <footer className="flex flex-wrap justify-end gap-2 border-t border-slate-500/40 p-3 sm:px-6">
+            <button type="button" disabled={guardando} className="rounded-lg border border-slate-500/40 px-3 py-2 text-sm" onClick={() => setModalCierre(null)}>Cancelar</button>
+            {modalCierre.vista && <button type="button" disabled={guardando} className="rounded-lg border border-slate-500/40 px-3 py-2 text-sm" onClick={() => setModalCierre({ ...modalCierre, vista: null })}>Volver a selección</button>}
+            <button disabled={guardando || !modalCierre.seleccion.length || formCierre.motivo.trim().length < 5} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
               {modalCierre.vista ? 'Confirmar resolución administrativa' : 'Revisar selección'}
             </button>
-          </div>
+          </footer>
         </form>
       </div>}
       {modalCierre && modalCierre.tipo !== 'administrativo' && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"><form onSubmit={guardarModalCierre} className="w-full max-w-lg rounded-2xl border border-white/10 bg-slate-900 p-6 shadow-2xl"><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-wider text-amber-300">Cierre académico</p><h2 className="mt-1 text-lg font-bold text-white">{modalCierre.tipo === 'confirmacion' ? 'Abrir confirmación docente' : 'Reabrir carga docente'}</h2><p className="mt-1 text-sm text-slate-400">{modalCierre.tipo === 'confirmacion' ? 'Define el periodo en el que cada docente revisará y confirmará sus materias.' : `${modalCierre.carga.materia} · ${modalCierre.carga.docente}`}</p></div><button type="button" onClick={() => setModalCierre(null)} className="text-2xl leading-none text-slate-400 hover:text-white">×</button></div>{modalCierre.tipo === 'confirmacion' ? <div className="mt-6 grid gap-4 sm:grid-cols-2"><label className="text-sm text-slate-300">Inicio de confirmación<input required type="date" readOnly={estadoCierre === 'CONFIRMACION'} value={formCierre.inicio} onChange={e => setFormCierre({ ...formCierre, inicio: e.target.value })} className="input-dark mt-1.5" /></label><label className="text-sm text-slate-300">Fin de confirmación<input required type="date" min={cierre?.confirmacion_fin || formCierre.inicio} value={formCierre.fin} onChange={e => setFormCierre({ ...formCierre, fin: e.target.value })} className="input-dark mt-1.5" /></label><p className="rounded-xl border border-blue-500/20 bg-blue-500/10 p-3 text-xs text-blue-200 sm:col-span-2">Durante estas fechas, los docentes podrán confirmar únicamente materias sin clases abiertas.</p></div> : <div className="mt-6 space-y-4"><label className="block text-sm text-slate-300">Motivo de la reapertura *<textarea required minLength={5} value={formCierre.motivo} onChange={e => setFormCierre({ ...formCierre, motivo: e.target.value })} className="input-dark mt-1.5 min-h-24" placeholder="Describe la información que debe corregirse" /></label><label className="block text-sm text-slate-300">Tiempo disponible<select value={formCierre.horas} onChange={e => setFormCierre({ ...formCierre, horas: e.target.value })} className="input-dark mt-1.5"><option value="12">12 horas</option><option value="24">24 horas</option><option value="48">48 horas</option><option value="72">72 horas</option><option value="168">7 días</option></select></label></div>}<div className="mt-6 flex justify-end gap-2"><button type="button" onClick={() => setModalCierre(null)} className="rounded-lg bg-white/5 px-4 py-2 text-sm text-slate-300">Cancelar</button><button type="submit" className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">{modalCierre.tipo === 'confirmacion' ? 'Abrir confirmación' : 'Autorizar reapertura'}</button></div></form></div>}

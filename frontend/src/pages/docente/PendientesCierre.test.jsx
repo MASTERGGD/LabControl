@@ -194,3 +194,22 @@ test('muestra Estás al día y conserva 40 revisiones solo en el historial expl�
     act(() => root.unmount());
   }
 });
+
+test('muestra faltantes administrativos como historial y no como trabajo pendiente', async () => {
+  const filas = reunirPendientesCierre([{
+    carga_id: 3, materia: 'Matemáticas', estado: 'CERRADA_ADMINISTRATIVA',
+    resumen: { fechas_sin_registro: ['2026-11-24'], fechas_captura_vencida: ['2026-11-24'] },
+  }], []);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  try {
+    await act(async () => root.render(<PendientesCierre completa filas={filas} />));
+    expect(host.textContent).toContain('Estás al día');
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent.includes('Ver revisiones resueltas')).click());
+    expect(host.textContent).toContain('Faltante documentado');
+    expect(host.textContent).not.toContain('Solicitar revisión');
+  } finally {
+    act(() => root.unmount());
+  }
+});

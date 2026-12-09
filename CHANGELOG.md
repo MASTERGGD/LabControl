@@ -8,7 +8,7 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 División puede previsualizar y resolver varias cargas del mismo docente con un motivo y una confirmación. El lote registra una resolución por carga y conserva los faltantes. Las clases abiertas o en corrección incluidas se reconocen como excepciones administrativas sin modificar clases, asistencias, bitácoras, titularidad ni la evidencia de impartición. El cierre definitivo exige resolver las operaciones activas del padrón y mantiene los bloqueos de laboratorio.
 
-Validación con datos sintéticos en SQLite, PostgreSQL 18.7 aislado y frontend. Se conservan los permisos, plazos, esquema y proceso de promociones. La candidata queda pendiente de revisión y autorización de publicación.
+Validación con datos sintéticos en SQLite, PostgreSQL 18.7 aislado y frontend. Se conservan los permisos, plazos, esquema y proceso de promociones. La candidata queda pendiente de revisión y autorización de publicación. La revisión final mejoró el diálogo y la clasificación de faltantes, y protegió los registros ante sincronización de prácticas y justificación por cargas equivalentes.
 
 ## [Preparado] — Duración de turnos de caja — 2026-12-08
 

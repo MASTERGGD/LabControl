@@ -34,7 +34,7 @@ from models.sesion import SesionClase
 from models.tutoria import AsignacionTutoria, Canalizacion, GrupoTutorado, ReporteTutor
 from models.cierre_academico import CierreAcademicoPeriodo, ConfirmacionCargaDocente
 from routers.notificaciones import crear_notificacion
-from services.resolucion_academica import ESTADOS_ACTIVOS, estado_operativo, resoluciones_academicas
+from services.resolucion_academica import ESTADOS_ACTIVOS, RESUELTA_ADMINISTRATIVA, estado_operativo, resoluciones_academicas
 from services.auditoria import registrar, Accion, Recurso
 from services.cierre_sesion_laboratorio import cerrar_sesion_laboratorio
 from ws.mapa import manager
@@ -2661,6 +2661,9 @@ def faltas_justificables(
         .order_by(ClaseDocente.fecha.asc())
         .all()
     )
+    resoluciones = resoluciones_academicas(db, carga_ids)
+    faltas = [(asistencia, clase) for asistencia, clase in faltas
+              if estado_operativo(clase, resoluciones) != RESUELTA_ADMINISTRATIVA]
     return {
         "alumno": {
             "id": alumno.id,
@@ -2713,6 +2716,9 @@ def justificar_faltas_multiples(
         raise HTTPException(
             422, "Una o más asistencias no pertenecen al alumno, materia o periodo indicado",
         )
+    resoluciones = resoluciones_academicas(db, carga_ids)
+    if any(estado_operativo(clase, resoluciones) == RESUELTA_ADMINISTRATIVA for _, clase in registros):
+        raise HTTPException(409, "La selección incluye clases resueltas administrativamente")
     no_justificables = [
         asistencia.id for asistencia, _ in registros
         if asistencia.estado != "FALTA"

@@ -7,7 +7,7 @@ Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al códig
 - Candidata local en la rama `codex/cierre-transicion`. Base verificada en Railway para LabControl y dazzling-trust y referencia local de GitHub `2e12b9573aa67ffc63bbabb3b51df47f6bad7e98`. Ambas instancias consultadas figuraban SUCCESS. Candidata pendiente de publicación.
 - El tablero de División permite seleccionar cargas de un mismo docente, revisar faltantes y sesiones activas y confirmar con un motivo común. El historial mantiene un lote y decisiones por carga. Las excepciones se leen desde los JSON existentes, sin cambiar el estado persistido de la clase.
 - El cierre definitivo evalúa las cargas activas de tipo clase del periodo. Los faltantes históricos siguen visibles. Las sesiones de laboratorio conservan sus validaciones y Servicios Escolares su proceso de promociones.
-- Antes de publicar, revisar las capturas sintéticas y conciliar el padrón institucional del periodo. Las cargas retiradas continúan fuera del padrón operativo actual. Los cierres administrativos históricos sin excepción explícita conservan su evidencia anterior.
+- La revisión final y el procedimiento de reversión se documentan en [Validación de cierre de transición](VALIDACION_CIERRE_TRANSICION.md). La conciliación del padrón queda pendiente de salida agregada. Las cargas retiradas continúan fuera del padrón operativo actual. Los cierres administrativos históricos sin excepción explícita conservan su evidencia anterior.
 
 ## Versión estable verificada · 8 de diciembre de 2026
 

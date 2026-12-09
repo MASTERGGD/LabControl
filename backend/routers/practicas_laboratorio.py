@@ -20,6 +20,7 @@ from models.practica_laboratorio import (
 )
 from models.usuario import RolUsuario, Usuario
 from routers.notificaciones import crear_notificacion
+from services.resolucion_academica import RESUELTA_ADMINISTRATIVA, estado_operativo, resoluciones_academicas
 from services.calendario_academico import estado_fecha_academica
 from services.timezone import now_mx
 
@@ -584,7 +585,10 @@ def _clase_de_practica(db, p, crear=False):
         return None
     carga = r.carga_docente
     if carga.dia_semana != p.fecha_sesion.weekday(): return None
+    db.query(PeriodoEscolar.id).filter_by(id=carga.periodo_id).with_for_update().one()
     clase = db.query(ClaseDocente).filter(ClaseDocente.carga_docente_id == carga.id, ClaseDocente.fecha == p.fecha_sesion).first()
+    if clase and estado_operativo(clase, resoluciones_academicas(db, [carga.id])) == RESUELTA_ADMINISTRATIVA:
+        return None
     if crear and clase and clase.estado != 'ABIERTA':
         raise HTTPException(409, 'La clase ya tiene un registro cerrado; revisa su historial antes de iniciar la práctica.')
     if not clase and crear:

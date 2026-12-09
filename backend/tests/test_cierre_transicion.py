@@ -12,10 +12,13 @@ from database import Base
 from models.cierre_academico import ConfirmacionCargaDocente, CierreAcademicoPeriodo
 from models.catalogo import CatalogoAlumno
 from models.docencia import AsistenciaDocente, CargaDocente, ClaseDocente
+from models.departamento import Departamento
 from models.laboratorio import Laboratorio
+from models.usuario import RolUsuario
 from models.sesion import SesionClase
 from routers import cierre_academico as cierre
 from routers.docencia import historial_clases
+from tests.conftest import auth_headers, get_token
 from tests.test_cierre_academico import _escenario
 
 
@@ -147,3 +150,35 @@ def test_concurrencia_lote_postgresql():
             assert len({fila.cierre_administrativo["lote_id"] for fila in filas}) == 1
     finally:
         engine.dispose()
+
+
+def test_division_resuelve_y_docente_conserva_historial(client, db):
+    division, docente, periodo, primera, _ = preparar(db)
+    area = Departamento(nombre="División de Carrera", clave="DC", responsable_id=division.id)
+    db.add(area)
+    db.flush()
+    division.rol = RolUsuario.ADMINISTRATIVO
+    division.departamento_id = area.id
+    sesion = ClaseDocente(carga_docente_id=primera.id, fecha=cierre._hoy(), estado="CORRECCION", tema_impartido="Bitácora original")
+    db.add(sesion)
+    db.commit()
+    admin_h = auth_headers(get_token(client, division.email, "Admin123!"))
+    docente_h = auth_headers(get_token(client, docente.email, "Docente123!"))
+    uri = "/cierre-academico/cierre-administrativo"
+    cuerpo = {"periodo_id": periodo.id, "cargas": [primera.id], "motivo": "Transición de prueba"}
+    vista = client.post(uri, json=cuerpo, headers=admin_h)
+    assert vista.status_code == 200, vista.text
+    aplicada = client.post(uri, json={**cuerpo, "vista_previa": vista.json()["vista_previa"]}, headers=admin_h)
+    assert aplicada.status_code == 200, aplicada.text
+    recarga = client.get("/cierre-academico", params={"periodo_id": periodo.id}, headers=admin_h)
+    assert recarga.json()["resueltas"] == 1
+    assert recarga.json()["operaciones_academicas_activas"] == 0
+    consulta = client.get("/docencia/historial", headers=docente_h)
+    assert consulta.json()[0]["estado"] == "RESUELTA_ADMINISTRATIVA"
+    assert consulta.json()[0]["estado_original"] == "CORRECCION"
+    rechazada = client.post(f"/docencia/clases/{sesion.id}/no-impartida", headers=docente_h,
+                            json={"motivo": "Intento sintético", "requiere_reposicion": False})
+    assert rechazada.status_code == 409, rechazada.text
+    db.refresh(sesion)
+    assert sesion.tema_impartido == "Bitácora original"
+    assert sesion.estado == "CORRECCION"

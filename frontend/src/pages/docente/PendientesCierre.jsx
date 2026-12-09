@@ -22,8 +22,8 @@ export function reunirPendientesCierre(cargas, capturas) {
       const id = clave(carga.carga_id, fecha);
       const captura = bloqueada ? null : disponibles.get(id);
       filas.set(id, {
-        ...base, id, fecha, captura, sesion: sesiones.get(fecha), vencida: vencidas.has(fecha),
-        estado: captura ? 'Sin registro' : bloqueada ? 'Carga resuelta · sin registro'
+        ...base, id, fecha, captura, sesion: sesiones.get(fecha), documentada: carga.estado === 'CERRADA_ADMINISTRATIVA', vencida: vencidas.has(fecha),
+        estado: captura ? 'Sin registro' : carga.estado === 'CERRADA_ADMINISTRATIVA' ? 'Faltante documentado · carga resuelta' : bloqueada ? 'Carga resuelta · sin registro'
           : sesiones.has(fecha) ? 'Registro sin asistencia' : vencidas.has(fecha) ? 'Pasaron los 7 días para capturar esta sesión' : 'Captura no habilitada · revisa la carga y el calendario',
       });
     }
@@ -60,7 +60,7 @@ const ESTADOS_REVISION = {
   NO_CORRESPONDIA: 'La sesión no correspondía',
   SIN_EVIDENCIA: 'Revisión concluida sin registro',
 };
-const resuelta = item => ['REGULARIZADA', 'NO_CORRESPONDIA', 'SIN_EVIDENCIA', 'RESUELTA_ADMINISTRATIVA'].includes(item.revision?.estado);
+const resuelta = item => item.documentada || ['REGULARIZADA', 'NO_CORRESPONDIA', 'SIN_EVIDENCIA', 'RESUELTA_ADMINISTRATIVA'].includes(item.revision?.estado);
 const puedeResponder = item => ['ESPERA_DOCENTE', 'AUTORIZACION_VENCIDA'].includes(item.revision?.estado);
 
 const puedeAtender = item => Boolean(item.captura || puedeResponder(item) || ['ABIERTA', 'CORRECCION'].includes(item.sesion?.estado));
@@ -312,7 +312,7 @@ export default function PendientesCierre({ filas, seleccionarPendiente, abrirCla
           ? <button type="button" aria-haspopup="dialog" disabled={ocupado} className={`${ESTILO_ACCION} justify-self-start bg-emerald-700 text-[#fff] enabled:hover:bg-emerald-800 enabled:active:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50`} onClick={() => seleccionarPendiente(item.captura)}>{item.captura.autorizada ? 'Regularizar sesión' : 'Resolver sesión'}</button>
           : item.sesion ? <button type="button" className={`${ESTILO_ACCION} justify-self-start border border-[var(--surface-border)]`} onClick={() => abrirClase(item.sesion.id)}>
             {item.sesion.estado === 'ABIERTA' ? 'Continuar clase' : item.sesion.estado === 'CORRECCION' ? 'Ir a corregir' : 'Ver registro'}
-          </button> : (puedeResponder(item) || (item.vencida && !item.revision)) && <RegularizarSesion item={item}
+          </button> : !resuelta(item) && (puedeResponder(item) || (item.vencida && !item.revision)) && <RegularizarSesion item={item}
               solicitarRevision={solicitarRevision} />}
         {item.revision && <details className="w-full rounded-lg border border-[var(--surface-border)] px-3 py-2 text-sm sm:col-span-full">
           <summary className="cursor-pointer font-semibold">Ver solicitud #{item.revision.id}</summary>
