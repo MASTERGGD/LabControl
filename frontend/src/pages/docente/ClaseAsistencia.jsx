@@ -342,7 +342,7 @@ export default function ClaseAsistencia() {
           </div>
           <div className="flex flex-wrap items-center justify-end gap-3">
             <span className={`rounded-full px-3 py-1 text-xs font-semibold ${clase.estado === 'ABIERTA' ? 'bg-emerald-500/20 text-emerald-300' : clase.estado === 'CORRECCION' ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-500/20 text-slate-300'}`}>
-              {clase.estado === 'ABIERTA' ? 'Clase en curso' : clase.estado === 'CORRECCION' ? 'Corrigiendo asistencia' : clase.estado === 'NO_IMPARTIDA' ? 'Clase no impartida' : 'Asistencia cerrada'}
+              {clase.estado === 'ABIERTA' ? 'Clase en curso' : clase.estado === 'CORRECCION' ? 'Corrigiendo asistencia' : clase.estado === 'NO_IMPARTIDA' ? 'Clase no impartida' : clase.estado === 'RESUELTA_ADMINISTRATIVA' ? 'Resuelta administrativamente' : 'Asistencia cerrada'}
             </span>
             {clase.es_extemporanea && (
               <div className="relative">

@@ -68,7 +68,8 @@ export function sesionesEnDetalle(carga) {
   const fechas = new Set(pendientes.map(fila => fila.fecha));
   const noImpartidas = carga.resumen.detalle_no_impartidas
     ?? (carga.resumen.fechas_no_impartidas || []).map(fecha => ({ fecha }));
-  return [...pendientes, ...noImpartidas.filter(fila => !fechas.has(fila.fecha)).map(fila => ({
+  const resueltas = (carga.resumen.sesiones || []).filter(sesion => sesion.estado === 'RESUELTA_ADMINISTRATIVA');
+  return [...pendientes, ...resueltas.map(sesion => ({ ...sesion, tipo: 'resuelta_administrativa' })), ...noImpartidas.filter(fila => !fechas.has(fila.fecha)).map(fila => ({
     ...fila, tipo: 'no_impartida', hora_inicio: carga.hora_inicio, hora_fin: carga.hora_fin,
   }))];
 }
@@ -77,6 +78,7 @@ export function resumenParaDocente(nombre, periodo, cargas, etiquetas = etiqueta
   const encabezado = [`Pendientes de cierre académico · ${periodo || ''}`.trim(), nombre];
   const materias = new Map();
   for (const carga of cargas) {
+    if (carga.estado === 'CERRADA_ADMINISTRATIVA') continue;
     const clave = claveMateria(carga);
     for (const fila of sesionesPorAtender(carga)) {
       if (!materias.has(clave)) materias.set(clave, []);

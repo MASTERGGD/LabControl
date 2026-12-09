@@ -37,6 +37,7 @@ from models.tutoria import (
 )
 from models.usuario import RolUsuario, Usuario
 from models.promocion_academica import PromocionAcademicaAlumno
+from services.resolucion_academica import ESTADOS_ACTIVOS, estado_operativo, resoluciones_academicas
 from services.user_permissions import (
     puede_consultar_expediente,
 )
@@ -629,6 +630,7 @@ def _grupo_y_cargas(
 
 
 def _agrupar_materias(db: Session, alumno: CatalogoAlumno, cargas: list[CargaDocente]):
+    resoluciones = resoluciones_academicas(db, [carga.id for carga in cargas])
     grupos = {}
     for carga in cargas:
         clave = _clave_materia(carga)
@@ -672,7 +674,7 @@ def _agrupar_materias(db: Session, alumno: CatalogoAlumno, cargas: list[CargaDoc
             if actual is None or preferencia > actual[0]:
                 por_linaje_fecha[clave_sesion] = (preferencia, clase)
         sesiones = [fila[1] for fila in por_linaje_fecha.values()]
-        clases_abiertas = sum(1 for clase in sesiones if clase.estado in {"ABIERTA", "CORRECCION"})
+        clases_abiertas = sum(estado_operativo(clase, resoluciones) in ESTADOS_ACTIVOS for clase in sesiones)
         clases = [clase for clase in sesiones if clase.estado == "CERRADA"]
         clase_ids = [c.id for c in clases]
         asistencias = (

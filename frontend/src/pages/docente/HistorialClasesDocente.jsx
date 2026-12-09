@@ -9,6 +9,7 @@ const POR_PAGINA = 20;
 const ESTADOS = {
   CERRADA: { texto: 'Impartida', clase: 'bg-emerald-500/15 text-[color:var(--accent-success-ui)]' },
   ABIERTA: { texto: 'En captura', clase: 'bg-blue-500/15 text-blue-300 [.theme-day_&]:text-blue-800' },
+  RESUELTA_ADMINISTRATIVA: { texto: 'Resuelta administrativamente', clase: 'bg-slate-500/15 text-slate-300 [.theme-day_&]:text-slate-800' },
   CORRECCION: { texto: 'En corrección', clase: 'bg-amber-500/15 text-[color:var(--accent-warning-ui)]' },
   NO_IMPARTIDA: { texto: 'No impartida', clase: 'bg-amber-500/15 text-[color:var(--accent-warning-ui)]' },
 };
@@ -406,7 +407,7 @@ export default function HistorialClasesDocente() {
     const impartidasConLista = filtradas.filter((c) => c.estado === 'CERRADA');
     const alumnos = impartidasConLista.reduce((t, c) => t + (c.resumen?.total || 0), 0);
     const presentes = impartidasConLista.reduce((t, c) => t + (c.resumen?.presente || 0) + (c.resumen?.retardo || 0) + (c.resumen?.justificada || 0), 0);
-    return { impartidas, noImpartidas, concluidas: impartidas + noImpartidas, pendientes: filtradas.length - impartidas - noImpartidas, asistencia: alumnos ? Math.round((presentes / alumnos) * 100) : null };
+    return { impartidas, noImpartidas, concluidas: impartidas + noImpartidas, pendientes: filtradas.filter(clase => ['ABIERTA', 'CORRECCION'].includes(clase.estado)).length, asistencia: alumnos ? Math.round((presentes / alumnos) * 100) : null };
   }, [filtradas]);
   const grupos = useMemo(() => Object.values(filtradas.reduce((acc, clase) => {
     // Una materia puede tener varias cargas u horarios internos. Para el docente
@@ -505,7 +506,7 @@ export default function HistorialClasesDocente() {
             </div>
             {filtrosAbiertos && <div id="filtros-historial" className="grid gap-3 border-t border-[var(--surface-border)] pt-3 sm:grid-cols-2 lg:grid-cols-5">
               <label className="min-w-0 text-sm font-medium">Cuatrimestre<select className={`input-dark mt-1 w-full ${foco}`} value={periodo} onChange={e => setPeriodo(e.target.value)}><option value="TODOS">Todos los periodos</option>{periodos.map(p => <option key={p}>{p}</option>)}</select></label>
-              <label className="min-w-0 text-sm font-medium">Estado<select className={`input-dark mt-1 w-full ${foco}`} value={estado} onChange={e => setEstado(e.target.value)}><option value="TODOS">Todos los estados</option><option value="CERRADA">Impartidas</option><option value="ABIERTA">En captura</option><option value="CORRECCION">En corrección</option><option value="NO_IMPARTIDA">No impartidas</option></select></label>
+              <label className="min-w-0 text-sm font-medium">Estado<select className={`input-dark mt-1 w-full ${foco}`} value={estado} onChange={e => setEstado(e.target.value)}><option value="TODOS">Todos los estados</option><option value="CERRADA">Impartidas</option><option value="ABIERTA">En captura</option><option value="CORRECCION">En corrección</option><option value="NO_IMPARTIDA">No impartidas</option><option value="RESUELTA_ADMINISTRATIVA">Resueltas administrativamente</option></select></label>
               <label className="min-w-0 text-sm font-medium">Desde<input type="date" className={`input-dark themed-date-input mt-1 w-full ${foco}`} value={desde} onChange={e => setDesde(e.target.value)} /></label>
               <label className="min-w-0 text-sm font-medium">Hasta<input type="date" className={`input-dark themed-date-input mt-1 w-full ${foco}`} value={hasta} onChange={e => setHasta(e.target.value)} /></label>
               <label className="min-w-0 text-sm font-medium">Mostrar<select className={`input-dark mt-1 w-full ${foco}`} value={filtroEspecial} onChange={e => setFiltroEspecial(e.target.value)}><option value="TODAS">Todas las clases</option><option value="INCIDENCIAS">Con notas</option><option value="EXTEMPORANEAS">Extemporáneas</option><option value="CON_TAREA">Con trabajo asignado</option><option value="CON_PENDIENTE">Con tema para retomar</option><option value="SIN_TEMA">Sin tema registrado</option></select></label>

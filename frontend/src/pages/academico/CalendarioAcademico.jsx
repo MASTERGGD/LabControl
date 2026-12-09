@@ -140,6 +140,7 @@ const horarioCarga = carga => carga.hora_inicio ? `${carga.hora_inicio}–${carg
 const agendaCarga = carga => [dias[carga.dia_semana], horarioCarga(carga)].filter(Boolean).join(' ');
 
 const ESTADO_SESION = {
+  resuelta_administrativa: 'Resuelta administrativamente',
   faltante: 'Sin registro', abierta: 'Abierta', correccion: 'En corrección',
   reposicion: 'No impartida', no_impartida: 'No impartida',
 };
@@ -167,7 +168,7 @@ function SesionesPorMes({ bloques }) {
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <time dateTime={fila.fecha}>{formatDia(fila.fecha)}</time>
             {horarioCarga(fila) && <span className="tabular-nums">{horarioCarga(fila)}</span>}
-            <span className={`rounded px-1.5 py-0.5 font-semibold ${fila.tipo === 'no_impartida' ? 'bg-slate-500/10 text-slate-500' : 'bg-amber-500/10 text-amber-600'}`}>{ESTADO_SESION[fila.tipo]}</span>
+            <span className={`rounded px-1.5 py-0.5 font-semibold ${['no_impartida', 'resuelta_administrativa'].includes(fila.tipo) ? 'bg-slate-500/10 text-slate-500' : 'bg-amber-500/10 text-amber-600'}`}>{ESTADO_SESION[fila.tipo]}</span>
             {['reposicion', 'no_impartida'].includes(fila.tipo) && <span>{ESTADO_REPOSICION[fila.estado_reposicion] || 'Reposición sin definir'}{fila.fecha_reposicion && ` · ${formatDia(fila.fecha_reposicion)}`}</span>}
           </p>
           {['reposicion', 'no_impartida'].includes(fila.tipo) && <p className="mt-1">{fila.motivo || 'Sin motivo registrado'}</p>}
@@ -280,7 +281,7 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
     if (!grupos.has(id)) grupos.set(id, { id, nombre: (carga.docente || 'Sin docente').replace(/^(Dr|Dra|Mtro|Mtra|Ing)\.(?=\S)/i, '$1. '), cargas: [], pendientes: 0 });
     const docente = grupos.get(id);
     docente.cargas.push(carga);
-    docente.pendientes += pendientes.length;
+    if (carga.estado !== 'CERRADA_ADMINISTRATIVA') docente.pendientes += pendientes.length;
   }
   const docentes = [...grupos.values()].sort((a, b) =>
     (orden === 'pendientes' ? b.pendientes - a.pendientes : 0) || a.nombre.localeCompare(b.nombre, 'es'));
@@ -325,7 +326,7 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
       }
       const etiquetas = etiquetasMaterias((cierre.cargas || []).filter(carga =>
         (carga.docente_id ?? carga.docente ?? 'sin-docente') === id));
-      const materiasPendientes = [...materias.values()].filter(bloques => bloques.some(c => sesionesPorAtender(c).length)).length;
+      const materiasPendientes = [...materias.values()].filter(bloques => bloques.some(c => c.estado !== 'CERRADA_ADMINISTRATIVA' && sesionesPorAtender(c).length)).length;
       return <section key={id} className="rounded-xl border p-3" style={{ borderColor: 'var(--topbar-border)' }}>
         <button type="button" aria-expanded={Boolean(abierto)} onClick={() => setDocenteAbierto(abierto ? false : id)}
           className="flex w-full flex-wrap items-center justify-between gap-2 p-1 text-left">
@@ -342,6 +343,12 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
           {pendientes > 0 && <BotonCopiar texto="Copiar resumen para el docente"
             ayuda="Incluye las cargas visibles con los filtros actuales" clase="mb-2 inline-grid px-3 py-2"
             copiar={() => copiar(nombre, cargas, etiquetas)} />}
+          {cierre.permite_cierre_administrativo && cargas.some(carga => !resuelta(carga)) && (
+            <button type="button" className="mb-3 rounded border border-amber-500/40 px-3 py-2"
+              onClick={() => abrirAdministrativo(cargas.filter(carga => !resuelta(carga)))}>
+              Resolver cargas administrativamente
+            </button>
+          )}
           {[...materias].map(([clave, bloques]) => <MateriaCierre key={clave} bloques={bloques} titulo={etiquetas.get(clave)} cierre={cierre} copiar={() => copiar(nombre, bloques, etiquetas)}
             abrirReapertura={abrirReapertura} abrirAdministrativo={abrirAdministrativo} />)}
         </div>}
@@ -512,16 +519,23 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
       await configurarCierre('CONFIRMACION', formCierre); return;
     }
     if (modalCierre.tipo === 'administrativo') {
+      if (guardando) return;
       setGuardando(true);
       try {
-        const { data } = await api.post(`/cierre-academico/cargas/${modalCierre.carga.carga_id}/cierre-administrativo`, {
-          motivo: formCierre.motivo.trim(), folio: formCierre.folio?.trim() || null,
+        const { data } = await api.post('/cierre-academico/cierre-administrativo', {
+          periodo_id: Number(periodoId), cargas: modalCierre.seleccion,
+          motivo: formCierre.motivo.trim(), vista_previa: modalCierre.vista?.vista_previa,
         });
+        if (!modalCierre.vista) {
+          setModalCierre({ ...modalCierre, vista: data });
+          return;
+        }
         setCierre(data);
         setModalCierre(null);
-        setMensaje('Carga cerrada administrativamente.');
+        setMensaje('Cargas resueltas administrativamente.');
       } catch (e) {
-        setError(e.response?.data?.detail || 'No se pudo cerrar la carga.');
+        setError(e.response?.data?.detail || 'No se pudo resolver la selección.');
+        if (e.response?.status === 409) setModalCierre({ ...modalCierre, vista: null });
       } finally {
         setGuardando(false);
       }
@@ -554,7 +568,7 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
           ))}
         </nav>}
         {puedeAdministrar && seccion === 'cierre' && (
-          <section className="glass rounded-2xl p-4"><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-wider text-slate-400">Cierre académico del cuatrimestre</p><h2 className="mt-1 font-semibold text-white">{cuatrimestreCerrado ? '✓ Cierre completado' : estadoCierre === 'CONFIRMACION' ? 'Confirmación docente en curso' : estadoCierre === 'PRECIERRE' ? 'Pre-cierre en curso' : 'El periodo está en curso'}</h2><p className="mt-1 text-xs text-slate-400">{cuatrimestreCerrado ? `Cuatrimestre y calendario en solo consulta${cierre.cerrado_en ? ` · Cerrado el ${new Date(`${cierre.cerrado_en}Z`).toLocaleString('es-MX')}` : ''}.` : estadoCierre === 'ACTIVO' ? finActividades ? `El cierre estará disponible después del ${new Date(`${finActividades.fecha_fin}T12:00:00`).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })}, al terminar las actividades académicas.` : 'Agrega al calendario oficial la fecha de fin de actividades académicas para habilitar el cierre cuando corresponda.' : `${cierre.resueltas}/${cierre.total_cargas} cargas resueltas · ${cierre.confirmadas} docentes · ${cierre.administrativas} administrativas`}</p>{cierre?.laboratorios && <p className={`mt-1 text-xs ${cierre.laboratorios.sesiones_abiertas ? 'text-amber-300' : 'text-emerald-300'}`}>Laboratorios: {cierre.laboratorios.reservaciones} reservas · {cierre.laboratorios.sesiones_abiertas} sesiones abiertas{cierre.estado === 'CERRADO' ? ' · agenda archivada' : ''}</p>}</div><div className="flex flex-wrap gap-2">{estadoCierre === 'ACTIVO' && cierreDisponible && <button disabled={guardando} onClick={() => abrirAccion('precierre')} className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200 disabled:opacity-40">Comenzar cierre del cuatrimestre</button>}{estadoCierre === 'PRECIERRE' && <button disabled={guardando} onClick={abrirConfirmacion} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Solicitar confirmación a docentes</button>}{estadoCierre === 'CONFIRMACION' && <><button disabled={guardando} onClick={abrirConfirmacion} className="rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-slate-300 disabled:opacity-40">Ampliar plazo</button><button disabled={guardando || cierre.laboratorios?.sesiones_abiertas > 0 || cierre.resueltas < cierre.total_cargas} title="Cierra definitivamente el cuatrimestre y archiva su calendario" onClick={() => abrirAccion('cerrar')} className="rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Cerrar definitivamente</button></>}</div></div>
+          <section className="glass rounded-2xl p-4"><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-wider text-slate-400">Cierre académico del cuatrimestre</p><h2 className="mt-1 font-semibold text-white">{cuatrimestreCerrado ? '✓ Cierre completado' : estadoCierre === 'CONFIRMACION' ? 'Confirmación docente en curso' : estadoCierre === 'PRECIERRE' ? 'Pre-cierre en curso' : 'El periodo está en curso'}</h2><p className="mt-1 text-xs text-slate-400">{cuatrimestreCerrado ? `Cuatrimestre y calendario en solo consulta${cierre.cerrado_en ? ` · Cerrado el ${new Date(`${cierre.cerrado_en}Z`).toLocaleString('es-MX')}` : ''}.` : estadoCierre === 'ACTIVO' ? finActividades ? `El cierre estará disponible después del ${new Date(`${finActividades.fecha_fin}T12:00:00`).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })}, al terminar las actividades académicas.` : 'Agrega al calendario oficial la fecha de fin de actividades académicas para habilitar el cierre cuando corresponda.' : `${cierre.resueltas}/${cierre.total_cargas} cargas resueltas · ${cierre.confirmadas} docentes · ${cierre.administrativas} administrativas`}</p>{cierre?.laboratorios && <p className={`mt-1 text-xs ${cierre.laboratorios.sesiones_abiertas ? 'text-amber-300' : 'text-emerald-300'}`}>Laboratorios: {cierre.laboratorios.reservaciones} reservas · {cierre.laboratorios.sesiones_abiertas} sesiones abiertas{cierre.estado === 'CERRADO' ? ' · agenda archivada' : ''}</p>}</div><div className="flex flex-wrap gap-2">{estadoCierre === 'ACTIVO' && cierreDisponible && <button disabled={guardando} onClick={() => abrirAccion('precierre')} className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200 disabled:opacity-40">Comenzar cierre del cuatrimestre</button>}{estadoCierre === 'PRECIERRE' && <button disabled={guardando} onClick={abrirConfirmacion} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Solicitar confirmación a docentes</button>}{estadoCierre === 'CONFIRMACION' && <><button disabled={guardando} onClick={abrirConfirmacion} className="rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-slate-300 disabled:opacity-40">Ampliar plazo</button><button disabled={guardando || cierre.laboratorios?.sesiones_abiertas > 0 || cierre.resueltas < cierre.total_cargas || cierre.operaciones_academicas_activas > 0} title="Cierra definitivamente el cuatrimestre y archiva su calendario" onClick={() => abrirAccion('cerrar')} className="rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Cerrar definitivamente</button></>}</div></div>
             {cierre && ['ACTIVO', 'PRECIERRE'].includes(estadoCierre) && <p className="mt-3 text-sm text-slate-500">En espera de la ventana de confirmación docente.</p>}
             {cierre && ['CONFIRMACION', 'CERRADO'].includes(estadoCierre) && cierre.total_cargas > 0 && (
               <div className="mt-3 max-w-sm">
@@ -571,6 +585,9 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
               <summary>Historial de plazos</summary>
               {cierre.historial_plazos.map(p => <p key={p.fecha}>{new Date(p.fecha + 'Z').toLocaleString('es-MX')} · {p.inicio} a {p.fin}</p>)}
             </details>}
+            {cierre?.operaciones_academicas_activas > 0 && <p className="mt-2 text-sm text-amber-400">
+              {cierre.operaciones_academicas_activas} clases abiertas o en corrección sin resolución.
+            </p>}
             {cierre?.laboratorios?.detalle_abiertas?.length > 0 && <details className="mt-2 text-xs text-amber-300">
               <summary>Ver sesiones de laboratorio pendientes</summary>
               {cierre.laboratorios.detalle_abiertas.map(sesion => <p key={sesion.tipo + sesion.id}>{sesion.laboratorio} · {sesion.tipo} {sesion.id}{sesion.reservacion_id && ` · Reserva ${sesion.reservacion_id}`} · {sesion.estado}</p>)}
@@ -585,9 +602,11 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
               setTimeout(() => URL.revokeObjectURL(url), 1000);
             }} className="mt-3 rounded border border-white/20 px-3 py-2 text-xs">Descargar reporte final (JSON)</button>}
             <CargasCierre key={periodoId} cierre={cierre} abrirReapertura={abrirReapertura}
-              abrirAdministrativo={carga => {
-                setFormCierre({ motivo: '', folio: '' });
-                setModalCierre({ tipo: 'administrativo', carga });
+              abrirAdministrativo={origen => {
+                const cargas = Array.isArray(origen) ? origen : [origen];
+                setError('');
+                setFormCierre({ motivo: '' });
+                setModalCierre({ tipo: 'administrativo', cargas, seleccion: cargas.length === 1 ? [cargas[0].carga_id] : [], vista: null });
               }} />
           </section>
         )}
@@ -631,16 +650,36 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
       </div>}
       {modal && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"><form onSubmit={guardarEvento} className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/10 bg-slate-900 p-6 shadow-2xl"><div className="flex justify-between"><div><h2 className="text-lg font-bold text-white">{modal.tipo === 'nuevo' ? 'Nueva actividad' : 'Editar actividad'}</h2><p className="text-xs text-slate-400">Define cómo esta fecha afecta la operación docente.</p></div><button type="button" onClick={() => setModal(null)} className="text-2xl text-slate-400">×</button></div><div className="mt-5 grid gap-4 sm:grid-cols-2"><label className="text-sm text-slate-300 sm:col-span-2">Nombre *<input required value={form.titulo} onChange={e => setForm({ ...form, titulo: e.target.value })} className="input-dark mt-1" /></label><label className="text-sm text-slate-300 sm:col-span-2">Tipo<select value={form.tipo} onChange={e => cambiarTipo(e.target.value)} className="input-dark mt-1">{TIPOS.map(t => <option key={t[0]} value={t[0]}>{t[1]}</option>)}</select></label><label className="text-sm text-slate-300">Fecha inicial<input required type="date" value={form.fecha_inicio} onChange={e => setForm({ ...form, fecha_inicio: e.target.value })} className="input-dark mt-1" /></label><label className="text-sm text-slate-300">Fecha final<input required type="date" value={form.fecha_fin} onChange={e => setForm({ ...form, fecha_fin: e.target.value })} className="input-dark mt-1" /></label><label className="text-sm text-slate-300 sm:col-span-2">Descripción<textarea value={form.descripcion || ''} onChange={e => setForm({ ...form, descripcion: e.target.value })} className="input-dark mt-1 min-h-20" /></label><div className="space-y-2 rounded-xl border border-white/10 p-4 text-sm text-slate-300 sm:col-span-2">{[['requiere_asistencia','Requiere registro de asistencia'],['permite_iniciar_clase','Permite iniciar una clase'],['genera_alertas','Genera alertas por falta de registro']].map(([key,label]) => <label key={key} className="flex items-center gap-2"><input type="checkbox" checked={form[key]} onChange={e => setForm({ ...form, [key]: e.target.checked })} />{label}</label>)}</div>{calendario.estado === 'PUBLICADO' && <label className="text-sm text-slate-300 sm:col-span-2">Motivo del cambio *<textarea required minLength={5} value={form.motivo_cambio} onChange={e => setForm({ ...form, motivo_cambio: e.target.value })} className="input-dark mt-1" /></label>}</div><div className="mt-6 flex justify-between gap-3">{modal.tipo === 'editar' ? <button type="button" onClick={cancelarEvento} className="rounded-lg border border-red-500/30 px-4 py-2 text-sm text-red-300">Cancelar actividad</button> : <span />}<div className="flex gap-2"><button type="button" onClick={() => setModal(null)} className="rounded-lg bg-white/5 px-4 py-2 text-sm text-slate-300">Cerrar</button><button disabled={guardando} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">{guardando ? 'Guardando…' : 'Guardar'}</button></div></div></form></div>}
       {modalCierre?.tipo === 'administrativo' && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/75 p-4">
-        <form role="dialog" aria-modal="true" aria-label="Cerrar carga administrativamente" onSubmit={guardarModalCierre} className="w-full max-w-lg space-y-4 rounded-xl bg-slate-900 p-6">
-          <h2 className="font-semibold text-white">Cerrar carga administrativamente</h2>
-          <p>{modalCierre.carga.docente} · {modalCierre.carga.materia} · {modalCierre.carga.grupo}</p>
-          <p className="text-sm text-slate-400">La resolución conservará los faltantes y las clases pendientes en el reporte.</p>
-          <label className="block">Motivo<textarea required minLength={5} maxLength={1000} value={formCierre.motivo} onChange={e => setFormCierre({ ...formCierre, motivo: e.target.value })} className="input-dark mt-1 w-full" /></label>
-          <label className="block">Folio externo (opcional)<input maxLength={100} value={formCierre.folio} onChange={e => setFormCierre({ ...formCierre, folio: e.target.value })} className="input-dark mt-1 w-full" /></label>
+        <form role="dialog" aria-modal="true" aria-labelledby="titulo-resolucion" onSubmit={guardarModalCierre}
+          className="max-h-[90dvh] w-full max-w-xl space-y-4 overflow-y-auto rounded-xl bg-slate-900 p-5">
+          <h2 id="titulo-resolucion" className="font-semibold text-white">Resolver cargas administrativamente</h2>
+          <p>{modalCierre.cargas[0].docente} · {cierre.periodo}</p>
+          {modalCierre.vista ? <div className="space-y-2" aria-live="polite">
+            {modalCierre.vista.cargas.map(carga => <div key={carga.carga_id} className="rounded border border-white/15 p-2">
+              <p className="font-medium">{modalCierre.cargas.find(item => item.carga_id === carga.carga_id)?.materia} · {modalCierre.cargas.find(item => item.carga_id === carga.carga_id)?.grupo}</p>
+              <p>Sesiones sin registro: {carga.resumen.clases_esperadas == null ? 'No determinable' : carga.resumen.fechas_sin_registro.length}</p>
+              {carga.sesiones_activas.map(sesion => <p key={sesion.id}>{sesion.fecha} · {sesion.estado === 'CORRECCION' ? 'En corrección' : 'Abierta'}</p>)}
+            </div>)}
+            <p className="text-sm">La confirmación incluye las clases activas de arriba y conserva los registros originales.</p>
+          </div> : <fieldset disabled={guardando} className="space-y-2">
+            <legend>Selecciona las cargas</legend>
+            {modalCierre.cargas.map(carga => <label key={carga.carga_id} className="flex gap-2">
+              <input type="checkbox" checked={modalCierre.seleccion.includes(carga.carga_id)}
+                onChange={e => setModalCierre({ ...modalCierre, seleccion: e.target.checked
+                  ? [...modalCierre.seleccion, carga.carga_id]
+                  : modalCierre.seleccion.filter(id => id !== carga.carga_id) })} />
+              {carga.materia} · {carga.grupo} · {agendaCarga(carga) || 'Sin horario'}
+            </label>)}
+          </fieldset>}
+          <label className="block">Motivo<textarea required minLength={5} maxLength={1000} readOnly={Boolean(modalCierre.vista)}
+            value={formCierre.motivo} onChange={e => setFormCierre({ ...formCierre, motivo: e.target.value })} className="input-dark mt-1 w-full" /></label>
           {error && <p role="alert" className="text-sm text-red-300">{typeof error === 'string' ? error : JSON.stringify(error)}</p>}
-          <div className="flex justify-end gap-3">
+          <div className="flex flex-wrap justify-end gap-3">
             <button type="button" disabled={guardando} onClick={() => setModalCierre(null)}>Cancelar</button>
-            <button disabled={guardando} className="rounded bg-amber-700 px-3 py-2 text-white">Confirmar cierre administrativo</button>
+            {modalCierre.vista && <button type="button" disabled={guardando} onClick={() => setModalCierre({ ...modalCierre, vista: null })}>Editar selección</button>}
+            <button disabled={guardando || !modalCierre.seleccion.length} className="rounded bg-amber-700 px-3 py-2 text-white">
+              {modalCierre.vista ? 'Confirmar resolución administrativa' : 'Revisar selección'}
+            </button>
           </div>
         </form>
       </div>}

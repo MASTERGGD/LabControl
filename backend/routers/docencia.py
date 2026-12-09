@@ -13,7 +13,7 @@ from openpyxl.utils import get_column_letter
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import object_session, Session
 
 from database import get_db
 from dependencies import get_current_user
@@ -34,6 +34,7 @@ from models.sesion import SesionClase
 from models.tutoria import AsignacionTutoria, Canalizacion, GrupoTutorado, ReporteTutor
 from models.cierre_academico import CierreAcademicoPeriodo, ConfirmacionCargaDocente
 from routers.notificaciones import crear_notificacion
+from services.resolucion_academica import ESTADOS_ACTIVOS, estado_operativo, resoluciones_academicas
 from services.auditoria import registrar, Accion, Recurso
 from services.cierre_sesion_laboratorio import cerrar_sesion_laboratorio
 from ws.mapa import manager
@@ -709,10 +710,11 @@ def _serializar_carga(c: CargaDocente, db: Session):
     }
 
 
-def _serializar_clase(clase: ClaseDocente):
-    from sqlalchemy.orm import object_session
+def _serializar_clase(clase: ClaseDocente, resoluciones=None):
     from services.programacion_practicas import contexto_docente, accion_practica
     sesion_db = object_session(clase)
+    if resoluciones is None:
+        resoluciones = resoluciones_academicas(sesion_db, [clase.carga_docente_id]) if sesion_db else {}
     practicas_clase = [p for p in contexto_docente(sesion_db, clase.carga.docente_id, clase.carga.periodo_id, clase.fecha, clase.fecha)
                        if p.reservacion.carga_docente_id == clase.carga_docente_id and not p.fuera_horario] if sesion_db else []
     carga = clase.carga
@@ -766,7 +768,8 @@ def _serializar_clase(clase: ClaseDocente):
         ],
         "id": clase.id,
         "fecha": clase.fecha.isoformat(),
-        "estado": clase.estado,
+        "estado": estado_operativo(clase, resoluciones),
+        "estado_original": clase.estado,
         "inicio": clase.inicio.isoformat() if clase.inicio else None,
         "fin": clase.fin.isoformat() if clase.fin else None,
         "observacion_general": observacion_limpia,
@@ -1326,6 +1329,12 @@ def capturas_extemporaneas_disponibles(
         CargaDocente.tipo_actividad == "CLASE",
         CargaDocente.grupo_academico_id.isnot(None),
     ).all()
+    resueltas = db.query(ConfirmacionCargaDocente.carga_docente_id).join(CierreAcademicoPeriodo).filter(
+        CierreAcademicoPeriodo.periodo_id == actual.id,
+        ConfirmacionCargaDocente.estado.in_({"CONFIRMADA_DOCENTE", "CERRADA_ADMINISTRATIVA"}),
+    )
+    ids_resueltos = {fila[0] for fila in resueltas}
+    cargas = [carga for carga in cargas if carga.id not in ids_resueltos]
     opciones = []
     for dias_atras in range(0, PLAZO_CAPTURA_EXTEMPORANEA.days + 1):
         fecha = ahora.date() - datetime.timedelta(days=dias_atras)
@@ -1508,6 +1517,7 @@ def clases_de_hoy(
         CargaDocente.dia_semana == hoy.weekday(),
         CargaDocente.periodo_id == actual.id,
     ).order_by(CargaDocente.hora_inicio).all()
+    resoluciones = resoluciones_academicas(db, [carga.id for carga in cargas])
     resultado = []
     for carga in cargas:
         clase = db.query(ClaseDocente).filter(
@@ -1520,7 +1530,7 @@ def clases_de_hoy(
             item['sesion_tutoria_id'] = tutoria.id if tutoria else None
             item['fecha'] = hoy.date().isoformat()
         item["clase_id"] = clase.id if clase else None
-        item["clase_estado"] = clase.estado if clase else None
+        item["clase_estado"] = estado_operativo(clase, resoluciones) if clase else None
         item["calendario"] = estado_fecha_academica(db, carga.periodo_id, hoy.date())
         resultado.append(item)
     reposiciones = db.query(ClaseDocente).join(CargaDocente).filter(
@@ -1529,12 +1539,13 @@ def clases_de_hoy(
         ClaseDocente.fecha == hoy.date(),
         ClaseDocente.estado_reposicion != "CANCELADA",
     ).all()
+    resoluciones_reposiciones = resoluciones_academicas(db, {clase.carga_docente_id for clase in reposiciones})
     for clase in reposiciones:
         if any(item.get("clase_id") == clase.id for item in resultado):
             continue
         item = _serializar_carga(clase.carga, db)
         item.update({
-            "clase_id": clase.id, "clase_estado": clase.estado,
+            "clase_id": clase.id, "clase_estado": estado_operativo(clase, resoluciones_reposiciones),
             "es_reposicion": True, "fecha_original": clase.fecha_original.isoformat(),
             "motivo_reposicion": clase.motivo_reposicion,
             "hora_inicio": clase.hora_inicio_reposicion,
@@ -2263,16 +2274,17 @@ def seguimiento_grupo(
     clases_historial = db.query(ClaseDocente).filter(
         ClaseDocente.carga_docente_id.in_(carga_ids),
     ).order_by(ClaseDocente.fecha.desc()).all()
+    resoluciones = resoluciones_academicas(db, carga_ids)
     clases_sin_cerrar = [
         clase for clase in clases_historial
-        if clase.estado in {"ABIERTA", "CORRECCION"}
+        if estado_operativo(clase, resoluciones) in ESTADOS_ACTIVOS
     ]
     # Los registros NO_IMPARTIDA y las reposiciones aún PROGRAMADA documentan
     # decisiones del calendario, pero no son sesiones de asistencia. Una clase
     # ABIERTA tampoco entra al porcentaje hasta que el docente termina la captura.
     clases = [
         clase for clase in clases_historial
-        if clase.estado in {"CERRADA", "CORRECCION"}
+        if estado_operativo(clase, resoluciones) in {"CERRADA", "CORRECCION"}
         and not clase.motivo_no_impartida
     ]
     inscripciones = db.query(InscripcionAlumno).filter(
@@ -3184,7 +3196,8 @@ def historial_clases(
     clases = db.query(ClaseDocente).join(CargaDocente).filter(
         CargaDocente.docente_id == current_user.id
     ).order_by(ClaseDocente.fecha.desc(), ClaseDocente.inicio.desc()).limit(500).all()
-    return [_serializar_clase(clase) for clase in clases]
+    resoluciones = resoluciones_academicas(db, {clase.carga_docente_id for clase in clases})
+    return [_serializar_clase(clase, resoluciones) for clase in clases]
 
 
 @router.get("/dashboard", summary="Resumen operativo del panel docente")
@@ -3216,6 +3229,7 @@ def dashboard_docente(
     clases = db.query(ClaseDocente).filter(
         ClaseDocente.carga_docente_id.in_([carga.id for carga in cargas_clase]),
     ).all() if cargas_clase else []
+    resoluciones = resoluciones_academicas(db, {clase.carga_docente_id for clase in clases})
     clase_por_carga_fecha = {
         (clase.carga_docente_id, clase.fecha): clase for clase in clases
     }
@@ -3231,11 +3245,12 @@ def dashboard_docente(
             tzinfo=MX,
         )
         if clase:
+            estado_clase = estado_operativo(clase, resoluciones)
             estado = {
                 "ABIERTA": "EN_CURSO",
                 "CORRECCION": "CORRECCION",
                 "CERRADA": "CERRADA",
-            }.get(clase.estado, clase.estado)
+            }.get(estado_clase, estado_clase)
         elif not estado_fecha["requiere_asistencia"]:
             estado = "NO_LECTIVA"
         elif carga.tipo_actividad != "CLASE":
@@ -3405,7 +3420,7 @@ def dashboard_docente(
     # que quedaron abiertas durante la ventana de recaptura, aunque no sean de hoy.
     pendientes_asistencia_detalle = []
     for clase in sorted(clases, key=lambda item: (item.fecha, item.id)):
-        if clase.estado not in {"ABIERTA", "CORRECCION"}:
+        if estado_operativo(clase, resoluciones) not in ESTADOS_ACTIVOS:
             continue
         if clase.fecha < hoy - PLAZO_CAPTURA_EXTEMPORANEA:
             continue

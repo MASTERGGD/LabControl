@@ -22,6 +22,7 @@ from models.sesion import SesionClase
 from models.tutoria import ReporteTutor
 from models.usuario import RolUsuario, Usuario
 from services.calendario_academico import PLAZO_CAPTURA_EXTEMPORANEA, estado_fecha_academica
+from services.resolucion_academica import ESTADOS_ACTIVOS, estado_operativo, resoluciones_academicas
 from services.revision_sesion import ahora_utc, registrar_evento
 from routers.docencia import _carga_linaje_ids, _clase_existente_en_linaje, _periodo_actual, _validar_carga_actual
 from services.user_permissions import puede_gestionar_materias
@@ -130,7 +131,8 @@ def _resumen_carga(db, carga, fechas_lectivas=None, *, ahora=None):
         ClaseDocente.carga_docente_id == carga.id,
     ).options(selectinload(ClaseDocente.asistencias)).order_by(ClaseDocente.fecha.desc()).all()
     reportes = db.query(ReporteTutor).filter(ReporteTutor.carga_docente_id == carga.id).all()
-    abiertas = sum(1 for c in clases if c.estado in {"ABIERTA", "CORRECCION"})
+    resoluciones = resoluciones_academicas(db, [carga.id])
+    abiertas = sum(estado_operativo(c, resoluciones) in ESTADOS_ACTIVOS for c in clases)
     incidencias = sum(1 for c in clases if c.incidencia_requiere_seguimiento)
     reportes_pendientes = sum(1 for r in reportes if r.estado not in {"ATENDIDO", "CERRADO", "CERRADO_ADMINISTRATIVO", "CANCELADO"})
     ahora = ahora or datetime.datetime.now(MX)
@@ -184,7 +186,8 @@ def _resumen_carga(db, carga, fechas_lectivas=None, *, ahora=None):
         "sesiones": [{
             "id": clase.id,
             "fecha": clase.fecha.isoformat(),
-            "estado": clase.estado,
+            "estado": estado_operativo(clase, resoluciones),
+            "estado_original": clase.estado,
             "hora_inicio": clase.hora_inicio_reposicion or carga.hora_inicio,
             "hora_fin": clase.hora_fin_reposicion or carga.hora_fin,
             "tema_impartido": clase.tema_impartido,
@@ -294,6 +297,11 @@ def _ser_cierre(db, cierre, usuario, *, solo_propias=False):
     for carga in cargas:
         fila = _ser_confirmacion(db, carga, confirmaciones.get(carga.id), fechas)
         fila["revisiones_sesion"] = revisiones.get(carga.id, [])
+        if fila["estado"] == "CERRADA_ADMINISTRATIVA":
+            for revision in fila["revisiones_sesion"]:
+                if revision["estado"] in {"EN_REVISION", "ESPERA_DOCENTE", "AUTORIZADA", "AUTORIZACION_PROGRAMADA", "CAPTURA_INICIADA"}:
+                    revision["estado_original"] = revision["estado"]
+                    revision["estado"] = "RESUELTA_ADMINISTRATIVA"
         excluidas = {r["fecha"] for r in fila["revisiones_sesion"] if r["estado"] == "NO_CORRESPONDIA"}
         resumen = fila["resumen"]
         faltantes = resumen["fechas_sin_registro"]
@@ -321,7 +329,8 @@ def _ser_cierre(db, cierre, usuario, *, solo_propias=False):
         "resueltas": sum(f["estado"] in RESUELTAS for f in filas),
         "administrativas": sum(f["estado"] == "CERRADA_ADMINISTRATIVA" for f in filas),
         "total_cargas": len(filas), "confirmadas": sum(1 for f in filas if f["estado"] == "CONFIRMADA_DOCENTE"),
-        "con_pendientes": sum(1 for f in filas if not f["resumen"]["puede_confirmar"]),
+        "con_pendientes": sum(1 for f in filas if f["estado"] not in RESUELTAS and not f["resumen"]["puede_confirmar"]),
+        "operaciones_academicas_activas": sum(f["resumen"]["clases_abiertas"] for f in filas),
         "laboratorios": {
             "reservaciones": len(reservaciones),
             "reservaciones_archivadas": sum(1 for r in reservaciones if r.estado == "ARCHIVADA"),
@@ -619,6 +628,13 @@ def configurar(data: ConfiguracionIn, db: Session = Depends(get_db), current_use
         pendientes = _cargas_periodo(db, periodo.id).filter(CargaDocente.id.notin_(resueltas)).count()
         if pendientes:
             raise HTTPException(409, f"Faltan {pendientes} cargas por resolver")
+        activas = db.query(ClaseDocente).filter(
+            ClaseDocente.carga_docente_id.in_(_cargas_periodo(db, periodo.id).with_entities(CargaDocente.id)),
+            ClaseDocente.estado.in_(ESTADOS_ACTIVOS),
+        ).all()
+        excepciones = resoluciones_academicas(db, {clase.carga_docente_id for clase in activas})
+        if any(estado_operativo(clase, excepciones) in ESTADOS_ACTIVOS for clase in activas):
+            raise HTTPException(409, "Hay clases abiertas o en corrección sin resolución administrativa")
         reservaciones = _reservaciones_periodo(db, periodo.clave)
         sesiones_abiertas = _sesiones_abiertas(db, periodo.id, reservaciones)
         if sesiones_abiertas:
@@ -681,6 +697,110 @@ def confirmar(carga_id: int, data: ConfirmacionIn, db: Session = Depends(get_db)
     db.commit(); return _ser_confirmacion(db, carga, conf)
 
 
+class CierreAdministrativoMultipleIn(BaseModel):
+    periodo_id: int
+    cargas: list[int] = Field(min_length=1)
+    motivo: str = Field(min_length=5, max_length=1000)
+    vista_previa: Optional[str] = Field(None, max_length=64)
+
+
+@router.post("/cierre-administrativo")
+def cerrar_cargas(data: CierreAdministrativoMultipleIn, db: Session = Depends(get_db), current_user: Usuario = Depends(get_current_user)):
+    return _resolver_cargas(db, current_user, data)
+
+
+def _resolver_cargas(db, usuario, data, *, folio=None, individual=False):
+    if not puede_gestionar_materias(db, usuario):
+        raise HTTPException(403, "Solo División puede resolver cargas administrativamente")
+    periodo = db.query(PeriodoEscolar).filter_by(id=data.periodo_id).with_for_update().first()
+    if not periodo:
+        raise HTTPException(404, "Periodo no encontrado")
+    motivo = data.motivo.strip()
+    if len(motivo) < 5:
+        raise HTTPException(422, "Indica el motivo del cierre administrativo")
+    ids = sorted(set(data.cargas))
+    if len(ids) != len(data.cargas):
+        raise HTTPException(422, "La selección contiene cargas repetidas")
+    cargas = _cargas_periodo(db, periodo.id).filter(CargaDocente.id.in_(ids)).order_by(CargaDocente.id).all()
+    if len(cargas) != len(ids) or len({carga.docente_id for carga in cargas}) != 1:
+        raise HTTPException(409, "Selecciona cargas activas de un mismo docente y periodo")
+    cierre = db.query(CierreAcademicoPeriodo).filter_by(periodo_id=periodo.id).first()
+    if not cierre:
+        raise HTTPException(409, "El cierre administrativo se habilita al vencer la confirmación docente")
+    previas = {fila.carga_docente_id: fila for fila in db.query(ConfirmacionCargaDocente).filter(
+        ConfirmacionCargaDocente.cierre_id == cierre.id,
+        ConfirmacionCargaDocente.carga_docente_id.in_(ids),
+    )}
+    solicitante = usuario.id
+    huella_confirmada = data.vista_previa
+    if huella_confirmada and len(previas) == len(ids) and all(
+        fila.estado == "CERRADA_ADMINISTRATIVA"
+        and (fila.cierre_administrativo or {}).get("vista_previa") == huella_confirmada
+        and fila.cierre_administrativo.get("usuario_id") == solicitante
+        and fila.cierre_administrativo.get("motivo") == motivo
+        and fila.cierre_administrativo.get("cargas") == ids
+        for fila in previas.values()
+    ):
+        return _ser_cierre(db, cierre, usuario)
+    if cierre.estado != "CONFIRMACION" or not cierre.confirmacion_fin or _hoy() <= cierre.confirmacion_fin:
+        raise HTTPException(409, "El cierre administrativo se habilita al vencer la confirmación docente")
+    if any(fila.estado in RESUELTAS for fila in previas.values()):
+        raise HTTPException(409, "Una carga seleccionada ya fue resuelta")
+    evidencia = {}
+    clases = db.query(ClaseDocente).options(selectinload(ClaseDocente.asistencias)).filter(
+        ClaseDocente.carga_docente_id.in_(ids),
+    ).order_by(ClaseDocente.id).all()
+    for clase in clases:
+        evidencia[clase.id] = {
+            "clase": {col.name: getattr(clase, col.name) for col in ClaseDocente.__table__.columns},
+            "asistencias": [
+                {col.name: getattr(asistencia, col.name) for col in asistencia.__table__.columns}
+                for asistencia in sorted(clase.asistencias, key=lambda item: item.id)
+            ],
+        }
+    fechas = _fechas_lectivas(db, periodo.id)
+    filas = []
+    for carga in cargas:
+        previa = previas.get(carga.id)
+        resumen = _resumen_carga(db, carga, fechas)
+        sesiones = [sesion for sesion in resumen["sesiones"] if sesion["estado"] in ESTADOS_ACTIVOS]
+        filas.append({
+            "carga_id": carga.id, "materia": carga.actividad_nombre,
+            "grupo": carga.grupo_academico_id, "estado_carga": carga.estado,
+            "estado_resolucion": previa.estado if previa else "PENDIENTE_REVISION",
+            "resumen": resumen, "sesiones_activas": sesiones,
+        })
+    huella = hashlib.sha256(json.dumps({
+        "periodo": periodo.id, "docente": cargas[0].docente_id,
+        "responsable": solicitante, "motivo": motivo, "plazo": cierre.confirmacion_fin.isoformat(),
+        "cargas": filas, "evidencia": evidencia,
+    }, sort_keys=True, default=str).encode()).hexdigest()
+    if not individual and not huella_confirmada:
+        return {"vista_previa": huella, "cargas": filas}
+    if not individual and huella != huella_confirmada:
+        raise HTTPException(409, "Las cargas cambiaron. Genera otra vista previa.")
+    if individual and filas[0]["sesiones_activas"]:
+        raise HTTPException(409, "Revisa las clases activas y confirma su alcance en la vista previa")
+    lote = str(uuid4())
+    fecha = _ahora().isoformat()
+    for carga, fila in zip(cargas, filas, strict=True):
+        conf = previas.get(carga.id)
+        if not conf:
+            conf = ConfirmacionCargaDocente(cierre_id=cierre.id, carga_docente_id=carga.id, docente_id=carga.docente_id)
+            db.add(conf)
+        conf.estado = "CERRADA_ADMINISTRATIVA"
+        conf.resumen_json = fila["resumen"]
+        conf.cierre_administrativo = {
+            "motivo": motivo, "folio": folio, "usuario_id": solicitante, "responsable": usuario.nombre,
+            "fecha": fecha, "lote_id": lote, "vista_previa": huella, "cargas": ids,
+            "periodo_id": periodo.id, "docente_id": carga.docente_id,
+            "estado_carga": fila["estado_carga"], "estado_resolucion": fila["estado_resolucion"],
+            "sesiones_resueltas": fila["sesiones_activas"], "resumen_original": fila["resumen"],
+        }
+    db.commit()
+    return _ser_cierre(db, cierre, usuario)
+
+
 @router.post("/cargas/{carga_id}/cierre-administrativo")
 def cerrar_carga(carga_id: int, data: CierreAdministrativoIn, db: Session = Depends(get_db), current_user: Usuario = Depends(get_current_user)):
     if not puede_gestionar_materias(db, current_user):
@@ -688,27 +808,8 @@ def cerrar_carga(carga_id: int, data: CierreAdministrativoIn, db: Session = Depe
     carga = db.query(CargaDocente).filter_by(id=carga_id, activo=True, tipo_actividad="CLASE").first()
     if not carga:
         raise HTTPException(404, "Carga activa de clase no encontrada")
-    db.query(PeriodoEscolar.id).filter_by(id=carga.periodo_id).with_for_update().one()
-    cierre = db.query(CierreAcademicoPeriodo).filter_by(periodo_id=carga.periodo_id).first()
-    if not cierre or cierre.estado != "CONFIRMACION" or not cierre.confirmacion_fin or _hoy() <= cierre.confirmacion_fin:
-        raise HTTPException(409, "El cierre administrativo se habilita al vencer la confirmación docente")
-    motivo = data.motivo.strip()
-    if len(motivo) < 5:
-        raise HTTPException(422, "Indica el motivo del cierre administrativo")
-    conf = db.query(ConfirmacionCargaDocente).filter_by(cierre_id=cierre.id, carga_docente_id=carga.id).first()
-    if conf and conf.estado in RESUELTAS:
-        raise HTTPException(409, "La carga ya fue resuelta")
-    if not conf:
-        conf = ConfirmacionCargaDocente(cierre_id=cierre.id, carga_docente_id=carga.id, docente_id=carga.docente_id)
-        db.add(conf)
-    conf.estado = "CERRADA_ADMINISTRATIVA"
-    conf.cierre_administrativo = {
-        "motivo": motivo, "folio": (data.folio or "").strip() or None,
-        "usuario_id": current_user.id, "responsable": current_user.nombre, "fecha": _ahora().isoformat(),
-    }
-    conf.resumen_json = _resumen_carga(db, carga, _fechas_lectivas(db, carga.periodo_id))
-    db.commit()
-    return _ser_cierre(db, cierre, current_user)
+    solicitud = CierreAdministrativoMultipleIn(periodo_id=carga.periodo_id, cargas=[carga_id], motivo=data.motivo)
+    return _resolver_cargas(db, current_user, solicitud, folio=(data.folio or "").strip() or None, individual=True)
 
 
 @router.post("/cargas/{carga_id}/reabrir")

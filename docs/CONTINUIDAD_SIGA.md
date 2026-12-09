@@ -2,6 +2,13 @@
 
 Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al código. No dependen del historial de un chat ni de un equipo concreto. Solo quedan protegidos frente a la pérdida del equipo cuando sus commits se suben al repositorio remoto.
 
+## Cierre académico de transición · 8 de diciembre de 2026
+
+- Candidata local en la rama `codex/cierre-transicion`. Base verificada en Railway para LabControl y dazzling-trust y referencia local de GitHub `2e12b9573aa67ffc63bbabb3b51df47f6bad7e98`. Ambas instancias consultadas figuraban SUCCESS. Candidata pendiente de publicación.
+- El tablero de División permite seleccionar cargas de un mismo docente, revisar faltantes y sesiones activas y confirmar con un motivo común. El historial mantiene un lote y decisiones por carga. Las excepciones se leen desde los JSON existentes, sin cambiar el estado persistido de la clase.
+- El cierre definitivo evalúa las cargas activas de tipo clase del periodo. Los faltantes históricos siguen visibles. Las sesiones de laboratorio conservan sus validaciones y Servicios Escolares su proceso de promociones.
+- Antes de publicar, revisar las capturas sintéticas y conciliar el padrón institucional del periodo. Las cargas retiradas continúan fuera del padrón operativo actual. Los cierres administrativos históricos sin excepción explícita conservan su evidencia anterior.
+
 ## Versión estable verificada · 8 de diciembre de 2026
 
 - GitHub en `codex/demo-railway` y LabControl y dazzling-trust en `5ba210b333df0e05d222f536fab742c7c691a3a9`. Transferencias distingue pendiente, inválido, insuficiente, excedente y exacto. La homologación de indicadores sigue publicada.

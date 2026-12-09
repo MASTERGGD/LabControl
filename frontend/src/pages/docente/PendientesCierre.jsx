@@ -54,12 +54,13 @@ const ESTADOS_REVISION = {
   AUTORIZADA: 'Captura autorizada',
   AUTORIZACION_PROGRAMADA: 'Captura programada',
   AUTORIZACION_VENCIDA: 'Autorización vencida',
+  RESUELTA_ADMINISTRATIVA: 'Resuelta administrativamente',
   CAPTURA_INICIADA: 'Captura iniciada',
   REGULARIZADA: 'Regularizada',
   NO_CORRESPONDIA: 'La sesión no correspondía',
   SIN_EVIDENCIA: 'Revisión concluida sin registro',
 };
-const resuelta = item => ['REGULARIZADA', 'NO_CORRESPONDIA', 'SIN_EVIDENCIA'].includes(item.revision?.estado);
+const resuelta = item => ['REGULARIZADA', 'NO_CORRESPONDIA', 'SIN_EVIDENCIA', 'RESUELTA_ADMINISTRATIVA'].includes(item.revision?.estado);
 const puedeResponder = item => ['ESPERA_DOCENTE', 'AUTORIZACION_VENCIDA'].includes(item.revision?.estado);
 
 const puedeAtender = item => Boolean(item.captura || puedeResponder(item) || ['ABIERTA', 'CORRECCION'].includes(item.sesion?.estado));

@@ -82,7 +82,7 @@ const minutosDeHora = (hora = '00:00') => {
 export const estadoActividad = (item, minutoActual) => {
   if (item.sesion_tutoria_id) return 'FINALIZADA';
   if (item.calendario && !item.calendario.requiere_asistencia) return 'NO_LECTIVA';
-  if (['CERRADA', 'NO_IMPARTIDA'].includes(item.clase_estado)) return 'FINALIZADA';
+  if (['CERRADA', 'NO_IMPARTIDA', 'RESUELTA_ADMINISTRATIVA'].includes(item.clase_estado)) return 'FINALIZADA';
   if (['ABIERTA', 'CORRECCION'].includes(item.clase_estado)) return 'EN_CURSO';
   if (minutoActual < minutosDeHora(item.hora_inicio)) return 'PROXIMA';
   if (minutoActual <= minutosDeHora(item.hora_fin)) return 'ACTUAL';
@@ -885,7 +885,9 @@ export default function MiHorarioDocente() {
         ? 'Tu siguiente actividad'
         : 'Última actividad de hoy';
   const textoAccionClase = (item) => item.practica_id ? (item.practica_puede_iniciar ? 'Iniciar actividad de laboratorio' : item.practica_estado === 'EN_CURSO' ? 'Continuar actividad de laboratorio' : 'Ver actividad de laboratorio') : (
-    item.clase_estado === 'NO_IMPARTIDA'
+    item.clase_estado === 'RESUELTA_ADMINISTRATIVA'
+      ? 'Resuelta administrativamente'
+      : item.clase_estado === 'NO_IMPARTIDA'
       ? 'Ver registro'
       : item.clase_estado === 'CERRADA'
         ? 'Ver o corregir asistencia'

@@ -8,6 +8,7 @@ const ESTADOS = {
   AUTORIZADA: 'Captura autorizada',
   AUTORIZACION_PROGRAMADA: 'Captura programada',
   AUTORIZACION_VENCIDA: 'Autorización vencida',
+  RESUELTA_ADMINISTRATIVA: 'Resuelta administrativamente',
   CAPTURA_INICIADA: 'Captura iniciada',
   REGULARIZADA: 'Regularizada',
   NO_CORRESPONDIA: 'No correspondía',
