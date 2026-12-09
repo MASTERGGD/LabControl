@@ -4,6 +4,10 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Operaciones de cargas retiradas en el cierre académico — 2026-12-08
+
+Las clases abiertas o en corrección de cargas inactivas se revisan por docente y se resuelven con el diálogo administrativo existente. Siguen fuera del total de cargas. El cierre definitivo detecta operaciones activas dentro y fuera del padrón. Se conserva la evidencia original y se mantienen los controles de laboratorio y promociones. Sin migraciones, nuevos permisos ni cambios de configuración.
+
 ## [Preparado] — Cierre académico de transición — 2026-12-08
 
 División puede previsualizar y resolver varias cargas del mismo docente con un motivo y una confirmación. El lote registra una resolución por carga y conserva los faltantes. Las clases abiertas o en corrección incluidas se reconocen como excepciones administrativas sin modificar clases, asistencias, bitácoras, titularidad ni la evidencia de impartición. El cierre definitivo exige resolver las operaciones activas del padrón y mantiene los bloqueos de laboratorio.

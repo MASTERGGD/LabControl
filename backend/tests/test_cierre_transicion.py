@@ -182,3 +182,67 @@ def test_division_resuelve_y_docente_conserva_historial(client, db):
     db.refresh(sesion)
     assert sesion.tema_impartido == "Bitácora original"
     assert sesion.estado == "CORRECCION"
+
+def test_cierre_exige_resolver_clases_de_cargas_retiradas(db):
+    admin, docente, periodo, original, sucesora = preparar(db)
+    original.activo = False
+    original.estado = "RETIRADO"
+    sucesora.carga_linaje_id = original.id
+    retirada = CargaDocente(
+        docente_id=docente.id, periodo_id=periodo.id, grupo_academico_id=original.grupo_academico_id,
+        tipo_actividad="CLASE", actividad_nombre="Sin sucesora", dia_semana=3,
+        hora_inicio="08:00", hora_fin="09:00", estado="RETIRADO", activo=False,
+    )
+    db.add(retirada)
+    db.flush()
+    abierta = ClaseDocente(carga_docente_id=original.id, fecha=cierre._hoy(), estado="ABIERTA", tema_impartido="Bitácora original")
+    correccion = ClaseDocente(carga_docente_id=retirada.id, fecha=cierre._hoy(), estado="CORRECCION", tema_impartido="Notas históricas")
+    alumno = CatalogoAlumno(matricula="FICT-HIST", apellido_paterno="Alumno", apellido_materno="De prueba", nombres="Sintético", carrera="TIEID", cuatrimestre=3, grupo="A", periodo=periodo.clave, activo=True)
+    db.add_all([abierta, correccion, alumno])
+    db.flush()
+    asistencia = AsistenciaDocente(clase_docente_id=correccion.id, alumno_id=alumno.id, estado="RETARDO", observacion="Evidencia original")
+    db.add(asistencia)
+    db.commit()
+    cierre.cerrar_carga(sucesora.id, cierre.CierreAdministrativoIn(motivo="Carga operativa resuelta"), db, admin)
+    tablero = cierre.obtener(periodo.id, db=db, current_user=admin)
+    assert (tablero["total_cargas"], tablero["resueltas"], tablero["operaciones_academicas_activas"]) == (1, 1, 2)
+    por_id = {fila["carga_id"]: fila for fila in tablero["operaciones_historicas"]}
+    assert por_id[original.id]["sucesora"]["id"] == sucesora.id
+    assert por_id[retirada.id]["sucesora"] is None
+    cerrar = cierre.ConfiguracionIn(periodo_id=periodo.id, estado="CERRADO")
+    with pytest.raises(HTTPException, match="clases abiertas o en corrección"):
+        cierre.configurar(cerrar, db, admin)
+    db.rollback()
+
+    entrada = solicitud(periodo, [original, retirada]).model_copy(update={"historicas": True})
+    vista = cierre.cerrar_cargas(entrada, db, admin)
+    confirmacion = entrada.model_copy(update={"vista_previa": vista["vista_previa"]})
+    for _ in range(2):
+        salida = cierre.cerrar_cargas(confirmacion, db, admin)
+        assert salida["operaciones_academicas_activas"] == 0
+        assert (salida["total_cargas"], salida["resueltas"]) == (1, 1)
+    assert db.query(ConfirmacionCargaDocente).count() == 3
+
+    laboratorio = Laboratorio(nombre="Laboratorio histórico de prueba", activo=True)
+    db.add(laboratorio)
+    db.flush()
+    sesion = SesionClase(
+        clase_docente_id=abierta.id, laboratorio_id=laboratorio.id, docente_id=docente.id,
+        codigo_sesion="TRANSICION-HIST", estado="ABIERTA",
+    )
+    db.add(sesion)
+    db.commit()
+    with pytest.raises(HTTPException, match="sesiones de laboratorio"):
+        cierre.configurar(cerrar, db, admin)
+    db.rollback()
+    sesion.estado = "CERRADA"
+    db.commit()
+
+    final = cierre.configurar(cerrar, db, admin)
+    assert final["estado"] == "CERRADO"
+    assert final["reporte_final"]["total_cargas"] == 1
+    assert len(final["reporte_final"]["operaciones_historicas"]) == 2
+    assert (abierta.estado, abierta.carga_docente_id, abierta.tema_impartido) == ("ABIERTA", original.id, "Bitácora original")
+    assert (correccion.estado, correccion.carga_docente_id, correccion.tema_impartido) == ("CORRECCION", retirada.id, "Notas históricas")
+    assert (asistencia.estado, asistencia.observacion) == ("RETARDO", "Evidencia original")
+    assert not original.activo and not retirada.activo

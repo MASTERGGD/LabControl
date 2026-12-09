@@ -227,6 +227,48 @@ def _cargas_periodo(db, periodo_id):
     )
 
 
+def _operaciones_periodo(db, periodo_id):
+    return db.query(ClaseDocente).join(CargaDocente).filter(
+        CargaDocente.periodo_id == periodo_id, CargaDocente.tipo_actividad == "CLASE",
+        ClaseDocente.estado.in_(ESTADOS_ACTIVOS),
+    )
+
+
+def _operaciones_historicas(db, periodo_id, confirmaciones):
+    clases = _operaciones_periodo(db, periodo_id).filter(CargaDocente.activo.is_(False)).options(
+        selectinload(ClaseDocente.carga).selectinload(CargaDocente.docente),
+    ).order_by(ClaseDocente.fecha, ClaseDocente.id).all()
+    originales = {clase.carga_docente_id: clase.carga for clase in clases}
+    linajes = {carga.carga_linaje_id or carga.id for carga in originales.values()}
+    sucesoras = {}
+    if linajes:
+        for carga in _cargas_periodo(db, periodo_id).filter(CargaDocente.carga_linaje_id.in_(linajes)).order_by(CargaDocente.id.desc()):
+            sucesoras.setdefault(carga.carga_linaje_id, carga)
+    resoluciones = resoluciones_academicas(db, set(originales))
+    filas = {}
+    for clase in clases:
+        carga = originales[clase.carga_docente_id]
+        if carga.id not in filas:
+            sucesora = sucesoras.get(carga.carga_linaje_id or carga.id)
+            confirmacion = confirmaciones.get(carga.id)
+            filas[carga.id] = {
+                "carga_id": carga.id, "docente_id": carga.docente_id, "docente": carga.docente.nombre,
+                "materia": carga.actividad_nombre, "grupo": None,
+                "dia_semana": carga.dia_semana, "hora_inicio": carga.hora_inicio, "hora_fin": carga.hora_fin,
+                "estado_carga": carga.estado,
+                "sucesora": {"id": sucesora.id, "materia": sucesora.actividad_nombre,
+                             "dia_semana": sucesora.dia_semana, "hora_inicio": sucesora.hora_inicio,
+                             "hora_fin": sucesora.hora_fin} if sucesora and sucesora.id > carga.id else None,
+                "cierre_administrativo": confirmacion.cierre_administrativo if confirmacion else None,
+                "sesiones": [],
+            }
+        filas[carga.id]["sesiones"].append({
+            "id": clase.id, "fecha": clase.fecha.isoformat(), "estado_original": clase.estado,
+            "estado": estado_operativo(clase, resoluciones),
+        })
+    return list(filas.values())
+
+
 def _sesiones_abiertas(db, periodo_id, reservaciones):
     reservas = [r.id for r in reservaciones]
     clases = db.query(ClaseDocente.id).join(CargaDocente).filter(CargaDocente.periodo_id == periodo_id)
@@ -309,6 +351,10 @@ def _ser_cierre(db, cierre, usuario, *, solo_propias=False):
         if resumen["clases_esperadas"] is not None:
             resumen["clases_esperadas"] -= len(excluidas.intersection(faltantes))
         filas.append(fila)
+    historicas = _operaciones_historicas(db, cierre.periodo_id, confirmaciones) if administra else []
+    activas_historicas = sum(
+        sesion["estado"] in ESTADOS_ACTIVOS for fila in historicas for sesion in fila["sesiones"]
+    )
     reservaciones = _reservaciones_periodo(db, cierre.periodo.clave) if administra else []
     sesiones = _sesiones_abiertas(db, cierre.periodo_id, reservaciones) if administra else []
     return {
@@ -330,7 +376,8 @@ def _ser_cierre(db, cierre, usuario, *, solo_propias=False):
         "administrativas": sum(f["estado"] == "CERRADA_ADMINISTRATIVA" for f in filas),
         "total_cargas": len(filas), "confirmadas": sum(1 for f in filas if f["estado"] == "CONFIRMADA_DOCENTE"),
         "con_pendientes": sum(1 for f in filas if f["estado"] not in RESUELTAS and not f["resumen"]["puede_confirmar"]),
-        "operaciones_academicas_activas": sum(f["resumen"]["clases_abiertas"] for f in filas),
+        "operaciones_academicas_activas": sum(f["resumen"]["clases_abiertas"] for f in filas) + activas_historicas,
+        "operaciones_historicas": historicas,
         "laboratorios": {
             "reservaciones": len(reservaciones),
             "reservaciones_archivadas": sum(1 for r in reservaciones if r.estado == "ARCHIVADA"),
@@ -628,10 +675,7 @@ def configurar(data: ConfiguracionIn, db: Session = Depends(get_db), current_use
         pendientes = _cargas_periodo(db, periodo.id).filter(CargaDocente.id.notin_(resueltas)).count()
         if pendientes:
             raise HTTPException(409, f"Faltan {pendientes} cargas por resolver")
-        activas = db.query(ClaseDocente).filter(
-            ClaseDocente.carga_docente_id.in_(_cargas_periodo(db, periodo.id).with_entities(CargaDocente.id)),
-            ClaseDocente.estado.in_(ESTADOS_ACTIVOS),
-        ).all()
+        activas = _operaciones_periodo(db, periodo.id).all()
         excepciones = resoluciones_academicas(db, {clase.carga_docente_id for clase in activas})
         if any(estado_operativo(clase, excepciones) in ESTADOS_ACTIVOS for clase in activas):
             raise HTTPException(409, "Hay clases abiertas o en corrección sin resolución administrativa")
@@ -698,6 +742,7 @@ def confirmar(carga_id: int, data: ConfirmacionIn, db: Session = Depends(get_db)
 
 
 class CierreAdministrativoMultipleIn(BaseModel):
+    historicas: bool = False
     periodo_id: int
     cargas: list[int] = Field(min_length=1)
     motivo: str = Field(min_length=5, max_length=1000)
@@ -721,9 +766,12 @@ def _resolver_cargas(db, usuario, data, *, folio=None, individual=False):
     ids = sorted(set(data.cargas))
     if len(ids) != len(data.cargas):
         raise HTTPException(422, "La selección contiene cargas repetidas")
-    cargas = _cargas_periodo(db, periodo.id).filter(CargaDocente.id.in_(ids)).order_by(CargaDocente.id).all()
+    cargas = db.query(CargaDocente).filter(
+        CargaDocente.periodo_id == periodo.id, CargaDocente.tipo_actividad == "CLASE",
+        CargaDocente.activo.is_(not data.historicas), CargaDocente.id.in_(ids),
+    ).order_by(CargaDocente.id).all()
     if len(cargas) != len(ids) or len({carga.docente_id for carga in cargas}) != 1:
-        raise HTTPException(409, "Selecciona cargas activas de un mismo docente y periodo")
+        raise HTTPException(409, "Selecciona cargas del mismo docente y periodo según el alcance indicado")
     cierre = db.query(CierreAcademicoPeriodo).filter_by(periodo_id=periodo.id).first()
     if not cierre:
         raise HTTPException(409, "El cierre administrativo se habilita al vencer la confirmación docente")
@@ -764,6 +812,8 @@ def _resolver_cargas(db, usuario, data, *, folio=None, individual=False):
         previa = previas.get(carga.id)
         resumen = _resumen_carga(db, carga, fechas)
         sesiones = [sesion for sesion in resumen["sesiones"] if sesion["estado"] in ESTADOS_ACTIVOS]
+        if data.historicas and not sesiones:
+            raise HTTPException(409, "Una carga histórica seleccionada no tiene operaciones activas")
         filas.append({
             "carga_id": carga.id, "materia": carga.actividad_nombre,
             "grupo": carga.grupo_academico_id, "estado_carga": carga.estado,
@@ -771,7 +821,7 @@ def _resolver_cargas(db, usuario, data, *, folio=None, individual=False):
             "resumen": resumen, "sesiones_activas": sesiones,
         })
     huella = hashlib.sha256(json.dumps({
-        "periodo": periodo.id, "docente": cargas[0].docente_id,
+        "periodo": periodo.id, "docente": cargas[0].docente_id, "historicas": data.historicas,
         "responsable": solicitante, "motivo": motivo, "plazo": cierre.confirmacion_fin.isoformat(),
         "cargas": filas, "evidencia": evidencia,
     }, sort_keys=True, default=str).encode()).hexdigest()
@@ -793,7 +843,7 @@ def _resolver_cargas(db, usuario, data, *, folio=None, individual=False):
         conf.cierre_administrativo = {
             "motivo": motivo, "folio": folio, "usuario_id": solicitante, "responsable": usuario.nombre,
             "fecha": fecha, "lote_id": lote, "vista_previa": huella, "cargas": ids,
-            "periodo_id": periodo.id, "docente_id": carga.docente_id,
+            "periodo_id": periodo.id, "docente_id": carga.docente_id, "historicas": data.historicas,
             "estado_carga": fila["estado_carga"], "estado_resolucion": fila["estado_resolucion"],
             "sesiones_resueltas": fila["sesiones_activas"], "resumen_original": fila["resumen"],
         }

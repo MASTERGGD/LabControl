@@ -248,6 +248,38 @@ function MateriaCierre({ bloques, titulo, copiar, cierre, abrirReapertura, abrir
   </div>;
 }
 
+function OperacionesHistoricas({ cierre, abrirAdministrativo }) {
+  const porDocente = new Map();
+  for (const fila of cierre.operaciones_historicas || []) {
+    if (!porDocente.has(fila.docente_id)) porDocente.set(fila.docente_id, []);
+    porDocente.get(fila.docente_id).push(fila);
+  }
+  if (!porDocente.size) return null;
+  return <section className="mt-4 space-y-2 rounded-xl border border-slate-500/40 p-3">
+    <h3 className="font-semibold">Operaciones en cargas retiradas o inactivas</h3>
+    <p className="text-sm">Se revisan por separado del avance de cargas del periodo.</p>
+    {[...porDocente].map(([docente, filas]) => {
+      const elegibles = filas.filter(fila => fila.sesiones.some(sesion => sesion.estado !== 'RESUELTA_ADMINISTRATIVA') && !fila.cierre_administrativo);
+      return <details key={docente} className="rounded-lg border border-slate-500/40 p-2">
+        <summary className="cursor-pointer font-medium">{filas[0].docente}</summary>
+        <ul className="my-2 space-y-2 text-sm">
+          {filas.map(fila => <li key={fila.carga_id}>
+            <p className="font-medium">{fila.materia} · {agendaCarga(fila)} · Carga original #{fila.carga_id}</p>
+            <p>{fila.sucesora ? `Sucesora #${fila.sucesora.id} · ${fila.sucesora.materia} · ${agendaCarga(fila.sucesora)}` : 'Sin sucesora activa identificada'}</p>
+            {fila.sesiones.map(sesion => <p key={sesion.id}>
+              <time dateTime={sesion.fecha}>{new Date(sesion.fecha + 'T12:00:00').toLocaleDateString('es-MX', { dateStyle: 'long' })}</time>
+              {' · '}{sesion.estado === 'RESUELTA_ADMINISTRATIVA' ? 'Resuelta administrativamente' : sesion.estado === 'ABIERTA' ? 'Abierta' : 'En corrección'}
+            </p>)}
+          </li>)}
+        </ul>
+        {cierre.permite_cierre_administrativo && elegibles.length > 0 && <button type="button"
+          className="rounded-lg border border-slate-500/40 px-3 py-2 text-sm font-semibold"
+          onClick={() => abrirAdministrativo(elegibles)}>Resolver operaciones históricas</button>}
+      </details>;
+    })}
+  </section>;
+}
+
 function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
   const [busqueda, setBusqueda] = useState('');
   const [filtro, setFiltro] = useState('todas');
@@ -525,6 +557,7 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
         const { data } = await api.post('/cierre-academico/cierre-administrativo', {
           periodo_id: Number(periodoId), cargas: modalCierre.seleccion,
           motivo: formCierre.motivo.trim(), vista_previa: modalCierre.vista?.vista_previa,
+          historicas: modalCierre.historicas || false,
         });
         if (!modalCierre.vista) {
           setModalCierre({ ...modalCierre, vista: data });
@@ -601,6 +634,12 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
               link.click();
               setTimeout(() => URL.revokeObjectURL(url), 1000);
             }} className="mt-3 rounded border border-white/20 px-3 py-2 text-xs">Descargar reporte final (JSON)</button>}
+            <OperacionesHistoricas cierre={cierre} abrirAdministrativo={cargas => {
+              setError('');
+              setFormCierre({ motivo: '' });
+              setModalCierre({ tipo: 'administrativo', historicas: true, cargas,
+                seleccion: cargas.length === 1 ? [cargas[0].carga_id] : [], vista: null });
+            }} />
             <CargasCierre key={periodoId} cierre={cierre} abrirReapertura={abrirReapertura}
               abrirAdministrativo={origen => {
                 const cargas = Array.isArray(origen) ? origen : [origen];
@@ -653,7 +692,7 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
         <form role="dialog" aria-modal="true" aria-labelledby="titulo-resolucion" onSubmit={guardarModalCierre}
           className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 shadow-xl [.theme-day_&]:border-slate-200 [.theme-day_&]:bg-white [.theme-day_&]:text-slate-900">
           <header className="space-y-2 px-4 pb-3 pt-4 sm:px-6">
-            <h2 id="titulo-resolucion" className="text-lg font-semibold">Resolver cargas administrativamente</h2>
+            <h2 id="titulo-resolucion" className="text-lg font-semibold">{modalCierre.historicas ? 'Resolver operaciones históricas' : 'Resolver cargas administrativamente'}</h2>
             <p className="text-sm">{modalCierre.cargas[0].docente} · {cierre.periodo}</p>
             <ol aria-label="Progreso" className="flex flex-wrap gap-2 text-xs font-semibold">
               {['Selección', 'Confirmación'].map((paso, indice) => {
@@ -683,7 +722,7 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
                 })}
               </ul>
               <div className="rounded-lg bg-slate-500/10 p-3 text-sm"><h3 className="font-semibold">Motivo registrado</h3><p className="whitespace-pre-wrap break-words">{formCierre.motivo.trim()}</p></div>
-              <p className="text-sm">Se resolverán las cargas y las clases activas enumeradas. Se conservan los faltantes, las asistencias y la bitácora. La resolución no acredita impartición ni elimina bloqueos de laboratorio.</p>
+              <p className="text-sm">{modalCierre.historicas ? 'Se resolverán las clases activas enumeradas. Las cargas permanecen inactivas.' : 'Se resolverán las cargas y las clases activas enumeradas.'} Se conservan los faltantes, las asistencias y la bitácora. La resolución no acredita impartición ni elimina bloqueos de laboratorio.</p>
             </> : <>
               <fieldset disabled={guardando} className="space-y-2 text-sm">
                 <legend className="mb-2 font-semibold">Cargas elegibles</legend>
