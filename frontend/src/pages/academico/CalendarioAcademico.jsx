@@ -1,7 +1,7 @@
 import './TableroCierre.css';
 import VentanaExtraordinaria from './VentanaExtraordinaria';
 import RevisionesSesion from './RevisionesSesion';
-import { claveMateria, etiquetasMaterias, resumenParaDocente, sesionesEnDetalle, sesionesPorAtender } from './pendientesAcademicos';
+import { claveDocenteCierre, claveMateria, etiquetasMaterias, resumenOperativoDocentes, resumenParaDocente, sesionesEnDetalle, sesionesPorAtender } from './pendientesAcademicos';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AdminLayout from '../../components/AdminLayout';
 import api from '../../hooks/useApi';
@@ -358,7 +358,10 @@ function OperacionesHistoricas({ cierre, abrirAdministrativo }) {
 function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
   const [busqueda, setBusqueda] = useState('');
   const [filtro, setFiltro] = useState('todas');
-  const [orden, setOrden] = useState('pendientes');
+  const [orden, setOrden] = useState('operaciones');
+  const [categoria, setCategoria] = useState('todos');
+  const { docentes: universo, cantidades } = useMemo(() => resumenOperativoDocentes(cierre), [cierre]);
+  const seguimientoAdministrativo = ['CONFIRMACION', 'CERRADO'].includes(cierre.estado);
   const [resultadoCopia, setResultadoCopia] = useState('');
   const [copiaManual, setCopiaManual] = useState('');
   const copiar = async (nombre, cargas, etiquetas) => {
@@ -378,20 +381,37 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
   const grupos = new Map();
   const consulta = textoBusqueda(busqueda.trim());
   for (const carga of cierre?.cargas || []) {
+    const id = claveDocenteCierre(carga);
+    if (categoria !== 'todos' && universo.get(id).categoria !== categoria) continue;
     if (!textoBusqueda(`${carga.docente || ''} ${carga.materia} ${carga.grupo || ''} ${carga.programa_educativo || ''}`).includes(consulta)) continue;
     if (filtro === 'pendientes' && resuelta(carga)) continue;
     const pendientes = sesionesPorAtender(carga);
     if (filtro === 'sin-registro' && !pendientes.some(fila => fila.tipo === 'faltante')) continue;
     if (filtro === 'abiertas' && !pendientes.some(fila => ['abierta', 'correccion'].includes(fila.tipo))) continue;
     if (filtro === 'reposicion' && !pendientes.some(fila => fila.tipo === 'reposicion')) continue;
-    const id = carga.docente_id ?? carga.docente ?? 'sin-docente';
     if (!grupos.has(id)) grupos.set(id, { id, nombre: (carga.docente || 'Sin docente').replace(/^(Dr|Dra|Mtro|Mtra|Ing)\.(?=\S)/i, '$1. '), cargas: [], pendientes: 0 });
     const docente = grupos.get(id);
     docente.cargas.push(carga);
     if (carga.estado !== 'CERRADA_ADMINISTRATIVA') docente.pendientes += pendientes.length;
   }
+  const valorOrden = docente => {
+    const resumen = universo.get(docente.id);
+    switch (orden) {
+      case 'operaciones': return resumen.activas;
+      case 'faltantes': return resumen.cobertura || resumen.sinRegistro > 0 ? resumen.sinRegistro : -1;
+      case 'cierre': return seguimientoAdministrativo ? resumen.pendientes : 0;
+      case 'pendientes': return docente.pendientes;
+      default: return 0;
+    }
+  };
   const docentes = [...grupos.values()].sort((a, b) =>
-    (orden === 'pendientes' ? b.pendientes - a.pendientes : 0) || a.nombre.localeCompare(b.nombre, 'es'));
+    valorOrden(b) - valorOrden(a) || a.nombre.localeCompare(b.nombre, 'es'));
+  const categorias = [
+    ['todos', 'Todos los docentes'],
+    ['activas', 'Con operaciones activas'],
+    ['faltantes', 'Solo sesiones sin registro'],
+    ['sinSituaciones', 'Sin estas situaciones'],
+  ];
   if (!cierre?.cargas?.length) return <p className={`py-3 text-sm ${textoSecundario}`}>No hay cargas sujetas a cierre en este periodo.</p>;
 
   return <section className={`${superficieCierre} space-y-3 p-3 sm:p-4`} aria-labelledby="seguimiento-docente">
@@ -399,6 +419,18 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
       <h2 id="seguimiento-docente" className="font-semibold">Seguimiento por docente</h2>
       <p className={`text-xs ${textoSecundario}`}>Una sesión sin registro indica que falta evidencia en SIGA. Las clases abiertas o en corrección se muestran aparte.</p>
     </div>
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Clasificar docentes del padrón">
+      {categorias.map(([id, etiqueta]) => <button key={id} type="button"
+        aria-pressed={categoria === id} onClick={() => setCategoria(id)}
+        className={`rounded-lg border px-2.5 py-2 text-xs font-semibold ${focoCierre} ${categoria === id
+          ? 'border-emerald-600 bg-emerald-700 text-[#fff]'
+          : 'border-[var(--surface-border)] hover:bg-[var(--surface-panel-soft)]'}`}>
+        {etiqueta} <span className="ml-1 tabular-nums">{cantidades[id]}</span>
+      </button>)}
+    </div>
+    <p className={`text-xs ${textoSecundario}`}>Los totales se calculan sobre el padrón completo. La búsqueda y «Mostrar cargas» afectan las filas visibles.
+      {cantidades.indeterminada > 0 && ` Cobertura no determinable: ${cantidades.indeterminada} ${cantidades.indeterminada === 1 ? 'docente' : 'docentes'} en «Todos los docentes».`}
+    </p>
     <div className="cierre-filtros">
       <label className="text-sm">Buscar docente, materia, grupo o programa
         <input type="search" className="input-dark mt-1 w-full" value={busqueda} onChange={e => setBusqueda(e.target.value)} />
@@ -413,7 +445,10 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
         </select>
       </label>
       <label className="text-sm">Ordenar docentes
-        <select className="input-dark mt-1 w-full" value={orden} onChange={e => setOrden(e.target.value)}>
+        <select className="input-dark mt-1 w-full" value={orden === 'cierre' && !seguimientoAdministrativo ? 'nombre' : orden} onChange={e => setOrden(e.target.value)}>
+          <option value="operaciones">Más operaciones activas</option>
+          <option value="faltantes">Más sesiones sin registro</option>
+          {seguimientoAdministrativo && <option value="cierre">Más cargas pendientes de cierre</option>}
           <option value="pendientes">Más por revisar</option>
           <option value="nombre">Nombre</option>
         </select>
@@ -423,7 +458,7 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
     {resultadoCopia && <p role="status" className="text-sm">{resultadoCopia}</p>}
     {copiaManual && <textarea aria-label="Resumen para copiar" className="input-dark w-full" readOnly rows={5}
       value={copiaManual} onFocus={e => e.target.select()} />}
-    {docentes.length === 0 && <p className="py-3 text-sm text-slate-400">No hay cargas que coincidan con la búsqueda.</p>}
+    {docentes.length === 0 && <p className="py-3 text-sm text-slate-400">No hay cargas que coincidan con la selección y los filtros.</p>}
     {docentes.map(({ id, nombre, cargas, pendientes }) => {
       const abierto = docenteAbierto === id || (docenteAbierto === null && consulta && docentes.length === 1);
       const filas = [...cargas].sort((a, b) =>
@@ -436,7 +471,7 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
         materias.get(clave).push(carga);
       }
       const etiquetas = etiquetasMaterias((cierre.cargas || []).filter(carga =>
-        (carga.docente_id ?? carga.docente ?? 'sin-docente') === id));
+        claveDocenteCierre(carga) === id));
       const confirmadas = cargas.filter(carga => carga.estado === 'CONFIRMADA_DOCENTE').length;
       const administrativas = cargas.filter(carga => carga.estado === 'CERRADA_ADMINISTRATIVA').length;
       const sinRegistro = cargas.every(carga => carga.resumen.clases_esperadas != null)
@@ -449,7 +484,7 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
           <span className={`cierre-docente-datos text-xs tabular-nums ${textoSecundario}`}>
             <span><strong>{cargas.length}</strong> {cargas.length === 1 ? 'carga' : 'cargas'}</span>
             <span>{sinRegistro == null ? 'Sin registro: no determinable' : <><strong>{sinRegistro}</strong> sin registro</>}</span>
-            <span className={activas > 0 ? 'text-[color:var(--accent-warning-ui)]' : ''}><strong>{activas}</strong> {activas === 1 ? 'operación activa' : 'operaciones activas'}</span>
+            <span className={activas > 0 ? 'text-[color:var(--accent-warning-ui)]' : ''}><strong>{activas}</strong> {activas === 1 ? 'operación activa' : 'operaciones activas'}{universo.get(id).historicas > 0 && <small className={`block ${textoSecundario}`}>+ {universo.get(id).historicas} {universo.get(id).historicas === 1 ? 'histórica' : 'históricas'}</small>}</span>
             {['CONFIRMACION', 'CERRADO'].includes(cierre.estado) && <>
               <span><strong>{confirmadas}</strong> confirmadas</span>
               <span><strong>{administrativas}</strong> administrativas</span>
@@ -468,7 +503,7 @@ function CargasCierre({ cierre, abrirReapertura, abrirAdministrativo }) {
             copiar={() => copiar(nombre, cargas, etiquetas)} />}
           {cierre.permite_cierre_administrativo && cargas.some(carga => !resuelta(carga)) && (
             <button type="button" className={`mb-3 rounded border border-amber-500/40 px-3 py-2 ${focoCierre}`}
-              onClick={() => abrirAdministrativo(cierre.cargas.filter(carga => (carga.docente_id ?? carga.docente ?? 'sin-docente') === id && !resuelta(carga)))}>
+              onClick={() => abrirAdministrativo(cierre.cargas.filter(carga => claveDocenteCierre(carga) === id && !resuelta(carga)))}>
               Resolver cargas administrativamente
             </button>
           )}

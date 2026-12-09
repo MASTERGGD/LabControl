@@ -4,6 +4,12 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Seguimiento operativo por docente — 2026-12-08
+
+El tablero clasifica una sola vez a cada docente del padrón usando las operaciones activas y las fechas sin registro del resumen existente. Las operaciones históricas se incluyen para el mismo docente sin duplicarlo. Los totales permanecen estables al buscar y filtrar cargas. El orden inicial prioriza las operaciones activas y se conserva Más por revisar.
+
+Pasaron 17 pruebas de frontend y la compilación. Clasificación de publicación propuesta: Nivel 2 por los nuevos indicadores y filtros operativos de solo lectura. Pendientes el recotejo institucional y la autorización de publicación. Sin cambios en backend, esquema, permisos ni operaciones académicas.
+
 ## [Preparado] — Refinamiento del tablero de cierre académico — 2026-12-08
 
 División consulta el periodo, el avance administrativo, las operaciones académicas activas y los bloqueos de laboratorio en un resumen compacto. Las excepciones históricas se agrupan en una sección plegable y el seguimiento separa las cargas de las sesiones sin evidencia y de las operaciones activas. Se distinguen carga, error y ausencia de resultados. La vista previa administrativa conserva el flujo existente.

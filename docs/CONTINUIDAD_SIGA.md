@@ -2,6 +2,13 @@
 
 Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al código. No dependen del historial de un chat ni de un equipo concreto. Solo quedan protegidos frente a la pérdida del equipo cuando sus commits se suben al repositorio remoto.
 
+## Seguimiento operativo por docente · Candidata local
+
+- Base activa verificada en GitHub y ambos servicios Railway: `9dc10921aebdea27e32794df6d1d267d7d8852ce`. Rama `codex/seguimiento-docente-cierre`. Pendiente de autorización de publicación.
+- Los indicadores de docentes se derivan del contrato existente sobre el padrón completo y las excepciones históricas. Los historiales de docentes fuera del padrón siguen disponibles en Excepciones históricas. La cobertura indeterminada sin faltantes constatados figura en Todos y se indica por separado.
+- Referencia institucional del 8 de diciembre: 24 docentes, 14 con operaciones activas, ocho con faltantes sin operaciones y dos sin ambas situaciones. El recotejo en línea requiere acceso SSH de solo lectura del operador.
+- Nivel 2 propuesto por los indicadores y filtros de lectura; respaldo reutilizable de hasta 24 horas conforme al procedimiento vigente. Reversión de aplicación al SHA base, compatible con el mismo backend, contrato y esquema.
+
 ## Refinamiento UX del cierre académico · Candidata local
 
 - Base estable verificada en GitHub, LabControl y dazzling-trust: `ccc62623c5a45c6891fe47b9bdd4d46cf379d02d`. Rama de trabajo `codex/ux-cierre-academico`, pendiente de aprobación visual y publicación.

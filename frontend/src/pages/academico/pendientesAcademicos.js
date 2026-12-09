@@ -94,3 +94,36 @@ export function resumenParaDocente(nombre, periodo, cargas, etiquetas = etiqueta
   }
   return encabezado.join('\n');
 }
+
+
+export const claveDocenteCierre = carga => carga.docente_id ?? carga.docente ?? 'sin-docente';
+
+export function resumenOperativoDocentes(cierre) {
+  const docentes = new Map();
+  for (const carga of cierre.cargas || []) {
+    const id = claveDocenteCierre(carga);
+    if (!docentes.has(id)) {
+      docentes.set(id, { activas: 0, historicas: 0, sinRegistro: 0, pendientes: 0, cobertura: true });
+    }
+    const resumen = docentes.get(id);
+    resumen.activas += carga.resumen.clases_abiertas ?? 0;
+    resumen.sinRegistro += (carga.resumen.fechas_sin_registro || []).length;
+    resumen.cobertura &&= carga.resumen.clases_esperadas != null;
+    resumen.pendientes += Number(!['CONFIRMADA_DOCENTE', 'CERRADA_ADMINISTRATIVA'].includes(carga.estado));
+  }
+  for (const carga of cierre.operaciones_historicas || []) {
+    const resumen = docentes.get(claveDocenteCierre(carga));
+    if (resumen) {
+      resumen.historicas += carga.sesiones.filter(sesion => ['ABIERTA', 'CORRECCION'].includes(sesion.estado)).length;
+    }
+  }
+  const cantidades = { todos: docentes.size, activas: 0, faltantes: 0, sinSituaciones: 0, indeterminada: 0 };
+  for (const resumen of docentes.values()) {
+    resumen.activas += resumen.historicas;
+    resumen.categoria = resumen.activas ? 'activas'
+      : resumen.sinRegistro ? 'faltantes'
+      : resumen.cobertura ? 'sinSituaciones' : 'indeterminada';
+    cantidades[resumen.categoria]++;
+  }
+  return { docentes, cantidades };
+}
