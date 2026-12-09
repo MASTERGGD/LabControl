@@ -227,6 +227,12 @@ def _cargas_periodo(db, periodo_id):
     )
 
 
+def _padron_cierre(db, periodo_id):
+    return _cargas_periodo(db, periodo_id).filter(
+        (CargaDocente.estado != "BORRADOR") | CargaDocente.clases.any(),
+    )
+
+
 def _operaciones_periodo(db, periodo_id):
     return db.query(ClaseDocente).join(CargaDocente).filter(
         CargaDocente.periodo_id == periodo_id, CargaDocente.tipo_actividad == "CLASE",
@@ -323,7 +329,7 @@ def _ser_revision(revision):
 
 def _ser_cierre(db, cierre, usuario, *, solo_propias=False):
     administra = not solo_propias and puede_gestionar_materias(db, usuario)
-    cargas = _cargas_periodo(db, cierre.periodo_id)
+    cargas = _padron_cierre(db, cierre.periodo_id)
     if not administra:
         cargas = cargas.filter(CargaDocente.docente_id == usuario.id)
     confirmaciones = {c.carga_docente_id: c for c in db.query(ConfirmacionCargaDocente).filter_by(cierre_id=cierre.id)}
@@ -672,7 +678,7 @@ def configurar(data: ConfiguracionIn, db: Session = Depends(get_db), current_use
         resueltas = db.query(ConfirmacionCargaDocente.carga_docente_id).filter(
             ConfirmacionCargaDocente.cierre_id == cierre.id, ConfirmacionCargaDocente.estado.in_(RESUELTAS),
         )
-        pendientes = _cargas_periodo(db, periodo.id).filter(CargaDocente.id.notin_(resueltas)).count()
+        pendientes = _padron_cierre(db, periodo.id).filter(CargaDocente.id.notin_(resueltas)).count()
         if pendientes:
             raise HTTPException(409, f"Faltan {pendientes} cargas por resolver")
         activas = _operaciones_periodo(db, periodo.id).all()
@@ -711,6 +717,8 @@ def confirmar(carga_id: int, data: ConfirmacionIn, db: Session = Depends(get_db)
     carga = db.query(CargaDocente).filter(CargaDocente.id == carga_id, CargaDocente.docente_id == current_user.id).first()
     if not carga: raise HTTPException(404, "Carga docente no encontrada")
     db.query(PeriodoEscolar.id).filter_by(id=carga.periodo_id).with_for_update().one()
+    if not _padron_cierre(db, carga.periodo_id).filter(CargaDocente.id == carga.id).first():
+        raise HTTPException(409, "La carga no está sujeta a confirmación académica")
     cierre = db.query(CierreAcademicoPeriodo).filter(CierreAcademicoPeriodo.periodo_id == carga.periodo_id).first()
     if not cierre or cierre.estado not in {"CONFIRMACION", "CERRADO"}:
         raise HTTPException(409, "El periodo no está en confirmación docente")
@@ -766,10 +774,13 @@ def _resolver_cargas(db, usuario, data, *, folio=None, individual=False):
     ids = sorted(set(data.cargas))
     if len(ids) != len(data.cargas):
         raise HTTPException(422, "La selección contiene cargas repetidas")
-    cargas = db.query(CargaDocente).filter(
-        CargaDocente.periodo_id == periodo.id, CargaDocente.tipo_actividad == "CLASE",
-        CargaDocente.activo.is_(not data.historicas), CargaDocente.id.in_(ids),
-    ).order_by(CargaDocente.id).all()
+    elegibles = _padron_cierre(db, periodo.id)
+    if data.historicas:
+        elegibles = db.query(CargaDocente).filter(
+            CargaDocente.periodo_id == periodo.id, CargaDocente.tipo_actividad == "CLASE",
+            CargaDocente.activo.is_(False),
+        )
+    cargas = elegibles.filter(CargaDocente.id.in_(ids)).order_by(CargaDocente.id).all()
     if len(cargas) != len(ids) or len({carga.docente_id for carga in cargas}) != 1:
         raise HTTPException(409, "Selecciona cargas del mismo docente y periodo según el alcance indicado")
     cierre = db.query(CierreAcademicoPeriodo).filter_by(periodo_id=periodo.id).first()

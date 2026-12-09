@@ -246,3 +246,33 @@ def test_cierre_exige_resolver_clases_de_cargas_retiradas(db):
     assert (correccion.estado, correccion.carga_docente_id, correccion.tema_impartido) == ("CORRECCION", retirada.id, "Notas históricas")
     assert (asistencia.estado, asistencia.observacion) == ("RETARDO", "Evidencia original")
     assert not original.activo and not retirada.activo
+
+def test_padron_excluye_solo_borradores_sin_evidencia(db):
+    admin, docente, periodo, habilitada, borrador = preparar(db)
+    borrador.estado = "BORRADOR"
+    evidencia = CargaDocente(
+        docente_id=docente.id, periodo_id=periodo.id, tipo_actividad="CLASE",
+        actividad_nombre="Borrador con evidencia", dia_semana=3, hora_inicio="08:00", hora_fin="09:00",
+        estado="BORRADOR", activo=True,
+    )
+    db.add(evidencia)
+    db.flush()
+    db.add(ClaseDocente(carga_docente_id=evidencia.id, fecha=cierre._hoy(), estado="CERRADA"))
+    db.commit()
+    esperado = {habilitada.id, evidencia.id}
+    for usuario in (admin, docente):
+        tablero = cierre.obtener(periodo.id, db=db, current_user=usuario)
+        assert tablero["total_cargas"] == 2
+        assert {carga["carga_id"] for carga in tablero["cargas"]} == esperado
+    with pytest.raises(HTTPException, match="no está sujeta"):
+        cierre.confirmar(borrador.id, cierre.ConfirmacionIn(), db, docente)
+    with pytest.raises(HTTPException, match="según el alcance"):
+        cierre.cerrar_cargas(solicitud(periodo, [habilitada, borrador]), db, admin)
+    assert db.query(ConfirmacionCargaDocente).count() == 0
+    lote = solicitud(periodo, [habilitada, evidencia])
+    vista = cierre.cerrar_cargas(lote, db, admin)
+    cierre.cerrar_cargas(lote.model_copy(update={"vista_previa": vista["vista_previa"]}), db, admin)
+    final = cierre.configurar(cierre.ConfiguracionIn(periodo_id=periodo.id, estado="CERRADO"), db, admin)
+    assert final["total_cargas"] == final["resueltas"] == 2
+    assert borrador.activo and borrador.estado == "BORRADOR"
+    assert evidencia.activo and evidencia.estado == "BORRADOR"

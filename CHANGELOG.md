@@ -4,6 +4,10 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Padrón de cierre sin borradores vacíos — 2026-12-08
+
+El padrón de confirmación excluye los borradores sin clases registradas. Conserva borradores con evidencia y cargas habilitadas sin registros. La regla se aplica al tablero, confirmación, cierre administrativo y definitivo. La revisión independiente de clases abiertas o en corrección sigue incluyendo las cargas retiradas. Sin migraciones, permisos nuevos ni cambios institucionales. Publicación pendiente de respaldo Nivel 3 vigente.
+
 ## [Preparado] — Operaciones de cargas retiradas en el cierre académico — 2026-12-08
 
 Las clases abiertas o en corrección de cargas inactivas se revisan por docente y se resuelven con el diálogo administrativo existente. Siguen fuera del total de cargas. El cierre definitivo detecta operaciones activas dentro y fuera del padrón. Se conserva la evidencia original y se mantienen los controles de laboratorio y promociones. Sin migraciones, nuevos permisos ni cambios de configuración.

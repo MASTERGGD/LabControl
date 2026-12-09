@@ -48,3 +48,17 @@ En el modelo, el indicador activo determina si la carga permanece en el catálog
 Para decidir el tratamiento de cada estado se preparó una consulta agregada adicional de solo lectura. Devuelve distribución, sucesoras y actividad por estado. También busca versiones sucesoras históricas y reservas canceladas en las retiradas sin sucesora activa. Una reserva cancelada indica una cancelación de reserva; por sí sola no acredita una baja ni su causa. Cuando no exista evidencia que documente la razón, debe quedar como no acreditada. El resultado institucional de esta segunda consulta queda pendiente de acceso SSH por el operador. No se cambió el criterio de las 11 discrepancias.
 
 Pruebas del ajuste: 25 casos de cierre y promoción aprobados en la ejecución SQLite. La prueba de concurrencia omitida en esa ejecución se aprobó al ejecutar los cinco casos de transición con PostgreSQL 18.7 disponible. Quince pruebas de frontend y compilación Vite aprobadas. La prueba histórica cubre cargas con y sin sucesora, estados ABIERTA y CORRECCION, conservación de una asistencia y de bitácoras, conteos sin duplicación y bloqueo independiente de laboratorio.
+
+### Resultado de la consulta complementaria
+
+Las 11 cargas discrepantes son BORRADOR con indicador activo. Tienen cero clases, cero operaciones activas y cero sucesoras. La combinación es válida en Docencia, pero el filtro actual del cierre incluye las 11 en su padrón y exige resolverlas. Al carecer de clases no pueden confirmarse por la vía docente. Exigir una resolución administrativa para estos borradores puede atribuir obligaciones de cierre a cargas que nunca se activaron para impartición. Se detiene la publicación condicionada. Se requiere aprobar el tratamiento del padrón antes de modificar la candidata.
+
+Las tres cargas retiradas sin sucesora activa conservan cinco clases en total, con cero operaciones activas, cero sucesoras históricas y cero reservas canceladas asociadas según la consulta. La causa del retiro no quedó acreditada. Estas tres cargas no aportan bloqueos de operaciones activas.
+
+### Ajuste autorizado del padrón
+
+Se excluyen borradores sin clases del padrón compartido. Mi horario conserva su catálogo operativo y sus secciones de cierre y Mis pendientes consumen el padrón filtrado. Las cargas habilitadas sin evidencia y borradores con clases se conservan. A partir de los conteos institucionales de solo lectura recibidos, el nuevo criterio arroja 280 cargas (291 menos 11), 56 operaciones en el padrón y cinco históricas fuera. Son cifras de la captura conciliada, pendientes de recotejo al publicar. Se conservan las cinco clases históricas de las tres cargas retiradas sin sucesora activa.
+
+El acta previa fue validada el 8 de diciembre a las 09:38, hora local. Las huellas de PostgreSQL, volumen y manifiesto coinciden. El último cotejo compartido detectó diferencias en auth_sessions y no acredita revalidación estricta vigente de Nivel 3. Usar una ventana coordinada y el procedimiento existente para acreditar un respaldo vigente antes de promover.
+
+Validación del ajuste final: 34 pruebas de cierre, calendario, promociones y concurrencia aprobadas, con PostgreSQL 18.7 sintético para la concurrencia. Quince pruebas de frontend y compilación Vite aprobadas.
