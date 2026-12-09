@@ -526,6 +526,18 @@ def test_flujo_horario_clase_y_asistencia(client, db, monkeypatch):
     ))
     db.commit()
 
+    from models.calendario_academico import CalendarioAcademico, EventoCalendarioAcademico
+
+    calendario = CalendarioAcademico(periodo_id=periodo.id, estado="PUBLICADO", creado_por_id=docente.id)
+    db.add(calendario)
+    db.flush()
+    db.add(EventoCalendarioAcademico(
+        calendario_id=calendario.id, tipo="FIN_CUATRIMESTRE", titulo="Fin del cuatrimestre",
+        fecha_inicio=reloj["ahora"].date(), fecha_fin=reloj["ahora"].date(), requiere_asistencia=True,
+        permite_iniciar_clase=True, activo=True, creado_por_id=docente.id,
+    ))
+    db.commit()
+
     dashboard = client.get("/docencia/dashboard", headers=headers)
     assert dashboard.status_code == 200, dashboard.text
     tablero = dashboard.json()

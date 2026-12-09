@@ -2,6 +2,13 @@
 
 Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al código. No dependen del historial de un chat ni de un equipo concreto. Solo quedan protegidos frente a la pérdida del equipo cuando sus commits se suben al repositorio remoto.
 
+## Próxima clase lectiva de Inicio docente · Candidata local
+
+- Base verificada para este incremento en GitHub y ambos servicios de Railway: `516b552030accb007530f6bb6a64e50f660f5440`. Rama `codex/proxima-clase-lectiva`.
+- La proyección ordinaria usa el calendario publicado y queda acotada al periodo de la carga. El paquete para trabajo sin conexión incluye la misma proyección y su estado.
+- Nivel 2. Pendiente de autorización de publicación y de acreditar respaldo cifrado, íntegro y restaurado con antigüedad máxima de 24 horas al publicar. Reversión de código al SHA base compatible con el mismo esquema.
+- Pendiente separado de Nivel 3: revisar inicio ordinario, asistencia y captura extemporánea fuera del tramo lectivo. El procedimiento y el resultado sintético están en [Validación de próxima clase lectiva](VALIDACION_PROXIMA_CLASE_LECTIVA.md).
+
 ## Seguimiento operativo por docente · Candidata local
 
 - Base activa verificada en GitHub y ambos servicios Railway: `9dc10921aebdea27e32794df6d1d267d7d8852ce`. Rama `codex/seguimiento-docente-cierre`. Pendiente de autorización de publicación.

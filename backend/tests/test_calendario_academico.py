@@ -181,7 +181,8 @@ def test_calendario_publicado_suprime_pendientes_y_bloquea_inicio(client, db, mo
     assert dashboard.json()["jornada"][0]["estado"] == "NO_LECTIVA"
     assert dashboard.json()["jornada"][0]["calendario"]["motivo"] == "Receso de clases"
     assert dashboard.json()["calendario_hoy"]["motivo"] == "Receso de clases"
-    assert dashboard.json()["proxima_clase"]["fecha"] == "2026-09-01"
+    assert dashboard.json()["proxima_clase"] is None
+    assert dashboard.json()["estado_proxima_clase"] == "SIN_LIMITE_OFICIAL"
     iniciar = client.post(f"/docencia/horario/{carga.id}/iniciar", headers=docente_headers)
     assert iniciar.status_code == 409
     assert "Receso de clases" in iniciar.json()["detail"]

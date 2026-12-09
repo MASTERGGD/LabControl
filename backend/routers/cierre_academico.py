@@ -21,7 +21,7 @@ from models.practica_laboratorio import PracticaLaboratorio
 from models.sesion import SesionClase
 from models.tutoria import ReporteTutor
 from models.usuario import RolUsuario, Usuario
-from services.calendario_academico import PLAZO_CAPTURA_EXTEMPORANEA, estado_fecha_academica
+from services.calendario_academico import PLAZO_CAPTURA_EXTEMPORANEA, estado_fecha_academica, ultimo_fin_calendario
 from services.resolucion_academica import ESTADOS_ACTIVOS, estado_operativo, resoluciones_academicas
 from services.revision_sesion import ahora_utc, registrar_evento
 from routers.docencia import _carga_linaje_ids, _clase_existente_en_linaje, _periodo_actual, _validar_carga_actual
@@ -87,12 +87,9 @@ def _fecha_fin_actividades(db, periodo_id):
         CalendarioAcademico.periodo_id == periodo_id,
         EventoCalendarioAcademico.activo == True,
     )
-    fin_actividades = base.filter(
-        EventoCalendarioAcademico.tipo == "FIN_ACTIVIDADES_ACADEMICAS",
-    ).order_by(EventoCalendarioAcademico.fecha_fin.desc()).first()
-    return fin_actividades or base.filter(
-        EventoCalendarioAcademico.tipo == "FIN_CUATRIMESTRE",
-    ).order_by(EventoCalendarioAcademico.fecha_fin.desc()).first()
+    return ultimo_fin_calendario(base, "FIN_ACTIVIDADES_ACADEMICAS") or ultimo_fin_calendario(
+        base, "FIN_CUATRIMESTRE",
+    )
 
 
 def _validar_inicio_cierre(db, periodo_id):

@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Límite de próxima clase lectiva en Inicio docente — 2026-12-09
+
+Inicio docente acota la proyección ordinaria al calendario oficial publicado y al cuatrimestre de la carga. Cuando existen dos finales oficiales, aplica el más temprano. Distingue periodo cerrado, falta de cargas, falta de límites y fallo de consulta. La actualización del paquete sin conexión sustituye la proyección anterior.
+
+Incremento de Nivel 2 pendiente de autorización. La prueba sintética de escritura detectó por separado que una carga vigente todavía puede iniciar clase y editar asistencia fuera del tramo lectivo. El cierre sí excluye esa fecha de sus sesiones esperadas. [Validación y reversión](docs/VALIDACION_PROXIMA_CLASE_LECTIVA.md)
+
+---
+
 ## [Preparado] — Seguimiento operativo por docente — 2026-12-08
 
 El tablero clasifica una sola vez a cada docente del padrón usando las operaciones activas y las fechas sin registro del resumen existente. Las operaciones históricas se incluyen para el mismo docente sin duplicarlo. Los totales permanecen estables al buscar y filtrar cargas. El orden inicial prioriza las operaciones activas y se conserva Más por revisar.

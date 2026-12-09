@@ -201,7 +201,16 @@ function BloqueProximaClase({ reservacion, tiempoRestante, accion, ocupado, onIr
   );
 }
 
-function BannerCalendarioOficial({ estado, proximaClase, onCalendario }) {
+const mensajesProximaClase = {
+  SIN_CLASES_RESTANTES: 'No tienes más clases lectivas programadas en este cuatrimestre.',
+  SIN_CARGAS: 'No tienes cargas lectivas asignadas en este cuatrimestre.',
+  PERIODO_CERRADO: 'El cuatrimestre está cerrado.',
+  SIN_LIMITE_OFICIAL: 'No hay información oficial suficiente para determinar la próxima clase lectiva.',
+  SIN_CLASES_EN_HORIZONTE: 'No se encontró una próxima clase lectiva en las fechas consultadas.',
+  ERROR: 'No se pudo consultar la próxima clase lectiva.',
+};
+
+function BannerCalendarioOficial({ estado, proximaClase, mensajeProximaClase, onCalendario }) {
   if (!estado) return null;
   return (
     <div className="rounded-2xl border border-slate-400/25 bg-gradient-to-br from-slate-500/10 to-slate-500/[0.03] p-4">
@@ -211,6 +220,7 @@ function BannerCalendarioOficial({ estado, proximaClase, onCalendario }) {
           <h2 className="mt-1 text-lg font-bold text-white">{estado.motivo || 'Día no lectivo'}</h2>
           <p className="mt-1 text-sm text-slate-400">Hoy no se requiere registrar clases ni asistencias.</p>
           {proximaClase && <p className="mt-2 text-xs font-semibold text-slate-300">Próxima clase lectiva: {fmtFechaClase(proximaClase._proxFecha)} · {proximaClase.hora_inicio} · {proximaClase.materia}</p>}
+          {mensajeProximaClase && <p className="mt-2 text-sm text-slate-300">{mensajeProximaClase}</p>}
         </div>
         <button onClick={onCalendario} className="rounded-xl border border-slate-400/25 bg-white/[0.03] px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-white/[0.06]">Ver calendario oficial</button>
       </div>
@@ -240,6 +250,7 @@ export default function DashboardDocente() {
   const [loading,       setLoading]        = useState(true);
   const [paqueteOffline, setPaqueteOffline] = useState(null);
   const [modoLocal, setModoLocal] = useState(false);
+  const [errorConsulta, setErrorConsulta] = useState(false);
   const [sinDatosLocales, setSinDatosLocales] = useState(false);
   const [preparandoOffline, setPreparandoOffline] = useState(false);
   const [pinOffline, setPinOffline] = useState('');
@@ -282,6 +293,7 @@ export default function DashboardDocente() {
     if (!silencioso) setLoading(true);
     try {
       if (offlineAccess) {
+        setErrorConsulta(false);
         const local = await getOfflineSnapshot(paqueteKey).catch(() => null);
         if (local?.data?.operacion) {
           const snapshots = await listOfflineSnapshots(`clase:${usuario?.id}:`).catch(() => []);
@@ -347,6 +359,7 @@ export default function DashboardDocente() {
           pendientes: sol.filter(s => ['PENDIENTE', 'EN_REVISION'].includes(s.estado)).length,
         });
       }
+      setErrorConsulta(resOperacion.status === 'rejected');
       if (resOperacion.status === 'fulfilled') {
         const paquete = resOperacion.value.data;
         const datosOperacion = paquete.operacion;
@@ -486,7 +499,9 @@ export default function DashboardDocente() {
 
   const { prefijo, nombre: nombreCorto } = saludar(usuario?.nombre);
   const semana = semanaDelPeriodo(periodo?.clave);
-  const sinCarga = !loading && !sinDatosLocales && !operacion?.resumen?.grupos_activos && !operacion?.jornada?.length && !proximaClase;
+  const mensajeProximaClase = mensajesProximaClase[errorConsulta ? 'ERROR' : operacion?.estado_proxima_clase];
+  const mostrarCalendarioHoy = jornadaVigente && operacion?.calendario_hoy;
+  const sinCarga = !errorConsulta && (!operacion?.estado_proxima_clase || operacion.estado_proxima_clase === 'SIN_CARGAS') && !loading && !sinDatosLocales && !operacion?.resumen?.grupos_activos && !operacion?.jornada?.length && !proximaClase;
   const prepararOffline = async () => {
     setPreparandoOffline(true);
     await cargarDatos(true);
@@ -561,7 +576,7 @@ export default function DashboardDocente() {
 
         {modoLocal && !(offlineAccess && navigator.onLine) && <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${themeKey === 'day' ? 'border-amber-400 bg-amber-50 text-amber-950' : 'border-amber-400/60 bg-amber-950/35 text-amber-100'}`}><div><b>{navigator.onLine ? 'Trabajando con datos descargados' : 'Modo sin conexión'}</b><p className={`text-xs ${themeKey === 'day' ? 'text-amber-900' : 'text-amber-200'}`}>Información descargada el {paqueteOffline?.generado_en ? new Date(paqueteOffline.generado_en).toLocaleString('es-MX') : 'último acceso con internet'}</p></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${themeKey === 'day' ? 'bg-amber-200 text-amber-950' : 'bg-amber-800/50 text-amber-100'}`}>Los cambios quedarán en este dispositivo</span></div>}
         {(capturasPendientesOffline.length > 0 || (offlineAccess && navigator.onLine)) && <div role="status" className={`rounded-xl border p-4 text-sm ${themeKey === 'day' ? 'border-emerald-300 bg-emerald-50 text-emerald-950' : 'border-emerald-400/40 bg-emerald-950/30 text-emerald-100'}`}><b>{capturasPendientesOffline.length ? `${clasesPendientesOffline} clase(s) guardada(s) en este dispositivo todavía no confirmadas por SIGA.` : 'Hay conexión disponible; el acceso offline aún no está sincronizado.'}</b><p className="mt-1">{!navigator.onLine ? 'Conéctate a internet para enviar las capturas. Se conservarán aquí mientras tanto.' : offlineAccess ? 'El PIN permite abrir los datos locales, pero inicia sesión con tu cuenta institucional para enviarlas.' : 'SIGA intentará sincronizarlas automáticamente mientras la conexión y la sesión sigan activas.'}{paqueteOffline?.generado_en ? ` Última descarga: ${new Date(paqueteOffline.generado_en).toLocaleString('es-MX')}.` : ''}</p>{clasesConflictoOffline > 0 && <p className="mt-2 font-semibold">{clasesConflictoOffline} clase(s) requiere(n) revisión. Abre “Capturas de este dispositivo” para ver el motivo.</p>}{clasesPendientesOffline >= 3 && <p className="mt-2 font-semibold">Hay varias clases pendientes. Mantén este dispositivo conectado y confirma que SIGA termine de sincronizarlas.</p>}{offlineAccess && navigator.onLine && <button type="button" onClick={() => { logout(); navigate('/login'); }} className="mt-2 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white">Iniciar sesión y sincronizar</button>}{!offlineAccess && navigator.onLine && capturasPendientesOffline.some(item => item.status === 'PENDING') && <button type="button" onClick={() => window.dispatchEvent(new Event('siga:offline-sync-request'))} className="mt-2 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white">Sincronizar ahora</button>}</div>}
-        {sinDatosLocales && !loading && <section className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5"><h2 className="font-bold text-amber-700">No hay información disponible sin conexión</h2><p className="mt-1 text-sm text-slate-500">Conéctate a internet y pulsa “Actualizar datos offline” para descargar tu jornada y listas.</p></section>}
+        {sinDatosLocales && !errorConsulta && !loading && <section className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5"><h2 className="font-bold text-amber-700">No hay información disponible sin conexión</h2><p className="mt-1 text-sm text-slate-500">Conéctate a internet y pulsa “Actualizar datos offline” para descargar tu jornada y listas.</p></section>}
 
         {/* ── Saludo ──────────────────────────────────────────────────── */}
         <div>
@@ -614,14 +629,18 @@ export default function DashboardDocente() {
         )}
 
         {/* ── Próxima clase ──────────────────────────────────────────── */}
-        {!loading && jornadaVigente && operacion?.calendario_hoy && (
+        {!loading && mostrarCalendarioHoy && (
           <BannerCalendarioOficial
             estado={operacion.calendario_hoy}
-            proximaClase={proximaClase}
+            proximaClase={errorConsulta ? null : proximaClase}
+            mensajeProximaClase={mensajeProximaClase}
             onCalendario={() => navigate('/calendario-academico')}
           />
         )}
-        {!loading && claseDestacada && !(jornadaVigente && operacion?.calendario_hoy) && (
+        {!loading && !mostrarCalendarioHoy && mensajeProximaClase && (
+          <p className="rounded-2xl border border-slate-400/25 p-4 text-sm text-slate-300" role="status">{mensajeProximaClase}</p>
+        )}
+        {!loading && claseDestacada && !mostrarCalendarioHoy && (!errorConsulta || actual) && (
           <BloqueProximaClase
             reservacion={claseDestacada}
             tiempoRestante={claseDestacada._proxFecha - ahora}

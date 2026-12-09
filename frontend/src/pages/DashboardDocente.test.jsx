@@ -86,3 +86,37 @@ test('la configuración del PIN permanece compacta hasta que el docente la abre'
   expect(host.querySelector('[role="dialog"]')).not.toBeNull();
   expect(host.querySelectorAll('[role="dialog"] input[type="password"]')).toHaveLength(2);
 });
+
+test('reemplaza la proyección descargada y conserva la actividad extraordinaria', async () => {
+  const operacion = {
+    fecha: '2026-09-03',
+    resumen: { grupos_activos: 1 },
+    jornada: [], grupos: [], alumnos_prioritarios: [],
+    calendario_hoy: { motivo: 'Exámenes extraordinarios' },
+    estado_proxima_clase: 'SIN_CLASES_RESTANTES',
+    proxima_clase: null,
+  };
+  getOfflineSnapshot.mockResolvedValue({ data: {
+    operacion: {
+      ...operacion, estado_proxima_clase: undefined,
+      proxima_clase: { fecha: '2026-09-07', inicio: '2026-09-07T08:00:00-06:00', materia: 'Proyección anterior' },
+    },
+  } });
+  const paquete = { operacion, clases: {} };
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/docencia/offline/paquete' ? paquete : [] }));
+  await act(async () => root.render(<DashboardDocente />));
+  expect(host.textContent).toContain('Exámenes extraordinarios');
+  expect(host.textContent).toContain('No tienes más clases lectivas programadas en este cuatrimestre.');
+  expect(host.textContent).not.toContain('Proyección anterior');
+  expect(saveOfflineSnapshot).toHaveBeenCalledWith('paquete-docente:42', paquete);
+});
+
+test('un fallo de consulta se distingue de la ausencia de clases', async () => {
+  api.get.mockImplementation(url => url === '/docencia/offline/paquete'
+    ? Promise.reject(new Error('Servicio no disponible'))
+    : Promise.resolve({ data: [] }));
+  await act(async () => root.render(<DashboardDocente />));
+  expect(host.textContent).toContain('No se pudo consultar la próxima clase lectiva.');
+  expect(host.textContent).not.toContain('No tienes más clases lectivas');
+  expect(host.textContent).not.toContain('Todavía no has registrado tus materias');
+});

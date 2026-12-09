@@ -8,6 +8,37 @@ from models.calendario_academico import CalendarioAcademico, EventoCalendarioAca
 PLAZO_CAPTURA_EXTEMPORANEA = datetime.timedelta(days=7)
 
 
+def calendario_oficial_publicado(db: Session, periodo_id: int):
+    return db.query(CalendarioAcademico).filter(
+        CalendarioAcademico.periodo_id == periodo_id,
+        (CalendarioAcademico.estado == "PUBLICADO") | ((CalendarioAcademico.estado == "CERRADO") & CalendarioAcademico.publicado_en.isnot(None)),
+    ).first()
+
+
+def ultimo_fin_calendario(eventos, tipo: str):
+    return eventos.filter(
+        EventoCalendarioAcademico.tipo == tipo,
+    ).order_by(EventoCalendarioAcademico.fecha_fin.desc()).first()
+
+
+def limites_proyeccion_lectiva(db: Session, periodo_id: int):
+    calendario = calendario_oficial_publicado(db, periodo_id)
+    if not calendario:
+        return None, None
+    eventos = db.query(EventoCalendarioAcademico).filter_by(
+        calendario_id=calendario.id, activo=True,
+    )
+    inicio = eventos.filter_by(tipo="INICIO_CUATRIMESTRE").order_by(
+        EventoCalendarioAcademico.fecha_inicio,
+    ).first()
+    limites = [
+        evento.fecha_fin
+        for tipo in ("FIN_ACTIVIDADES_ACADEMICAS", "FIN_CUATRIMESTRE")
+        if (evento := ultimo_fin_calendario(eventos, tipo)) is not None
+    ]
+    return inicio.fecha_inicio if inicio else None, min(limites, default=None)
+
+
 def estado_fecha_academica(db: Session, periodo_id: int | None, fecha: datetime.date) -> dict:
     """Resuelve si una fecha programada exige asistencia.
 
@@ -27,10 +58,7 @@ def estado_fecha_academica(db: Session, periodo_id: int | None, fecha: datetime.
     }
     if not periodo_id:
         return base
-    calendario = db.query(CalendarioAcademico).filter(
-        CalendarioAcademico.periodo_id == periodo_id,
-        (CalendarioAcademico.estado == "PUBLICADO") | ((CalendarioAcademico.estado == "CERRADO") & CalendarioAcademico.publicado_en.isnot(None)),
-    ).first()
+    calendario = calendario_oficial_publicado(db, periodo_id)
     if not calendario:
         return base
     base["calendario_publicado"] = True

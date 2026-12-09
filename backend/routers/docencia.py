@@ -1,3 +1,4 @@
+import calendar
 import datetime
 import io
 import re
@@ -41,7 +42,9 @@ from ws.mapa import manager
 from services.tutoria_sesiones import sesion_de_bloque
 from services.tutoria_sync import grupo_tutoria_para_academico
 from services.revision_sesion import autorizaciones_vigentes, vincular_captura_autorizada
-from services.calendario_academico import PLAZO_CAPTURA_EXTEMPORANEA, estado_fecha_academica
+from services.calendario_academico import (
+    PLAZO_CAPTURA_EXTEMPORANEA, estado_fecha_academica, limites_proyeccion_lectiva,
+)
 from services.requerimientos import cancelar_requerimientos_pendientes
 from services.registro_asistencia_pdf import generar_registro_asistencia
 from services.reporte_individual_asistencia_pdf import generar_reporte_individual_asistencia
@@ -3218,6 +3221,8 @@ def dashboard_docente(
     if not actual:
         return {
             "periodo": None,
+            "proxima_clase": None,
+            "estado_proxima_clase": "SIN_LIMITE_OFICIAL",
             "resumen": {
                 "clases_hoy": 0, "clases_cerradas": 0, "asistencias_pendientes": 0,
                 "grupos_activos": 0, "alumnos_atencion": 0, "acuerdos_pendientes": 0,
@@ -3465,15 +3470,35 @@ def dashboard_docente(
     actividades_suspendidas_hoy = sum(1 for item in jornada if item["estado"] == "NO_LECTIVA")
     clases_exigibles_hoy = sum(1 for item in jornada if item["tipo_actividad"] == "CLASE" and item["estado"] != "NO_LECTIVA")
 
-    # Próxima clase realmente lectiva. El horario semanal propone candidatos,
-    # pero el calendario oficial decide si esa fecha exige asistencia.
     proxima_clase = None
-    for desplazamiento in range(0, 184):
-        fecha_candidata = hoy + datetime.timedelta(days=desplazamiento)
+    estado_proxima_clase = "SIN_CARGAS"
+    cargas_proyectables = [carga for carga in cargas if carga.tipo_actividad in {"CLASE", "TUTORIA"}]
+    cierre = db.query(CierreAcademicoPeriodo.estado).filter_by(periodo_id=actual.id).scalar()
+    inicio_busqueda = hoy
+    dias_busqueda = 0
+    if cierre == "CERRADO":
+        estado_proxima_clase = "PERIODO_CERRADO"
+    elif cargas_proyectables:
+        inicio_lectivo, fin_lectivo = limites_proyeccion_lectiva(db, actual.id)
+        estado_proxima_clase = "SIN_LIMITE_OFICIAL"
+        if fin_lectivo and (inicio_lectivo is None or inicio_lectivo <= fin_lectivo):
+            inicio_busqueda = max(hoy, inicio_lectivo or hoy)
+            bloque, _, anio = _normalizar_periodo(actual.clave).rpartition("-")
+            meses = {"ENE-ABR": (1, 4), "MAY-AGO": (5, 8), "SEP-DIC": (9, 12)}
+            if bloque in meses and anio.isdecimal() and 1 <= int(anio) <= 9999:
+                mes_inicio, mes_fin = meses[bloque]
+                anio = int(anio)
+                inicio_busqueda = max(inicio_busqueda, datetime.date(anio, mes_inicio, 1))
+                fin_cuatrimestre = datetime.date(anio, mes_fin, calendar.monthrange(anio, mes_fin)[1])
+                fin_lectivo = min(fin_lectivo, fin_cuatrimestre)
+            fin_busqueda = min(fin_lectivo, hoy + datetime.timedelta(days=183))
+            dias_busqueda = (fin_busqueda - inicio_busqueda).days + 1
+            estado_proxima_clase = "SIN_CLASES_RESTANTES" if fin_busqueda == fin_lectivo else "SIN_CLASES_EN_HORIZONTE"
+
+    for desplazamiento in range(dias_busqueda):
+        fecha_candidata = inicio_busqueda + datetime.timedelta(days=desplazamiento)
         candidatas = []
-        for carga in cargas:
-            if carga.tipo_actividad not in {"CLASE", "TUTORIA"}:
-                continue
+        for carga in cargas_proyectables:
             if carga.dia_semana != fecha_candidata.weekday():
                 continue
             estado_candidata = estado_fecha_academica(db, carga.periodo_id, fecha_candidata)
@@ -3487,6 +3512,7 @@ def dashboard_docente(
             candidatas.append((inicio_candidata, carga))
         if candidatas:
             inicio_candidata, carga_candidata = min(candidatas, key=lambda item: item[0])
+            estado_proxima_clase = "PROGRAMADA"
             proxima_clase = {
                 "carga_id": carga_candidata.id,
                 "tipo_actividad": carga_candidata.tipo_actividad,
@@ -3543,6 +3569,7 @@ def dashboard_docente(
         "asistencias_pendientes": pendientes_asistencia_detalle,
         "calendario_hoy": calendario_hoy,
         "proxima_clase": proxima_clase,
+        "estado_proxima_clase": estado_proxima_clase,
         "grupos": grupos,
         "alumnos_prioritarios": alumnos_prioritarios[:8],
     }
