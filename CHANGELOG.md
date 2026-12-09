@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Clases pendientes de asignaciones anteriores — 2026-12-09
+
+Se aclaró qué clases requieren atención y cómo se relacionan con sus asignaciones anteriores y sustitutas. Los totales por docente permanecen visibles con el detalle contraído. La interfaz explica el motivo de espera y la primera fecha posible cuando existe un plazo. La resolución y su vista previa siguen sujetas a los controles del servidor.
+
+Pasaron 21 pruebas de frontend, cinco pruebas del cierre de transición y la compilación Vite. Nivel 1 por presentación. Candidata local pendiente de revisión y autorización de publicación.
+
+---
+
 ## [Preparado] — Prevención de altas ordinarias fuera del tramo lectivo — 2026-12-09
 
 Inicio ordinario, captura extemporánea, declaración ordinaria sin registro previo y alta por sincronización comparten el límite de calendario publicado. La jornada y las opciones de captura muestran únicamente acciones ordinarias compatibles. Los casos sin límites oficiales conservan las validaciones vigentes y muestran una advertencia. Se mantienen las rutas para registros existentes, reposiciones y regularización autorizada de fechas lectivas.

@@ -317,6 +317,24 @@ function IndicadoresCierre({ cierre, mostrarAvance, historicas }) {
   </div>;
 }
 
+function avisoResolucionHistorica(cierre) {
+  if (cierre.permite_cierre_administrativo) {
+    return 'División ya puede revisar y resolver las clases pendientes de cada docente.';
+  }
+  if (cierre.estado === 'CERRADO') {
+    return 'El cuatrimestre ya está cerrado. Las resoluciones se conservan en el historial.';
+  }
+  if (cierre.estado === 'CONFIRMACION' && cierre.confirmacion_fin) {
+    // Fecha informativa. Solo el servidor determina si se puede resolver.
+    const fecha = new Date(cierre.confirmacion_fin + 'T12:00:00Z');
+    fecha.setUTCDate(fecha.getUTCDate() + 1);
+    const desde = fecha.toLocaleDateString('es-MX', { dateStyle: 'long', timeZone: 'UTC' });
+    return 'División puede revisar las clases ahora. Podrá resolverlas desde el ' + desde
+      + ' si se mantiene el plazo de confirmación docente.';
+  }
+  return 'División puede revisar las clases ahora y resolverlas cuando termine el plazo de confirmación docente. Todavía no hay una fecha definida.';
+}
+
 function OperacionesHistoricas({ cierre, abrirAdministrativo }) {
   const porDocente = new Map();
   for (const fila of cierre.operaciones_historicas || []) {
@@ -324,32 +342,61 @@ function OperacionesHistoricas({ cierre, abrirAdministrativo }) {
     porDocente.get(fila.docente_id).push(fila);
   }
   if (!porDocente.size) return null;
-  const pendientes = (cierre.operaciones_historicas || []).flatMap(fila => fila.sesiones)
+  const contarPendientes = filas => filas.flatMap(fila => fila.sesiones)
     .filter(sesion => ['ABIERTA', 'CORRECCION'].includes(sesion.estado)).length;
-  return <details className={`${superficieCierre} px-3 py-2`}>
-    <summary className={`cursor-pointer rounded text-sm ${focoCierre}`}>
-      <strong>Excepciones históricas</strong>
-      <span className={`ml-2 ${textoSecundario}`}>{pendientes} {pendientes === 1 ? 'operación pendiente' : 'operaciones pendientes'} · {porDocente.size} {porDocente.size === 1 ? 'docente' : 'docentes'}</span>
+  const pendientesDocentes = [...porDocente.values()].map(filas => contarPendientes(filas));
+  const pendientes = pendientesDocentes.reduce((total, cantidad) => total + cantidad, 0);
+  const docentes = pendientesDocentes.filter(cantidad => cantidad > 0).length;
+  const asignaciones = new Set(cierre.operaciones_historicas.filter(fila => contarPendientes([fila])).map(fila => fila.carga_id)).size;
+  const textoPendientes = cantidad => cantidad + (cantidad === 1 ? ' clase pendiente' : ' clases pendientes');
+  return <details className={superficieCierre + ' px-3 py-2'}>
+    <summary className={'cursor-pointer rounded text-sm ' + focoCierre}>
+      <strong>Clases pendientes de asignaciones anteriores</strong>
+      <span className={'ml-2 ' + textoSecundario}>
+        {textoPendientes(pendientes)} · {docentes} {docentes === 1 ? 'docente' : 'docentes'} · {asignaciones} {asignaciones === 1 ? 'asignación anterior' : 'asignaciones anteriores'}
+      </span>
     </summary>
-    <p className={`mt-2 text-xs ${textoSecundario}`}>Operaciones en cargas retiradas o inactivas. Se consultan por separado del avance del padrón.</p>
+    <p className={'mt-2 text-sm ' + textoSecundario}>Durante el cuatrimestre, algunas asignaciones docentes cambiaron o dejaron de estar activas. Quedaron clases abiertas o en corrección que División debe revisar para concluir el cierre académico.</p>
+    {(cierre.puede_administrar || cierre.permite_cierre_administrativo) && <p id="aviso-resolucion-historica" className={'mt-2 rounded-lg px-3 py-2 text-sm ' + (cierre.permite_cierre_administrativo ? 'bg-emerald-500/10 ' + textoSecundario : 'bg-amber-500/10 text-amber-300 [.theme-day_&]:text-amber-900')}>
+      {cierre.permite_cierre_administrativo && pendientes === 0 ? 'No quedan clases pendientes en estas asignaciones.' : avisoResolucionHistorica(cierre)}
+    </p>}
+    <details className="my-2 text-sm">
+      <summary className={'cursor-pointer rounded font-medium ' + focoCierre}>¿Por qué aparecen estas clases?</summary>
+      <p className={'mt-1 ' + textoSecundario}>La clase sigue vinculada a la asignación anterior, aunque exista otra que la sustituyó. División debe revisar las fechas y registrar el motivo si decide resolverlas. La resolución administrativa conserva el registro original y no acredita que la clase haya sido impartida.</p>
+    </details>
     {[...porDocente].map(([docente, filas]) => {
       const elegibles = filas.filter(fila => fila.sesiones.some(sesion => sesion.estado !== 'RESUELTA_ADMINISTRATIVA') && !fila.cierre_administrativo);
       return <details key={docente} className="mt-2 border-t border-[var(--surface-border)] py-2">
-        <summary className={`cursor-pointer rounded font-medium ${focoCierre}`}>{filas[0].docente}</summary>
+        <summary className={'cursor-pointer rounded font-medium ' + focoCierre}>
+          {filas[0].docente} <span className={'ml-1 text-sm ' + textoSecundario}>· {textoPendientes(contarPendientes(filas))}</span>
+        </summary>
         <ul className="my-2 space-y-2 text-sm">
-          {filas.map(fila => <li key={fila.carga_id}>
-            <p className="font-medium">{fila.materia}{fila.grupo ? ` · ${fila.grupo}` : ''}</p>
-            <p className={textoSecundario}>{agendaCarga(fila)} · Carga original #{fila.carga_id}</p>
-            <p>{fila.sucesora ? `Sucesora #${fila.sucesora.id} · ${fila.sucesora.materia} · ${agendaCarga(fila.sucesora)}` : 'Sin sucesora activa identificada'}</p>
-            {fila.sesiones.map(sesion => <p key={sesion.id}>
-              <time dateTime={sesion.fecha}>{new Date(sesion.fecha + 'T12:00:00').toLocaleDateString('es-MX', { dateStyle: 'long' })}</time>
-              {' · '}{sesion.estado === 'RESUELTA_ADMINISTRATIVA' ? 'Resuelta administrativamente' : sesion.estado === 'ABIERTA' ? 'Abierta' : 'En corrección'}
-            </p>)}
+          {filas.map(fila => <li key={fila.carga_id} className="rounded-xl border border-[var(--surface-border)] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <p className="font-semibold">{fila.materia}{fila.grupo ? ' · ' + fila.grupo : ''}</p>
+              <span className={'rounded-full bg-slate-500/10 px-2 py-0.5 text-xs font-medium ' + textoSecundario}>Asignación anterior #{fila.carga_id}</span>
+            </div>
+            <p className={textoSecundario}>{agendaCarga(fila)}</p>
+            <p className={'mt-2 text-xs ' + textoSecundario}>
+              {fila.sucesora ? <>Asignación que la sustituyó #{fila.sucesora.id} · {fila.sucesora.materia}{agendaCarga(fila.sucesora) && ' · ' + agendaCarga(fila.sucesora)}</>
+                : 'No se identificó una asignación activa que la sustituyera.'}
+            </p>
+            <ul className="mt-2 divide-y divide-[var(--surface-border)] border-t border-[var(--surface-border)]">
+              {fila.sesiones.map(sesion => <li key={sesion.id} className="flex flex-wrap items-center justify-between gap-1 py-1.5">
+                <time dateTime={sesion.fecha}>{formatearFechaCierre(sesion.fecha)}</time>
+                <span className={'rounded-full px-2 py-0.5 text-xs font-medium ' + (sesion.estado === 'RESUELTA_ADMINISTRATIVA'
+                  ? 'bg-slate-500/10 ' + textoSecundario : 'bg-amber-500/15 text-amber-300 [.theme-day_&]:text-amber-900')}>
+                  {sesion.estado === 'RESUELTA_ADMINISTRATIVA' ? 'Resuelta administrativamente' : sesion.estado === 'ABIERTA' ? 'Abierta' : 'En corrección'}
+                </span>
+              </li>)}
+            </ul>
           </li>)}
         </ul>
-        {cierre.permite_cierre_administrativo && elegibles.length > 0 && <button type="button"
-          className={`rounded-lg border border-slate-500/40 px-3 py-2 text-sm font-semibold ${focoCierre}`}
-          onClick={() => abrirAdministrativo(elegibles)}>Resolver operaciones históricas</button>}
+        {(cierre.permite_cierre_administrativo || (cierre.puede_administrar && cierre.estado !== 'CERRADO')) && elegibles.length > 0 && <button type="button"
+          disabled={!cierre.permite_cierre_administrativo}
+          aria-describedby="aviso-resolucion-historica"
+          className={'w-full rounded-lg border border-[var(--surface-border)] px-3 py-2 text-sm font-semibold enabled:bg-emerald-700 enabled:text-white disabled:cursor-not-allowed disabled:border-dashed disabled:opacity-70 sm:w-auto ' + focoCierre}
+          onClick={() => abrirAdministrativo(elegibles)}>Resolver clases pendientes</button>}
       </details>;
     })}
   </details>;
@@ -856,7 +903,7 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
         <form role="dialog" aria-modal="true" aria-labelledby="titulo-resolucion" onSubmit={guardarModalCierre}
           className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 shadow-xl [.theme-day_&]:border-slate-200 [.theme-day_&]:bg-white [.theme-day_&]:text-slate-900">
           <header className="space-y-2 px-4 pb-3 pt-4 sm:px-6">
-            <h2 id="titulo-resolucion" className="text-lg font-semibold">{modalCierre.historicas ? 'Resolver operaciones históricas' : 'Resolver cargas administrativamente'}</h2>
+            <h2 id="titulo-resolucion" className="text-lg font-semibold">{modalCierre.historicas ? 'Resolver clases pendientes' : 'Resolver cargas administrativamente'}</h2>
             <p className="text-sm">{modalCierre.cargas[0].docente} · {cierre.periodo}</p>
             <ol aria-label="Progreso" className="flex flex-wrap gap-2 text-xs font-semibold">
               {['Selección', 'Confirmación'].map((paso, indice) => {
@@ -886,7 +933,7 @@ function CalendarioAdministracion({ periodo, actualizarPeriodo }) {
                 })}
               </ul>
               <div className="rounded-lg bg-slate-500/10 p-3 text-sm"><h3 className="font-semibold">Motivo registrado</h3><p className="whitespace-pre-wrap break-words">{formCierre.motivo.trim()}</p></div>
-              <p className="text-sm">{modalCierre.historicas ? 'Se resolverán las clases activas enumeradas. Las cargas permanecen inactivas.' : 'Se resolverán las cargas y las clases activas enumeradas.'} Se conservan los faltantes, las asistencias y la bitácora. La resolución no acredita impartición ni elimina bloqueos de laboratorio.</p>
+              <p className="text-sm">{modalCierre.historicas ? 'Se resolverán administrativamente las clases enumeradas. Las asignaciones anteriores siguen inactivas. Esta resolución no acredita que las clases hayan sido impartidas.' : 'Se resolverán las cargas y las clases activas enumeradas. La resolución no acredita impartición.'} Se conservan los faltantes, las asistencias y la bitácora. Los bloqueos de laboratorio se atienden por separado.</p>
             </> : <>
               <fieldset disabled={guardando} className="space-y-2 text-sm">
                 <legend className="mb-2 font-semibold">Cargas elegibles</legend>

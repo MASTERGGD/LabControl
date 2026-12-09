@@ -2,7 +2,13 @@
 
 Este archivo y `CHANGELOG.md` conservan el contexto del proyecto junto al código. No dependen del historial de un chat ni de un equipo concreto. Solo quedan protegidos frente a la pérdida del equipo cuando sus commits se suben al repositorio remoto.
 
-## Versión estable verificada · 9 de diciembre de 2026
+## Clases pendientes de asignaciones anteriores · Candidata local
+
+La rama codex/clases-asignaciones-anteriores parte de 750ce5e208eaaac940e68b157cfd4194c487f0d3, SHA estable comprobado en GitHub y ambos servicios de Railway. El tablero de División utiliza el lenguaje aprobado y conserva la trazabilidad de la asignación anterior. La fecha informativa se deriva de la ventana configurada. La disponibilidad efectiva se rige por la respuesta del servidor.
+
+Se verificaron los estados de disponibilidad, los temas claro y oscuro, la vista móvil y el flujo de vista previa y confirmación individual y por lote. Incremento de Nivel 1 pendiente de revisión de capturas y autorización. La reversión de código al SHA base usa el mismo esquema.
+
+## Antecedente · Publicación de Próxima clase lectiva
 
 - GitHub codex/demo-railway y ambos servicios en Railway: eddfad31fdef731dd163f5930178bd0d2c155775. Candidata de Inicio docente publicada. Portada, salud y base de datos respondieron HTTP 200.
 - Respaldo Nivel 2 reutilizado: CierreAcademico-20261208-205043, con antigüedad de 10,14 horas antes de publicar, huellas verificadas y restauración aislada acreditada. Reversión de código a 516b552030accb007530f6bb6a64e50f660f5440.
