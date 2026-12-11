@@ -107,3 +107,36 @@ test('aborta toda la actualización si cambia el alcance durante la transacción
   expect(await getOfflineSnapshot('paquete-docente:42')).toMatchObject(copia);
   expect(await getOfflineSnapshot('clase:42:92')).toBeNull();
 });
+
+
+test('two flushes share the origin lock and reread the queue before sending', async () => {
+  const item = await enqueueOfflineOperation({ ownerId: 42, method: 'patch', url: '/docencia/clases/91/asistencia/131', data: { estado: 'FALTA' } });
+  sessionStorage.setItem('token', 'sesion-sintetica');
+  let tail = Promise.resolve();
+  const request = jest.fn((name, callback) => {
+    const turn = tail.then(callback);
+    tail = turn.catch(() => {});
+    return turn;
+  });
+  const saved = Object.getOwnPropertyDescriptor(navigator, 'locks');
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+  let accept;
+  let sent;
+  const entered = new Promise(resolve => { sent = resolve; });
+  const api = { request: jest.fn(() => { sent(); return new Promise(resolve => { accept = resolve; }); }) };
+  try {
+    const first = flushOfflineQueue(api, 42);
+    const second = flushOfflineQueue(api, 42);
+    await entered;
+    expect((await listOfflineOperations(42))[0].id).toBe(item.id);
+    accept();
+    expect((await Promise.all([first, second])).map(result => result.synced)).toEqual([1, 0]);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(api.request).toHaveBeenCalledTimes(1);
+    expect(await listOfflineOperations(42)).toEqual([]);
+  } finally {
+    sessionStorage.removeItem('token');
+    if (saved) Object.defineProperty(navigator, 'locks', saved);
+    else delete navigator.locks;
+  }
+});

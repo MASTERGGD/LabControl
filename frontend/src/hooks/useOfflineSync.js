@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api from './useApi';
-import { flushOfflineQueue, readOfflineQueue, OFFLINE_EVENT } from '../utils/offlineStore';
+import { flushOfflineQueue, readOfflineQueue, subscribeOfflineChanges } from '../utils/offlineStore';
 
 export default function useOfflineSync(enabled = true) {
   const ownerId = (() => { try { return JSON.parse(sessionStorage.getItem('usuario') || '{}').id; } catch { return null; } })();
@@ -53,13 +53,13 @@ export default function useOfflineSync(enabled = true) {
     };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
-    window.addEventListener(OFFLINE_EVENT, refresh);
+    const unsubscribe = subscribeOfflineChanges(refresh);
     refresh();
     if (navigator.onLine) sync();
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
-      window.removeEventListener(OFFLINE_EVENT, refresh);
+      unsubscribe();
       window.clearTimeout(reconnectTimer);
       window.clearTimeout(retryTimerRef.current);
     };

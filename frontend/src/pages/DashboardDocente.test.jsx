@@ -17,7 +17,7 @@ jest.mock('../hooks/useApi', () => ({ get: jest.fn(), post: jest.fn() }));
 jest.mock('../utils/abrirClaseDocente', () => ({ abrirClaseDocente: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../utils/offlineAccess', () => ({ configureOfflineAccess: jest.fn(), getOfflineAccessInfo: jest.fn(), unlockOfflineAccess: jest.fn() }));
 jest.mock('../utils/offlineCrypto', () => ({ offlineDataOwner: jest.fn() }));
-jest.mock('../utils/offlineStore', () => ({ getOfflineSnapshot: jest.fn().mockResolvedValue(null), saveOfflineSnapshot: jest.fn(), saveOfflinePackage: jest.fn(), readOfflineQueue: jest.fn().mockResolvedValue([]), listOfflineSnapshots: jest.fn().mockResolvedValue([]), countPendingOfflineClasses: jest.fn().mockReturnValue(0), OFFLINE_EVENT: 'siga:offline-change' }));
+jest.mock('../utils/offlineStore', () => ({ getOfflineSnapshot: jest.fn().mockResolvedValue(null), saveOfflineSnapshot: jest.fn(), saveOfflinePackage: jest.fn(), readOfflineQueue: jest.fn().mockResolvedValue([]), listOfflineSnapshots: jest.fn().mockResolvedValue([]), countPendingOfflineClasses: jest.fn().mockReturnValue(0), subscribeOfflineChanges: () => () => {}, OFFLINE_EVENT: 'siga:offline-change' }));
 
 let host, root;
 const bloque = { id: 12, hora_inicio: '10:15', hora_fin: '12:00', calendario: { requiere_asistencia: true, permite_iniciar_clase: true } };

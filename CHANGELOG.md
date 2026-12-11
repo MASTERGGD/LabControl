@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Coordinación de sincronización offline entre pestañas — 2026-12-11
+
+Dos pestañas del mismo perfil podían leer la misma captura y enviarla en paralelo. La primera confirmaba el cierre y la segunda podía volver a guardar la operación como un conflicto. El cliente coordina el envío por docente y origen mediante Web Locks cuando está disponible, vuelve a leer la cola después de obtener el bloqueo y avisa a las demás pestañas al cambiar el almacenamiento. No cambia los contratos del backend, el formato cifrado ni IndexedDB.
+
+En Chromium con PostgreSQL 18.7 QA, las dos pestañas solicitaron sincronizar una misma captura. La cola conservó su identificador mientras el envío estaba pendiente. Se verificaron un envío, un cierre y una falta. En el caso con seguimiento se comprobó también un reporte y una notificación de tutoría. Pasaron 310 pruebas de frontend y la compilación Vite. La instalación PWA independiente y los requisitos operativos Nivel 3 se registran en la evidencia de validación. Candidata local sin publicación.
+
+---
+
 ## [Preparado] — Integridad de la preparación offline docente — 2026-12-11
 
 El panel docente podía requerir una copia cifrada antes de configurar el primer PIN y mostrar el paquete recibido como si estuviera guardado. También podía mostrar una cola bloqueada como vacía. La candidata inicializa o recupera la clave, verifica la copia en una transacción local y confirma después el dispositivo autorizado. Conserva las clases con capturas pendientes, las operaciones y sus identificadores. Al reintentar una preparación incompleta usa el PIN vigente.

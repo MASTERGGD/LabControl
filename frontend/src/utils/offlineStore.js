@@ -34,7 +34,22 @@ const transact = async (storeName, mode, action, additionalStores = []) => {
   }).finally(() => db.close());
 };
 
-const notify = () => window.dispatchEvent(new CustomEvent(OFFLINE_EVENT));
+const notify = () => {
+  window.dispatchEvent(new CustomEvent(OFFLINE_EVENT));
+  try {
+    localStorage.setItem(OFFLINE_EVENT, uuid());
+  } catch { /* Local notifications still work when storage is unavailable. */ }
+};
+
+export function subscribeOfflineChanges(refresh) {
+  const onStorage = event => { if (event.key === OFFLINE_EVENT) refresh(); };
+  window.addEventListener(OFFLINE_EVENT, refresh);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(OFFLINE_EVENT, refresh);
+    window.removeEventListener('storage', onStorage);
+  };
+}
 const uuid = () => crypto?.randomUUID?.() || `offline-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 export async function saveOfflineSnapshot(key, data) {
@@ -175,6 +190,17 @@ export async function discardOfflineOperation(id) {
 }
 
 export async function flushOfflineQueue(api, ownerId) {
+  const token = sessionStorage.getItem('token');
+  const sync = async () => {
+    if (token !== sessionStorage.getItem('token')) return { synced: 0, conflicts: 0, pending: (await listOfflineOperations(ownerId)).length };
+    return sendOfflineOperations(api, ownerId);
+  };
+  if (!navigator.locks || !navigator.onLine || !token || ownerId == null) return sync();
+  // IndexedDB is shared by all tabs in this origin. Read the queue after acquiring the lock.
+  return navigator.locks.request('siga-offline-sync:' + ownerId, sync);
+}
+
+async function sendOfflineOperations(api, ownerId) {
   if (!navigator.onLine || !sessionStorage.getItem('token') || ownerId == null) return { synced: 0, conflicts: 0, pending: (await listOfflineOperations(ownerId)).length };
   const operations = await listOfflineOperations(ownerId);
   let synced = 0;

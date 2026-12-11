@@ -12,7 +12,7 @@ import { getApiErrorMessage } from '../utils/apiError';
 import { abreviarCarrera } from '../utils/resumenConsultaHorario';
 import { formatNombre } from '../utils/presentacion';
 import { MEXICO_TIME_ZONE, todayISOInMexico } from '../utils/timezone';
-import { countPendingOfflineClasses, getOfflineSnapshot, listOfflineSnapshots, readOfflineQueue, saveOfflinePackage, OFFLINE_EVENT, retryOfflineOperation, saveOfflineSnapshot } from '../utils/offlineStore';
+import { countPendingOfflineClasses, getOfflineSnapshot, listOfflineSnapshots, readOfflineQueue, saveOfflinePackage, OFFLINE_EVENT, subscribeOfflineChanges, retryOfflineOperation, saveOfflineSnapshot } from '../utils/offlineStore';
 import { configureOfflineAccess, getOfflineAccessInfo, unlockOfflineAccess } from '../utils/offlineAccess';
 import { offlineDataOwner } from '../utils/offlineCrypto';
 import { getOfflineDeviceId, getOfflineDeviceName } from '../utils/offlineDevice';
@@ -286,10 +286,10 @@ export default function DashboardDocente() {
       if (activo) setColaConsultada({ alcance: alcanceActual, items });
     }).catch(() => { if (activo) setColaConsultada(null); });
     actualizarCapturas();
-    window.addEventListener(OFFLINE_EVENT, actualizarCapturas);
+    const unsubscribe = subscribeOfflineChanges(actualizarCapturas);
     return () => {
       activo = false;
-      window.removeEventListener(OFFLINE_EVENT, actualizarCapturas);
+      unsubscribe();
     };
   }, [alcanceActual, usuario?.id]);
 
