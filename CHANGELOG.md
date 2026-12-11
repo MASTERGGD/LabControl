@@ -4,6 +4,14 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Integridad de la preparación offline docente — 2026-12-11
+
+El panel docente podía requerir una copia cifrada antes de configurar el primer PIN y mostrar el paquete recibido como si estuviera guardado. También podía mostrar una cola bloqueada como vacía. La candidata inicializa o recupera la clave, verifica la copia en una transacción local y confirma después el dispositivo autorizado. Conserva las clases con capturas pendientes, las operaciones y sus identificadores. Al reintentar una preparación incompleta usa el PIN vigente.
+
+Nivel 3. Se ejecutaron las regresiones de frontend y la compilación Vite, pruebas sintéticas de almacenamiento y la preparación y reapertura offline en Chromium contra PostgreSQL aislado. Tres pruebas de docencia fallaron también en el SHA base. La conciliación extendida, la instalación PWA y las pruebas de concurrencia deben revisarse con el informe de QA antes de decidir una publicación. Sin cambios de esquema, API ni configuración productiva. Candidata local sin publicación.
+
+---
+
 ## [Preparado] — Clases pendientes de asignaciones anteriores — 2026-12-09
 
 Se aclaró qué clases requieren atención y cómo se relacionan con sus asignaciones anteriores y sustitutas. Los totales por docente permanecen visibles con el detalle contraído. La interfaz explica el motivo de espera y la primera fecha posible cuando existe un plazo. La resolución y su vista previa siguen sujetas a los controles del servidor.

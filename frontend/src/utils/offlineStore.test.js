@@ -1,7 +1,7 @@
 import { indexedDB } from 'fake-indexeddb';
 import { configureOfflineAccess, unlockOfflineAccess } from './offlineAccess';
 import { lockOfflineData } from './offlineCrypto';
-import { saveOfflineSnapshot, getOfflineSnapshot, enqueueOfflineOperation, listOfflineOperations, flushOfflineQueue } from './offlineStore';
+import { saveOfflineSnapshot, getOfflineSnapshot, enqueueOfflineOperation, listOfflineOperations, flushOfflineQueue, readOfflineQueue, saveOfflinePackage } from './offlineStore';
 
 const { webcrypto } = require('crypto');
 const v8 = require('v8');
@@ -82,4 +82,28 @@ test('conserva la captura completa si el servidor rechaza una fecha fuera del tr
   } finally {
     sessionStorage.removeItem('token');
   }
+});
+
+test('confirma una copia cifrada y conserva las clases con capturas pendientes', async () => {
+  const paquete = { operacion: { periodo: { id: 7 } }, clases: { 91: { id: 91, tema: 'Servidor' } } };
+  await saveOfflineSnapshot('clase:42:91', { clase: { id: 91, tema: 'Local' } });
+  const captura = await enqueueOfflineOperation({ ownerId: 42, kind: 'ATTENDANCE', data: { estado: 'FALTA' } });
+  const copia = await saveOfflinePackage(42, paquete, () => true);
+  expect(await getOfflineSnapshot('paquete-docente:42')).toMatchObject(copia);
+  expect((await getOfflineSnapshot('clase:42:91')).data.clase.tema).toBe('Local');
+  expect(await rawRows('snapshots')).toEqual(expect.arrayContaining([expect.objectContaining({ key: 'paquete-docente:42', version: 2, ownerId: '42', ciphertext: expect.any(String) })]));
+  lockOfflineData();
+  expect(await readOfflineQueue(42)).toBeNull();
+  await unlockOfflineAccess('123456');
+  expect(await readOfflineQueue(42)).toEqual([captura]);
+});
+
+test('aborta toda la actualización si cambia el alcance durante la transacción', async () => {
+  const paquete = { operacion: { periodo: { id: 7 } }, clases: { 91: { id: 91 } } };
+  const copia = await saveOfflinePackage(42, paquete, () => true);
+  let verificaciones = 0;
+  const otro = { operacion: { periodo: { id: 8 } }, clases: { 92: { id: 92 } } };
+  await expect(saveOfflinePackage(42, otro, () => ++verificaciones < 4)).rejects.toThrow();
+  expect(await getOfflineSnapshot('paquete-docente:42')).toMatchObject(copia);
+  expect(await getOfflineSnapshot('clase:42:92')).toBeNull();
 });

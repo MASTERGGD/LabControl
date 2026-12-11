@@ -51,7 +51,7 @@ test('permite entrar durante siete días y vence exactamente al completar la sem
 test('renovar inicia otra semana y reemplaza el PIN anterior', async () => {
   await configureOfflineAccess('123456', docente, periodo);
   jest.advanceTimersByTime(7 * 24 * 60 * 60 * 1000);
-  await configureOfflineAccess('654321', docente, periodo);
+  await configureOfflineAccess('654321', docente, periodo, '123456');
   expect(getOfflineAccessInfo().expiresAt).toBe(Date.now() + 7 * 24 * 60 * 60 * 1000);
   await expect(unlockOfflineAccess('123456')).rejects.toThrow('PIN incorrecto');
   await expect(unlockOfflineAccess('654321')).resolves.toHaveProperty('usuario.id', 42);

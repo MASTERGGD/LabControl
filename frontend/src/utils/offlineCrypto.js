@@ -3,10 +3,12 @@ let rawKey = null;
 let dataKey = null;
 let owner = null;
 let expiration = 0;
+let lockVersion = 0;
 const b64 = bytes => btoa(String.fromCharCode(...bytes));
 const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 
 export function lockOfflineData() {
+  lockVersion += 1;
   rawKey?.fill(0);
   rawKey = null;
   dataKey = null;
@@ -15,14 +17,21 @@ export function lockOfflineData() {
 }
 
 export function offlineDataOwner() {
-  if (Date.now() >= expiration) lockOfflineData();
+  if (owner !== null && Date.now() >= expiration) lockOfflineData();
   return owner;
 }
 
-export async function activateOfflineData(secret, ownerId, expiresAt) {
+export async function activateOfflineData(secret, ownerId, expiresAt, canContinue = () => true) {
+  const version = lockVersion;
+  const raw = bytes(secret);
+  const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  if (version !== lockVersion || !canContinue()) {
+    raw.fill(0);
+    throw new Error('Vuelve a desbloquear la información de este dispositivo.');
+  }
   lockOfflineData();
-  rawKey = bytes(secret);
-  dataKey = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  rawKey = raw;
+  dataKey = key;
   owner = String(ownerId);
   expiration = expiresAt;
 }

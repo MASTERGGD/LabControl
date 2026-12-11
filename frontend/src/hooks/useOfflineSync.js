@@ -1,18 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api from './useApi';
-import { flushOfflineQueue, listOfflineOperations, OFFLINE_EVENT } from '../utils/offlineStore';
+import { flushOfflineQueue, readOfflineQueue, OFFLINE_EVENT } from '../utils/offlineStore';
 
 export default function useOfflineSync(enabled = true) {
   const ownerId = (() => { try { return JSON.parse(sessionStorage.getItem('usuario') || '{}').id; } catch { return null; } })();
   const authenticated = Boolean(sessionStorage.getItem('token'));
   const [online, setOnline] = useState(navigator.onLine);
-  const [operations, setOperations] = useState([]);
+  const [queue, setQueue] = useState(null);
+  const consulta = useRef(0);
+  const queueVerified = queue?.ownerId === ownerId && queue?.items != null;
+  const operations = queueVerified ? queue.items : [];
   const [syncing, setSyncing] = useState(false);
   const syncingRef = useRef(false);
   const retryTimerRef = useRef(null);
   const retryDelayRef = useRef(10000);
 
-  const refresh = useCallback(() => listOfflineOperations(ownerId).then(setOperations).catch(() => setOperations([])), [ownerId]);
+  const refresh = useCallback(async () => {
+    const check = ++consulta.current;
+    const items = await readOfflineQueue(ownerId).catch(() => null);
+    if (check === consulta.current) setQueue({ ownerId, items });
+  }, [ownerId]);
   const sync = useCallback(async () => {
     if (!enabled || !navigator.onLine || !authenticated || syncingRef.current) return;
     syncingRef.current = true;

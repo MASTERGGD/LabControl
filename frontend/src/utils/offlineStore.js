@@ -21,15 +21,16 @@ const openDb = () => new Promise((resolve, reject) => {
   request.onerror = () => reject(request.error);
 });
 
-const transact = async (storeName, mode, action) => {
+const transact = async (storeName, mode, action, additionalStores = []) => {
   const db = await openDb();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, mode);
+    const tx = db.transaction([storeName, ...additionalStores], mode);
     const store = tx.objectStore(storeName);
     let result;
     try { result = action(store); } catch (error) { reject(error); return; }
     tx.oncomplete = () => resolve(result?.result);
-    tx.onerror = () => reject(tx.error);
+
+    tx.onabort = () => reject(tx.error || new Error('No se completó la escritura local.'));
   }).finally(() => db.close());
 };
 
@@ -41,6 +42,64 @@ export async function saveOfflineSnapshot(key, data) {
   const encrypted = await sealOfflineData(record, `snapshot:${key}`);
   await transact(SNAPSHOTS, 'readwrite', store => store.put({ key, ...encrypted }));
   notify();
+}
+
+// Verify the encrypted records before replacing the last committed set.
+export async function saveOfflinePackage(ownerId, paquete, canWrite) {
+  const owner = String(ownerId);
+  const key = 'paquete-docente:' + owner;
+  const savedAt = new Date().toISOString();
+  const records = [{ key, data: paquete, savedAt }, ...Object.entries(paquete.clases || {}).map(([id, clase]) => ({
+    key: 'clase:' + owner + ':' + id,
+    data: { clase, contextos: {} },
+    savedAt,
+  }))];
+  const assertOwner = () => {
+    if (!canWrite() || offlineDataOwner() !== owner) throw new Error('Vuelve a desbloquear la información de este dispositivo.');
+  };
+  assertOwner();
+  const rows = await Promise.all(records.map(async record => {
+    const context = 'snapshot:' + record.key;
+    const envelope = await sealOfflineData(record, context);
+    const decoded = await openOfflineData(envelope, context);
+    if (envelope.ownerId !== owner || JSON.stringify(decoded) !== JSON.stringify(record)) {
+      throw new Error('No se pudo verificar la copia local.');
+    }
+    return { key: record.key, ...envelope };
+  }));
+  await transact(SNAPSHOTS, 'readwrite', store => {
+    assertOwner();
+    const tx = store.transaction;
+    const queued = tx.objectStore(QUEUE).getAll();
+    queued.onsuccess = () => {
+      const hasCaptures = queued.result.some(item => String(item.ownerId) === owner);
+      rows.forEach(row => {
+        const previous = store.get(row.key);
+        previous.onsuccess = () => {
+          if (!canWrite() || offlineDataOwner() !== owner) {
+            tx.abort();
+            return;
+          }
+          // A server refresh must not overwrite a local class with queued changes.
+          if (row.key !== key && hasCaptures && previous.result) return;
+          store.put(row);
+          const check = store.get(row.key);
+          check.onsuccess = () => {
+            if (!canWrite() || offlineDataOwner() !== owner || check.result?.ciphertext !== row.ciphertext) tx.abort();
+          };
+        };
+      });
+    };
+  }, [QUEUE]);
+  return { savedAt, data: paquete };
+}
+
+// A locked or unreadable queue is distinct from a readable empty queue.
+export async function readOfflineQueue(ownerId) {
+  const owner = String(ownerId);
+  if (offlineDataOwner() !== owner) return null;
+  const operations = await listOfflineOperations(owner);
+  return offlineDataOwner() === owner ? operations : null;
 }
 
 export async function getOfflineSnapshot(key) {

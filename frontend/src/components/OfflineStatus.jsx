@@ -18,14 +18,14 @@ export const conflictoPorDispositivoTransferido = item => /cambió su dispositiv
 const detalleClase = (item, contextoResuelto) => item.context || contextoResuelto || {};
 
 export default function OfflineStatus({ enabled }) {
-  const { online, pending, conflicts, syncing, sync, operations } = useOfflineSync(enabled);
+  const { online, pending, conflicts, syncing, sync, operations, queueVerified = true } = useOfflineSync(enabled);
   const [abierto, setAbierto] = useState(false);
   const [contextosResueltos, setContextosResueltos] = useState({});
   const canSync = online && Boolean(sessionStorage.getItem('token'));
   const urgentes = useMemo(() => operations.filter(item => getOfflineOperationTiming(item).edadDias >= 5).length, [operations]);
   const cantidad = countPendingOfflineClasses(operations);
   const cantidadConflictos = countPendingOfflineClasses(operations.filter(item => item.status === 'CONFLICT'));
-  const label = syncing ? 'Sincronizando…' : conflicts ? `${cantidadConflictos} clase${cantidadConflictos === 1 ? '' : 's'} requiere${cantidadConflictos === 1 ? '' : 'n'} revisión` : !online ? `${cantidad} clase${cantidad === 1 ? '' : 's'} local${cantidad === 1 ? '' : 'es'}` : `${cantidad} clase${cantidad === 1 ? '' : 's'} pendiente${cantidad === 1 ? '' : 's'}`;
+  const label = syncing ? 'Sincronizando…' : !queueVerified ? 'Capturas pendientes de verificar' : conflicts ? `${cantidadConflictos} clase${cantidadConflictos === 1 ? '' : 's'} requiere${cantidadConflictos === 1 ? '' : 'n'} revisión` : !online ? `${cantidad} clase${cantidad === 1 ? '' : 's'} local${cantidad === 1 ? '' : 'es'}` : `${cantidad} clase${cantidad === 1 ? '' : 's'} pendiente${cantidad === 1 ? '' : 's'}`;
   useEffect(() => {
     let activo = true;
     const resolverContextosAnteriores = async () => {
@@ -55,7 +55,7 @@ export default function OfflineStatus({ enabled }) {
     window.addEventListener('siga:offline-sync-request', solicitarSincronizacion);
     return () => window.removeEventListener('siga:offline-sync-request', solicitarSincronizacion);
   }, [sync]);
-  if (!enabled || (online && !pending && !conflicts)) return null;
+  if (!enabled || (online && queueVerified && !pending && !conflicts)) return null;
 
   const descartar = async item => {
     if (!window.confirm('Esta acción elimina la captura pendiente de este dispositivo. Descárgala o verifica que ya exista en SIGA antes de continuar. ¿Descartar?')) return;
@@ -73,13 +73,13 @@ export default function OfflineStatus({ enabled }) {
   return <>
     <button type="button" onClick={() => setAbierto(true)} className="flex max-w-[9.5rem] items-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold sm:max-w-none sm:px-2.5" style={{ borderColor: 'var(--surface-border)', background: 'var(--surface-panel-soft)', color: 'var(--text-secondary)' }} title="Revisar capturas guardadas en este dispositivo">
       <span className={`h-2 w-2 shrink-0 rounded-full ${conflicts || urgentes ? 'bg-emerald-700' : !online ? 'bg-emerald-600' : 'animate-pulse bg-emerald-500'}`} />
-      <span className="truncate sm:hidden">{cantidad}</span><span className="hidden sm:inline">{label}</span>
+      <span className="truncate sm:hidden">{queueVerified ? cantidad : 'Capturas por verificar'}</span><span className="hidden sm:inline">{label}</span>
     </button>
     {abierto && createPortal(<div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm sm:p-4" onMouseDown={() => setAbierto(false)}>
       <section role="dialog" aria-modal="true" aria-labelledby="titulo-sincronizacion" onMouseDown={event => event.stopPropagation()} className="flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-2xl border shadow-2xl sm:max-w-2xl" style={{ borderColor: 'var(--surface-border)', background: 'var(--surface-panel)', color: 'var(--text-primary)' }}>
         <div className="flex shrink-0 items-start justify-between gap-4 border-b p-4 sm:p-5" style={{ borderColor: 'var(--surface-border)' }}><div><h2 id="titulo-sincronizacion" className="text-lg font-bold">Capturas de este dispositivo</h2><p className="text-sm" style={{ color: 'var(--text-muted)' }}>Las capturas se pueden sincronizar automáticamente durante 7 días.</p></div><button onClick={() => setAbierto(false)} aria-label="Cerrar" className="shrink-0 rounded-lg px-2 text-2xl" style={{ color: 'var(--text-muted)' }}>×</button></div>
         <div className="min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5">
-        {!operations.length ? <p className="rounded-xl p-4" style={{ background: 'var(--surface-panel-soft)', color: 'var(--text-secondary)' }}>No hay capturas pendientes.</p> : <div className="space-y-3 break-words">{operations.map(item => {
+        {!operations.length ? <p className="rounded-xl p-4" style={{ background: 'var(--surface-panel-soft)', color: 'var(--text-secondary)' }}>{queueVerified ? 'No hay capturas pendientes.' : 'Desbloquea la información offline para consultar las capturas.'}</p> : <div className="space-y-3 break-words">{operations.map(item => {
           const restantes = getOfflineOperationTiming(item).venceEn;
           const vencida = restantes <= 0;
           const alerta = restantes <= 2;

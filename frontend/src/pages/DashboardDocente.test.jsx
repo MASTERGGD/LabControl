@@ -2,7 +2,9 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import DashboardDocente from './DashboardDocente';
 import api from '../hooks/useApi';
-import { listOfflineOperations, listOfflineSnapshots, countPendingOfflineClasses, getOfflineSnapshot, saveOfflineSnapshot } from '../utils/offlineStore';
+import { readOfflineQueue, listOfflineSnapshots, countPendingOfflineClasses, getOfflineSnapshot, saveOfflinePackage } from '../utils/offlineStore';
+import { configureOfflineAccess, getOfflineAccessInfo, unlockOfflineAccess } from '../utils/offlineAccess';
+import { offlineDataOwner } from '../utils/offlineCrypto';
 import { abrirClaseDocente } from '../utils/abrirClaseDocente';
 
 const mockNavigate = jest.fn();
@@ -11,9 +13,11 @@ jest.mock('../components/AdminLayout', () => ({ children }) => <div>{children}</
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ usuario: { id: 42, nombre: 'Docente', rol: 'DOCENTE' }, offlineAccess: false }) }));
 jest.mock('../context/PeriodoContext', () => ({ usePeriodo: () => ({ periodo: { id: 7, clave: 'SEP-DIC 2026' } }) }));
 jest.mock('../context/ThemeContext', () => ({ useTheme: () => ({ themeKey: 'night' }) }));
-jest.mock('../hooks/useApi', () => ({ get: jest.fn() }));
+jest.mock('../hooks/useApi', () => ({ get: jest.fn(), post: jest.fn() }));
 jest.mock('../utils/abrirClaseDocente', () => ({ abrirClaseDocente: jest.fn().mockResolvedValue(undefined) }));
-jest.mock('../utils/offlineStore', () => ({ getOfflineSnapshot: jest.fn().mockResolvedValue(null), saveOfflineSnapshot: jest.fn().mockResolvedValue(undefined), listOfflineOperations: jest.fn().mockResolvedValue([]), listOfflineSnapshots: jest.fn().mockResolvedValue([]), countPendingOfflineClasses: jest.fn().mockReturnValue(0), OFFLINE_EVENT: 'siga:offline-change' }));
+jest.mock('../utils/offlineAccess', () => ({ configureOfflineAccess: jest.fn(), getOfflineAccessInfo: jest.fn(), unlockOfflineAccess: jest.fn() }));
+jest.mock('../utils/offlineCrypto', () => ({ offlineDataOwner: jest.fn() }));
+jest.mock('../utils/offlineStore', () => ({ getOfflineSnapshot: jest.fn().mockResolvedValue(null), saveOfflineSnapshot: jest.fn(), saveOfflinePackage: jest.fn(), readOfflineQueue: jest.fn().mockResolvedValue([]), listOfflineSnapshots: jest.fn().mockResolvedValue([]), countPendingOfflineClasses: jest.fn().mockReturnValue(0), OFFLINE_EVENT: 'siga:offline-change' }));
 
 let host, root;
 const bloque = { id: 12, hora_inicio: '10:15', hora_fin: '12:00', calendario: { requiere_asistencia: true, permite_iniciar_clase: true } };
@@ -22,11 +26,14 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.setSystemTime(new Date('2026-09-03T09:59:59-06:00'));
   jest.clearAllMocks();
-  listOfflineOperations.mockResolvedValue([]);
+  readOfflineQueue.mockResolvedValue(null);
+  getOfflineAccessInfo.mockReturnValue(null);
+  offlineDataOwner.mockReturnValue(null);
   listOfflineSnapshots.mockResolvedValue([]);
   countPendingOfflineClasses.mockReturnValue(0);
   getOfflineSnapshot.mockResolvedValue(null);
-  saveOfflineSnapshot.mockResolvedValue(undefined);
+  saveOfflinePackage.mockImplementation(async (owner, data) => ({ savedAt: '2026-09-03T15:59:00Z', data }));
+  sessionStorage.setItem('token', 'sesion-qa');
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -79,7 +86,7 @@ test('el indicador de asistencia abre directamente la clase pendiente', async ()
 
 test('la configuración del PIN permanece compacta hasta que el docente la abre', async () => {
   await act(async () => root.render(<DashboardDocente />));
-  expect(host.textContent).toContain('PIN pendiente');
+  expect(host.textContent).toContain('Acceso offline sin configurar');
   expect(host.querySelector('[role="dialog"]')).toBeNull();
   const configurar = [...host.querySelectorAll('button')].find(button => button.textContent === 'Configurar PIN');
   await act(async () => configurar.click());
@@ -108,7 +115,7 @@ test('reemplaza la proyección descargada y conserva la actividad extraordinaria
   expect(host.textContent).toContain('Exámenes extraordinarios');
   expect(host.textContent).toContain('No tienes más clases lectivas programadas en este cuatrimestre.');
   expect(host.textContent).not.toContain('Proyección anterior');
-  expect(saveOfflineSnapshot).toHaveBeenCalledWith('paquete-docente:42', paquete);
+  expect(saveOfflinePackage).not.toHaveBeenCalled();
 });
 
 test('un fallo de consulta se distingue de la ausencia de clases', async () => {
@@ -138,4 +145,113 @@ test('muestra el fin lectivo y deja el bloque de hoy como referencia', async () 
   expect(host.textContent).toContain('Inteligencia artificial');
   expect(host.textContent).toContain('Horario de referencia');
   expect(host.textContent).not.toContain('Iniciar clase');
+});
+
+async function abrirPreparacion(texto) {
+  await act(async () => Array.from(host.querySelectorAll('button')).find(button => button.textContent === texto).click());
+}
+async function enviarPin(...valores) {
+  await act(async () => {
+    const dialogo = host.querySelector('[role="dialog"]');
+    dialogo.querySelectorAll('input').forEach((input, index) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, valores[index]);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  });
+  await act(async () => host.querySelector('[role="dialog"] form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+}
+const paqueteQA = { generado_en: '2026-09-03T15:00:00Z', operacion: { periodo: { id: 7 }, fecha: '2026-09-03', jornada: [] }, clases: {} };
+function apiDePreparacion() {
+  api.get.mockImplementation(async url => ({ data: url.endsWith('/paquete') ? paqueteQA : url.endsWith('/dispositivo') ? null : [] }));
+  api.post.mockResolvedValue({ data: {} });
+}
+test('inicializa el primer PIN pese a que no hay copia, verifica la jornada vacía y luego autoriza', async () => {
+  apiDePreparacion();
+  configureOfflineAccess.mockImplementation(async () => {
+    getOfflineAccessInfo.mockReturnValue({ expiresAt: Date.now() + 10000 });
+    offlineDataOwner.mockReturnValue('42');
+  });
+  await act(async () => root.render(<DashboardDocente />));
+  expect(host.textContent).toContain('Acceso offline sin configurar');
+  expect(host.textContent).not.toContain('Última copia verificada');
+  await abrirPreparacion('Configurar PIN');
+  await enviarPin('593817', '593817');
+  expect(configureOfflineAccess).toHaveBeenCalledTimes(1);
+  expect(saveOfflinePackage).toHaveBeenCalledWith(42, paqueteQA, expect.any(Function));
+  expect(api.post).toHaveBeenCalledWith('/docencia/offline/dispositivo/activar', expect.objectContaining({ confirmar_transferencia: false }));
+  expect(configureOfflineAccess.mock.invocationCallOrder[0]).toBeLessThan(saveOfflinePackage.mock.invocationCallOrder[0]);
+  expect(saveOfflinePackage.mock.invocationCallOrder[0]).toBeLessThan(api.post.mock.invocationCallOrder[0]);
+  expect(host.textContent).toContain('Acceso offline listo');
+});
+
+test('después de una escritura fallida reanuda con el mismo PIN y sin activar antes de verificar', async () => {
+  apiDePreparacion();
+  configureOfflineAccess.mockImplementation(async () => {
+    getOfflineAccessInfo.mockReturnValue({ expiresAt: Date.now() + 10000 });
+    offlineDataOwner.mockReturnValue('42');
+  });
+  unlockOfflineAccess.mockResolvedValue({ periodo: { id: 7 } });
+  saveOfflinePackage.mockRejectedValueOnce(new Error('Escritura interrumpida'));
+  await act(async () => root.render(<DashboardDocente />));
+  await abrirPreparacion('Configurar PIN');
+  await enviarPin('593817', '593817');
+  expect(api.post).not.toHaveBeenCalled();
+  expect(host.textContent).toContain('Preparación incompleta');
+  expect(host.textContent).not.toContain('Última copia verificada');
+  await enviarPin('593817');
+  expect(configureOfflineAccess).toHaveBeenCalledTimes(1);
+  expect(unlockOfflineAccess).toHaveBeenCalledWith('593817', false, expect.any(Function));
+  expect(host.textContent).toContain('Acceso offline listo');
+});
+
+test('si la transferencia fue aplicada y se perdió la respuesta, confirma mediante lectura', async () => {
+  apiDePreparacion();
+  getOfflineAccessInfo.mockReturnValue({ expiresAt: Date.now() + 10000 });
+  unlockOfflineAccess.mockResolvedValue({ periodo: { id: 7 } });
+  await act(async () => root.render(<DashboardDocente />));
+  expect(host.textContent).toContain('Capturas pendientes de verificar');
+  offlineDataOwner.mockReturnValue('42');
+  api.post.mockImplementationOnce(async (url, dispositivo) => {
+    api.get.mockImplementation(async () => ({ data: dispositivo }));
+    throw new Error('Respuesta perdida');
+  });
+  await abrirPreparacion('Desbloquear y preparar');
+  await enviarPin('593817');
+  expect(api.post).toHaveBeenCalledTimes(1);
+  expect(host.textContent).toContain('Acceso offline listo');
+});
+
+
+test('conserva la copia verificada si el docente cancela la transferencia', async () => {
+  apiDePreparacion();
+  configureOfflineAccess.mockImplementation(async () => {
+    getOfflineAccessInfo.mockReturnValue({ expiresAt: Date.now() + 10000 });
+    offlineDataOwner.mockReturnValue('42');
+  });
+  api.post.mockRejectedValue({ response: { status: 409, data: { detail: { codigo: 'CONFIRMAR_TRANSFERENCIA_OFFLINE' } } } });
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  try {
+    await act(async () => root.render(<DashboardDocente />));
+    await abrirPreparacion('Configurar PIN');
+    await enviarPin('593817', '593817');
+    expect(saveOfflinePackage).toHaveBeenCalledTimes(1);
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain('Última copia verificada');
+    expect(host.textContent).toContain('Dispositivo pendiente de autorización');
+    expect(host.textContent).not.toContain('Acceso offline listo');
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
+test('una respuesta de otro periodo no reemplaza la copia ni genera un PIN', async () => {
+  apiDePreparacion();
+  api.get.mockImplementation(async url => ({ data: url.endsWith('/paquete') ? { operacion: { periodo: { id: 8 }, jornada: [] } } : [] }));
+  await act(async () => root.render(<DashboardDocente />));
+  await abrirPreparacion('Configurar PIN');
+  await enviarPin('593817', '593817');
+  expect(configureOfflineAccess).not.toHaveBeenCalled();
+  expect(saveOfflinePackage).not.toHaveBeenCalled();
+  expect(api.post).not.toHaveBeenCalled();
+  expect(host.textContent).toContain('No se pudo verificar la información del periodo seleccionado');
 });

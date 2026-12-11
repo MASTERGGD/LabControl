@@ -12,8 +12,9 @@ import { getApiErrorMessage } from '../utils/apiError';
 import { abreviarCarrera } from '../utils/resumenConsultaHorario';
 import { formatNombre } from '../utils/presentacion';
 import { MEXICO_TIME_ZONE, todayISOInMexico } from '../utils/timezone';
-import { countPendingOfflineClasses, getOfflineSnapshot, listOfflineOperations, listOfflineSnapshots, OFFLINE_EVENT, retryOfflineOperation, saveOfflineSnapshot } from '../utils/offlineStore';
-import { configureOfflineAccess, getOfflineAccessInfo } from '../utils/offlineAccess';
+import { countPendingOfflineClasses, getOfflineSnapshot, listOfflineSnapshots, readOfflineQueue, saveOfflinePackage, OFFLINE_EVENT, retryOfflineOperation, saveOfflineSnapshot } from '../utils/offlineStore';
+import { configureOfflineAccess, getOfflineAccessInfo, unlockOfflineAccess } from '../utils/offlineAccess';
+import { offlineDataOwner } from '../utils/offlineCrypto';
 import { getOfflineDeviceId, getOfflineDeviceName } from '../utils/offlineDevice';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -248,35 +249,49 @@ export default function DashboardDocente() {
   const aperturaEnCurso = useRef(false);
   const [errorClase, setErrorClase] = useState('');
   const [loading,       setLoading]        = useState(true);
-  const [paqueteOffline, setPaqueteOffline] = useState(null);
   const [modoLocal, setModoLocal] = useState(false);
   const [errorConsulta, setErrorConsulta] = useState(false);
   const [sinDatosLocales, setSinDatosLocales] = useState(false);
-  const [preparandoOffline, setPreparandoOffline] = useState(false);
   const [pinOffline, setPinOffline] = useState('');
   const [pinOfflineConfirmacion, setPinOfflineConfirmacion] = useState('');
   const [pinOfflineAnterior, setPinOfflineAnterior] = useState('');
   const [configurandoPin, setConfigurandoPin] = useState(false);
-  const [offlineInfo, setOfflineInfo] = useState(() => getOfflineAccessInfo(usuario?.id));
+  const offlineInfo = getOfflineAccessInfo(usuario?.id);
   const [offlinePinError, setOfflinePinError] = useState('');
   const [modalPinAbierto, setModalPinAbierto] = useState(false);
-  const [capturasPendientesOffline, setCapturasPendientesOffline] = useState([]);
+  const [colaConsultada, setColaConsultada] = useState(null);
+  const [copiaVerificada, setCopiaVerificada] = useState(null);
+  const [dispositivoAutorizado, setDispositivoAutorizado] = useState(false);
+  const [requiereActualizacion, setRequiereActualizacion] = useState(false);
+  const [errorPreparacion, setErrorPreparacion] = useState('');
+  const [renovarPin, setRenovarPin] = useState(false);
+  const preparacionEnCurso = useRef(false);
+  const consultaPaquete = useRef(0);
+  const alcance = useRef(null);
+  const alcanceActual = [usuario?.id, periodo?.id, offlineAccess].join(':');
+  alcance.current = alcanceActual;
+  const claveActiva = offlineDataOwner() === String(usuario?.id);
+  const colaOffline = claveActiva && colaConsultada?.alcance === alcanceActual ? colaConsultada.items : null;
+  const capturasPendientesOffline = colaOffline || [];
+  const perteneceAlPeriodo = useCallback(paquete => Boolean(
+    paquete?.operacion && periodo?.id != null && String(paquete.operacion.periodo?.id) === String(periodo.id)
+  ), [periodo?.id]);
   const pinInputRef = useRef(null);
   const paqueteKey = `paquete-docente:${usuario?.id || 'anon'}`;
 
   useEffect(() => {
     if (!usuario?.id) return undefined;
     let activo = true;
-    const actualizarCapturas = () => listOfflineOperations(usuario.id).then(items => {
-      if (activo) setCapturasPendientesOffline(items);
-    }).catch(() => {});
+    const actualizarCapturas = () => readOfflineQueue(usuario.id).then(items => {
+      if (activo) setColaConsultada({ alcance: alcanceActual, items });
+    }).catch(() => { if (activo) setColaConsultada(null); });
     actualizarCapturas();
     window.addEventListener(OFFLINE_EVENT, actualizarCapturas);
     return () => {
       activo = false;
       window.removeEventListener(OFFLINE_EVENT, actualizarCapturas);
     };
-  }, [usuario?.id]);
+  }, [alcanceActual, usuario?.id]);
 
   useEffect(() => {
     if (!modalPinAbierto) return undefined;
@@ -288,14 +303,31 @@ export default function DashboardDocente() {
     return () => window.removeEventListener('keydown', cerrarConEscape);
   }, [modalPinAbierto, configurandoPin]);
 
+  useEffect(() => {
+    setCopiaVerificada(null);
+    setDispositivoAutorizado(false);
+    setRequiereActualizacion(false);
+    setColaConsultada(null);
+    if (offlineAccess || !usuario?.id || !getOfflineAccessInfo(usuario.id) || !navigator.onLine) return undefined;
+    let activo = true;
+    api.get('/docencia/offline/dispositivo').then(({ data }) => {
+      if (activo && !preparacionEnCurso.current && data?.dispositivo_id) setDispositivoAutorizado(data.dispositivo_id === getOfflineDeviceId());
+    }).catch(() => {});
+    return () => { activo = false; };
+  }, [alcanceActual, offlineAccess, usuario?.id]);
+
   // Cargar datos al montar
   const cargarDatos = useCallback(async (silencioso = false) => {
+    const consulta = ++consultaPaquete.current;
+    const vigente = () => alcance.current === alcanceActual && consultaPaquete.current === consulta;
     if (!silencioso) setLoading(true);
     try {
       if (offlineAccess) {
         setErrorConsulta(false);
         const local = await getOfflineSnapshot(paqueteKey).catch(() => null);
-        if (local?.data?.operacion) {
+        if (!vigente()) return;
+        if (perteneceAlPeriodo(local?.data)) {
+          setCopiaVerificada(local);
           const snapshots = await listOfflineSnapshots(`clase:${usuario?.id}:`).catch(() => []);
           const clasesLocales = snapshots.map(item => item.data?.clase).filter(clase => clase?.es_local);
           const datosOperacion = local.data.operacion;
@@ -304,7 +336,7 @@ export default function DashboardDocente() {
             return clase ? { ...item, clase_id: clase.id, estado: clase.estado === 'CERRADA' ? 'CERRADA' : 'EN_CURSO' } : item;
           });
           setOperacion({ ...datosOperacion, jornada: jornadaActualizada });
-          setPaqueteOffline(local.data);
+
           const proxima = datosOperacion.proxima_clase;
           const capturada = clasesLocales.some(clase => clase.fecha === proxima?.fecha && clase.carga?.id === proxima?.carga_id && clase.estado === 'CERRADA');
           setProximaClase(proxima && !capturada && proxima.fecha >= todayISOInMexico() ? { ...proxima, _proxFecha: new Date(proxima.inicio) } : null);
@@ -321,10 +353,12 @@ export default function DashboardDocente() {
       // Mostrar la última jornada guardada al volver al panel; la red actualiza
       // los datos después sin mantener bloqueada la pantalla.
       const guardado = await getOfflineSnapshot(paqueteKey).catch(() => null);
-      if (guardado?.data?.operacion) {
+      if (!vigente()) return;
+      if (perteneceAlPeriodo(guardado?.data)) {
+        if (!preparacionEnCurso.current) setCopiaVerificada(guardado);
         const datosGuardados = guardado.data;
         setOperacion(datosGuardados.operacion);
-        setPaqueteOffline(datosGuardados);
+
         setModoLocal(false);
         setSinDatosLocales(false);
         setProximaClase(datosGuardados.operacion.proxima_clase ? {
@@ -340,6 +374,8 @@ export default function DashboardDocente() {
         api.get('/espacios/mis-solicitudes'),
         api.get('/docencia/offline/paquete'),
       ]);
+
+      if (!vigente()) return;
 
       // Comunicados pendientes
       if (resComunicados.status === 'fulfilled') {
@@ -364,27 +400,40 @@ export default function DashboardDocente() {
         const paquete = resOperacion.value.data;
         const datosOperacion = paquete.operacion;
         setOperacion(datosOperacion);
-        setPaqueteOffline(paquete);
+
         setModoLocal(false);
         setSinDatosLocales(false);
         setProximaClase(datosOperacion?.proxima_clase ? {
           ...datosOperacion.proxima_clase,
           _proxFecha: new Date(datosOperacion.proxima_clase.inicio),
         } : null);
-        // La persistencia offline no debe retrasar el primer render del panel.
-        void Promise.all([
-          saveOfflineSnapshot(paqueteKey, paquete),
-          ...Object.entries(paquete.clases || {}).map(([id, clase]) =>
-            saveOfflineSnapshot(`clase:${usuario?.id}:${id}`, { clase, contextos: {} })
-          ),
-        ]).catch(() => {});
+        const corresponde = perteneceAlPeriodo(paquete);
+        if (!preparacionEnCurso.current) setRequiereActualizacion(!corresponde || guardado?.data?.generado_en !== paquete.generado_en);
+        if (corresponde && offlineDataOwner() === String(usuario?.id) && !preparacionEnCurso.current) {
+          const token = sessionStorage.getItem('token');
+          const canWrite = () => vigente() && Boolean(token) && token === sessionStorage.getItem('token') && !preparacionEnCurso.current;
+          if (canWrite()) {
+            try {
+              const copia = await saveOfflinePackage(usuario.id, paquete, canWrite);
+              if (canWrite()) {
+                setCopiaVerificada(copia);
+                setRequiereActualizacion(false);
+              }
+            } catch {
+              if (canWrite()) setRequiereActualizacion(true);
+            }
+          }
+        }
       } else {
         const local = await getOfflineSnapshot(paqueteKey).catch(() => null);
-        if (local?.data?.operacion) {
+        if (!vigente()) return;
+        setRequiereActualizacion(true);
+        if (perteneceAlPeriodo(local?.data)) {
+          setCopiaVerificada(local);
           const paquete = local.data;
           const datosOperacion = paquete.operacion;
           setOperacion(datosOperacion);
-          setPaqueteOffline(paquete);
+
           setModoLocal(true);
           setSinDatosLocales(false);
           setProximaClase(datosOperacion?.proxima_clase ? { ...datosOperacion.proxima_clase, _proxFecha: new Date(datosOperacion.proxima_clase.inicio) } : null);
@@ -395,9 +444,9 @@ export default function DashboardDocente() {
         }
       }
     } finally {
-      setLoading(false);
+      if (vigente()) setLoading(false);
     }
-  }, [paqueteKey, usuario?.id, offlineAccess]);
+  }, [alcanceActual, perteneceAlPeriodo, paqueteKey, usuario?.id, offlineAccess]);
 
   useEffect(() => { cargarDatos(); }, [cargarDatos]);
   useEffect(() => {
@@ -460,7 +509,7 @@ export default function DashboardDocente() {
           return;
         }
         if (!accion.iniciar) throw new Error('Solo puedes iniciar sin conexión una clase dentro de su horario permitido.');
-        const alumnos = paqueteOffline?.listas?.[String(item.carga_id)] || [];
+        const alumnos = copiaVerificada?.data?.listas?.[String(item.carga_id)] || [];
         if (!alumnos.length) throw new Error('La lista de este grupo no está descargada. Usa “Actualizar datos offline” cuando tengas internet.');
         const localId = `local-${item.carga_id}-${fecha}`;
         const claveLocal = `clase:${usuario?.id}:${localId}`;
@@ -504,46 +553,112 @@ export default function DashboardDocente() {
     : (jornadaVigente && operacion?.motivo_fin_lectivo) || mensajesProximaClase[operacion?.estado_proxima_clase];
   const mostrarCalendarioHoy = jornadaVigente && operacion?.calendario_hoy;
   const sinCarga = !errorConsulta && (!operacion?.estado_proxima_clase || operacion.estado_proxima_clase === 'SIN_CARGAS') && !loading && !sinDatosLocales && !operacion?.resumen?.grupos_activos && !operacion?.jornada?.length && !proximaClase;
-  const prepararOffline = async () => {
-    setPreparandoOffline(true);
-    await cargarDatos(true);
-    setPreparandoOffline(false);
+  const abrirPreparacionOffline = (renovar = false) => {
+    setRenovarPin(renovar);
+    setOfflinePinError('');
+    setModalPinAbierto(true);
   };
+
   const activarPinOffline = async event => {
     event.preventDefault();
+    if (preparacionEnCurso.current) return;
     setOfflinePinError('');
-    if (pinOffline !== pinOfflineConfirmacion) { setOfflinePinError('Los PIN no coinciden.'); return; }
-    if (!/^\d{6}$/.test(pinOffline)) { setOfflinePinError('El PIN debe tener exactamente 6 dígitos.'); return; }
-    if (!globalThis.crypto?.subtle) { setOfflinePinError('Este navegador no admite acceso offline protegido.'); return; }
+    setErrorPreparacion('');
+    const crear = !offlineInfo || renovarPin;
+    if (crear && pinOffline !== pinOfflineConfirmacion) { setOfflinePinError('Los PIN no coinciden.'); return; }
+    const token = sessionStorage.getItem('token');
+    const sigueSesion = () => Boolean(token) && token === sessionStorage.getItem('token') && alcance.current === alcanceActual;
+    const verificarSesion = () => {
+      if (!sigueSesion()) throw new Error('Inicia sesión de nuevo para continuar la preparación.');
+    };
+    preparacionEnCurso.current = true;
     setConfigurandoPin(true);
     try {
-      const paqueteGuardado = await getOfflineSnapshot(paqueteKey);
-      if (!paqueteGuardado?.data?.operacion) throw new Error('Primero actualiza los datos offline y comprueba que se descargaron en este dispositivo.');
-      const dispositivo = { dispositivo_id: getOfflineDeviceId(), nombre: getOfflineDeviceName() };
+      verificarSesion();
+      let paquete;
       try {
-        await api.post('/docencia/offline/dispositivo/activar', { ...dispositivo, confirmar_transferencia: false });
-      } catch (error) {
-        const detail = error.response?.data?.detail;
-        if (error.response?.status !== 409 || detail?.codigo !== 'CONFIRMAR_TRANSFERENCIA_OFFLINE') throw error;
-        const pendientesLocal = capturasPendientesOffline.length;
-        const confirmada = window.confirm(
-          `SIGA tiene autorizado otro dispositivo${detail.dispositivo_anterior ? ` (${detail.dispositivo_anterior})` : ''}. No puede comprobar si allí quedaron capturas pendientes.${pendientesLocal ? ` En este dispositivo tienes ${countPendingOfflineClasses(capturasPendientesOffline)} clase(s) pendiente(s).` : ''} Al cambiar, ese otro dispositivo conservará sus datos pero sus capturas podrían requerir revisión cuando se conecte. ¿Activar este dispositivo?`
-        );
-        if (!confirmada) throw new Error('No se cambió el dispositivo offline.');
-        await api.post('/docencia/offline/dispositivo/activar', { ...dispositivo, confirmar_transferencia: true });
+        ({ data: paquete } = await api.get('/docencia/offline/paquete'));
+      } catch {
+        throw new Error('No se pudo descargar la información. Comprueba tu conexión y vuelve a intentar.');
       }
-      const info = await configureOfflineAccess(pinOffline, usuario, periodo, pinOfflineAnterior || pinOffline);
-      setOfflineInfo(info);
-      await cargarDatos(true);
-      const dispositivoConflicto = capturasPendientesOffline.filter(item => item.status === 'CONFLICT' && /cambió su dispositivo offline autorizado/i.test(item.error || ''));
-      await Promise.all(dispositivoConflicto.map(item => retryOfflineOperation(item.id)));
+      verificarSesion();
+      if (!perteneceAlPeriodo(paquete)) throw new Error('No se pudo verificar la información del periodo seleccionado.');
+
+      if (crear) {
+        await configureOfflineAccess(pinOffline, usuario, periodo, pinOfflineAnterior || pinOffline, sigueSesion);
+        setRenovarPin(false);
+      } else {
+        const acceso = await unlockOfflineAccess(pinOfflineAnterior, false, sigueSesion);
+        if (String(acceso.periodo.id) !== String(periodo.id)) {
+          await configureOfflineAccess(pinOfflineAnterior, usuario, periodo, pinOfflineAnterior, sigueSesion);
+        }
+      }
+      verificarSesion();
+      let copia;
+      try {
+        copia = await saveOfflinePackage(usuario.id, paquete, sigueSesion);
+      } catch {
+        verificarSesion();
+        throw new Error('No se pudo guardar la copia protegida. Vuelve a intentarlo.');
+      }
+      verificarSesion();
+      setCopiaVerificada(copia);
+      setRequiereActualizacion(false);
+      window.dispatchEvent(new Event(OFFLINE_EVENT));
+
+      const dispositivo = { dispositivo_id: getOfflineDeviceId(), nombre: getOfflineDeviceName() };
+      const consultarAutorizacion = () => api.get('/docencia/offline/dispositivo');
+      const activar = confirmar => api.post('/docencia/offline/dispositivo/activar', {
+        ...dispositivo, confirmar_transferencia: confirmar,
+      });
+      const { data: actual } = await consultarAutorizacion();
+      verificarSesion();
+      if (actual?.dispositivo_id !== dispositivo.dispositivo_id) {
+        setDispositivoAutorizado(false);
+        try {
+          try {
+            await activar(false);
+          } catch (error) {
+            const detail = error.response?.data?.detail;
+            if (error.response?.status !== 409 || detail?.codigo !== 'CONFIRMAR_TRANSFERENCIA_OFFLINE') throw error;
+            verificarSesion();
+            if (!window.confirm('Otro dispositivo está autorizado. Conserva sus capturas pendientes antes de cambiar. ¿Activar este dispositivo?')) {
+              setErrorPreparacion('Copia verificada. La autorización de este dispositivo sigue pendiente.');
+              setModalPinAbierto(false);
+              return;
+            }
+            verificarSesion();
+            await activar(true);
+          }
+        } catch (error) {
+          verificarSesion();
+          const confirmacion = await consultarAutorizacion();
+          if (confirmacion.data?.dispositivo_id !== dispositivo.dispositivo_id) throw error;
+        }
+      }
+      verificarSesion();
+      setDispositivoAutorizado(true);
+      const cola = await readOfflineQueue(usuario.id);
+      verificarSesion();
+      const conflictos = (cola || []).filter(item => item.status === 'CONFLICT' && /cambió su dispositivo offline autorizado/i.test(item.error || ''));
+      await Promise.allSettled(conflictos.map(item => retryOfflineOperation(item.id)));
+      if (sigueSesion()) {
+        setModalPinAbierto(false);
+        window.dispatchEvent(new Event('siga:offline-sync-request'));
+      }
+    } catch (error) {
+      if (alcance.current === alcanceActual) {
+        const mensaje = error.response ? 'No se pudo confirmar este dispositivo. Vuelve a intentar.' : error.message;
+        setOfflinePinError(mensaje || 'No se pudo completar la preparación.');
+        setErrorPreparacion('Preparación incompleta. Puedes volver a intentarlo.');
+      }
+    } finally {
+      preparacionEnCurso.current = false;
+      setConfigurandoPin(false);
       setPinOffline('');
       setPinOfflineConfirmacion('');
       setPinOfflineAnterior('');
-      setModalPinAbierto(false);
-      if (dispositivoConflicto.length) window.dispatchEvent(new Event('siga:offline-sync-request'));
-    } catch (error) { setOfflinePinError(error.message || 'No se pudo configurar el acceso offline.'); }
-    finally { setConfigurandoPin(false); }
+    }
   };
   const cerrarModalPin = () => {
     if (configurandoPin) return;
@@ -554,6 +669,11 @@ export default function DashboardDocente() {
     setOfflinePinError('');
   };
   const pinActivo = Boolean(offlineInfo && Date.now() < offlineInfo.expiresAt);
+  const copiaDesactualizada = requiereActualizacion || Boolean(copiaVerificada?.data?.operacion?.fecha && copiaVerificada.data.operacion.fecha < todayISOInMexico());
+  const estadoCopia = copiaVerificada && claveActiva
+    ? (copiaDesactualizada ? 'Información pendiente de actualizar' : 'Información local verificada')
+    : offlineInfo && !claveActiva ? 'Información bloqueada'
+      : offlineInfo ? 'Preparación incompleta' : 'Acceso offline sin configurar';
   const clasesPendientesOffline = countPendingOfflineClasses(capturasPendientesOffline);
   const clasesConflictoOffline = countPendingOfflineClasses(capturasPendientesOffline.filter(item => item.status === 'CONFLICT'));
 
@@ -576,8 +696,8 @@ export default function DashboardDocente() {
     <AdminLayout>
       <div className="siga-flip7-panel siga-flip7-panel--docente w-full max-w-[1920px] 2xl:mx-auto space-y-5">
 
-        {modoLocal && !(offlineAccess && navigator.onLine) && <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${themeKey === 'day' ? 'border-amber-400 bg-amber-50 text-amber-950' : 'border-amber-400/60 bg-amber-950/35 text-amber-100'}`}><div><b>{navigator.onLine ? 'Trabajando con datos descargados' : 'Modo sin conexión'}</b><p className={`text-xs ${themeKey === 'day' ? 'text-amber-900' : 'text-amber-200'}`}>Información descargada el {paqueteOffline?.generado_en ? new Date(paqueteOffline.generado_en).toLocaleString('es-MX') : 'último acceso con internet'}</p></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${themeKey === 'day' ? 'bg-amber-200 text-amber-950' : 'bg-amber-800/50 text-amber-100'}`}>Los cambios quedarán en este dispositivo</span></div>}
-        {(capturasPendientesOffline.length > 0 || (offlineAccess && navigator.onLine)) && <div role="status" className={`rounded-xl border p-4 text-sm ${themeKey === 'day' ? 'border-emerald-300 bg-emerald-50 text-emerald-950' : 'border-emerald-400/40 bg-emerald-950/30 text-emerald-100'}`}><b>{capturasPendientesOffline.length ? `${clasesPendientesOffline} clase(s) guardada(s) en este dispositivo todavía no confirmadas por SIGA.` : 'Hay conexión disponible; el acceso offline aún no está sincronizado.'}</b><p className="mt-1">{!navigator.onLine ? 'Conéctate a internet para enviar las capturas. Se conservarán aquí mientras tanto.' : offlineAccess ? 'El PIN permite abrir los datos locales, pero inicia sesión con tu cuenta institucional para enviarlas.' : 'SIGA intentará sincronizarlas automáticamente mientras la conexión y la sesión sigan activas.'}{paqueteOffline?.generado_en ? ` Última descarga: ${new Date(paqueteOffline.generado_en).toLocaleString('es-MX')}.` : ''}</p>{clasesConflictoOffline > 0 && <p className="mt-2 font-semibold">{clasesConflictoOffline} clase(s) requiere(n) revisión. Abre “Capturas de este dispositivo” para ver el motivo.</p>}{clasesPendientesOffline >= 3 && <p className="mt-2 font-semibold">Hay varias clases pendientes. Mantén este dispositivo conectado y confirma que SIGA termine de sincronizarlas.</p>}{offlineAccess && navigator.onLine && <button type="button" onClick={() => { logout(); navigate('/login'); }} className="mt-2 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white">Iniciar sesión y sincronizar</button>}{!offlineAccess && navigator.onLine && capturasPendientesOffline.some(item => item.status === 'PENDING') && <button type="button" onClick={() => window.dispatchEvent(new Event('siga:offline-sync-request'))} className="mt-2 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white">Sincronizar ahora</button>}</div>}
+        {modoLocal && !(offlineAccess && navigator.onLine) && <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${themeKey === 'day' ? 'border-amber-400 bg-amber-50 text-amber-950' : 'border-amber-400/60 bg-amber-950/35 text-amber-100'}`}><div><b>{navigator.onLine ? 'Trabajando con datos descargados' : 'Modo sin conexión'}</b><p className={`text-xs ${themeKey === 'day' ? 'text-amber-900' : 'text-amber-200'}`}>Información descargada el {copiaVerificada?.savedAt ? new Date(copiaVerificada.savedAt).toLocaleString('es-MX') : 'fecha no disponible'}</p></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${themeKey === 'day' ? 'bg-amber-200 text-amber-950' : 'bg-amber-800/50 text-amber-100'}`}>Los cambios quedarán en este dispositivo</span></div>}
+        {(capturasPendientesOffline.length > 0 || (offlineAccess && navigator.onLine)) && <div role="status" className={`rounded-xl border p-4 text-sm ${themeKey === 'day' ? 'border-emerald-300 bg-emerald-50 text-emerald-950' : 'border-emerald-400/40 bg-emerald-950/30 text-emerald-100'}`}><b>{capturasPendientesOffline.length ? `${clasesPendientesOffline} clase(s) guardada(s) en este dispositivo todavía no confirmadas por SIGA.` : 'Hay conexión disponible; el acceso offline aún no está sincronizado.'}</b><p className="mt-1">{!navigator.onLine ? 'Conéctate a internet para enviar las capturas. Se conservarán aquí mientras tanto.' : offlineAccess ? 'El PIN permite abrir los datos locales, pero inicia sesión con tu cuenta institucional para enviarlas.' : 'SIGA intentará sincronizarlas automáticamente mientras la conexión y la sesión sigan activas.'}{copiaVerificada?.savedAt ? ` Última copia verificada: ${new Date(copiaVerificada.savedAt).toLocaleString('es-MX')}.` : ''}</p>{clasesConflictoOffline > 0 && <p className="mt-2 font-semibold">{clasesConflictoOffline} clase(s) requiere(n) revisión. Abre “Capturas de este dispositivo” para ver el motivo.</p>}{clasesPendientesOffline >= 3 && <p className="mt-2 font-semibold">Hay varias clases pendientes. Mantén este dispositivo conectado y confirma que SIGA termine de sincronizarlas.</p>}{offlineAccess && navigator.onLine && <button type="button" onClick={() => { logout(); navigate('/login'); }} className="mt-2 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white">Iniciar sesión y sincronizar</button>}{!offlineAccess && navigator.onLine && capturasPendientesOffline.some(item => item.status === 'PENDING') && <button type="button" onClick={() => window.dispatchEvent(new Event('siga:offline-sync-request'))} className="mt-2 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white">Sincronizar ahora</button>}</div>}
         {sinDatosLocales && !errorConsulta && !loading && <section className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5"><h2 className="font-bold text-amber-700">No hay información disponible sin conexión</h2><p className="mt-1 text-sm text-slate-500">Conéctate a internet y pulsa “Actualizar datos offline” para descargar tu jornada y listas.</p></section>}
 
         {/* ── Saludo ──────────────────────────────────────────────────── */}
@@ -598,26 +718,31 @@ export default function DashboardDocente() {
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className={`font-semibold ${themeKey === 'day' ? 'text-slate-900' : 'text-slate-100'}`}>Datos para trabajar sin internet</span>
               <span aria-hidden="true" className="text-slate-500">·</span>
-              <span>{paqueteOffline?.operacion ? `Actualizados ${paqueteOffline.generado_en ? new Date(paqueteOffline.generado_en).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : 'en este dispositivo'}` : 'Aún no descargados'}</span>
-              {paqueteOffline?.operacion && <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${pinActivo ? (themeKey === 'day' ? 'bg-emerald-100 text-emerald-800' : 'bg-emerald-950 text-emerald-200') : (themeKey === 'day' ? 'bg-amber-100 text-amber-800' : 'bg-amber-950 text-amber-200')}`}>{pinActivo ? `PIN activo hasta ${new Date(offlineInfo.expiresAt).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}` : 'PIN pendiente'}</span>}
+              <span role="status">{configurandoPin ? 'Preparando la copia protegida…' : estadoCopia}</span>
+              {copiaVerificada?.savedAt && claveActiva && <span>Última copia verificada: {new Date(copiaVerificada.savedAt).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}</span>}
+              {copiaVerificada && claveActiva && <span>{dispositivoAutorizado && pinActivo && !copiaDesactualizada && !errorPreparacion ? 'Acceso offline listo' : !dispositivoAutorizado ? 'Dispositivo pendiente de autorización' : ''}</span>}
+              {colaOffline === null && offlineInfo && <span>Capturas pendientes de verificar</span>}
+              {errorPreparacion && <span role="status">{errorPreparacion}</span>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {paqueteOffline?.operacion && periodo && <button type="button" onClick={() => setModalPinAbierto(true)} className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold ${themeKey === 'day' ? 'text-emerald-800 hover:bg-emerald-50' : 'text-emerald-300 hover:bg-emerald-500/10'}`}>{pinActivo ? 'Renovar PIN' : 'Configurar PIN'}</button>}
-              <button type="button" disabled={preparandoOffline} onClick={prepararOffline} className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50 ${themeKey === 'day' ? 'border-slate-300 text-slate-700 hover:bg-slate-50' : 'border-slate-600 text-slate-200 hover:bg-slate-700/50'}`}>{preparandoOffline ? 'Actualizando…' : 'Actualizar datos'}</button>
+              {periodo && <button type="button" disabled={configurandoPin} onClick={() => abrirPreparacionOffline(Boolean(offlineInfo && !pinActivo))} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">{!offlineInfo ? 'Configurar PIN' : !pinActivo ? 'Renovar PIN' : claveActiva ? 'Actualizar datos' : 'Desbloquear y preparar'}</button>}
+              {pinActivo && periodo && <button type="button" disabled={configurandoPin} onClick={() => abrirPreparacionOffline(true)} className="rounded-lg border px-2.5 py-1.5 text-xs font-semibold">Renovar PIN</button>}
             </div>
           </section>
         )}
 
         {modalPinAbierto && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm" onMouseDown={cerrarModalPin}>
           <section role="dialog" aria-modal="true" aria-labelledby="titulo-pin-offline" onMouseDown={event => event.stopPropagation()} className="w-full max-w-md rounded-2xl border border-slate-600 bg-slate-900 p-6 text-slate-200 shadow-2xl">
-            <div className="flex items-start justify-between gap-4"><div><h2 id="titulo-pin-offline" className="text-lg font-semibold text-white">{pinActivo ? 'Renovar acceso offline' : 'Configurar acceso offline'}</h2><p className="mt-1 text-sm text-slate-400">Abre tus clases descargadas aunque cierres el navegador.</p></div><button type="button" onClick={cerrarModalPin} aria-label="Cerrar" className="text-xl text-slate-400 hover:text-white">×</button></div>
+            <div className="flex items-start justify-between gap-4"><div><h2 id="titulo-pin-offline" className="text-lg font-semibold text-white">{renovarPin ? 'Renovar acceso offline' : offlineInfo ? 'Desbloquear y preparar' : 'Configurar acceso offline'}</h2><p className="mt-1 text-sm text-slate-400">Abre tus clases descargadas aunque cierres el navegador.</p></div><button type="button" onClick={cerrarModalPin} aria-label="Cerrar" className="text-xl text-slate-400 hover:text-white">×</button></div>
             <form onSubmit={activarPinOffline} className="mt-5 space-y-4">
-              {offlineInfo && <label className="block text-sm">PIN actual<input type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{6}" maxLength={6} value={pinOfflineAnterior} onChange={event => setPinOfflineAnterior(event.target.value.replace(/\D/g, ''))} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-white" /><small className="text-slate-400">Necesario para conservar las capturas al cambiar el PIN después de volver a entrar.</small></label>}
-              <label className="block text-sm">PIN de 6 dígitos<input ref={pinInputRef} type="password" inputMode="numeric" autoComplete="off" required pattern="[0-9]{6}" maxLength={6} value={pinOffline} onChange={event => setPinOffline(event.target.value.replace(/\D/g, ''))} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-white" /></label>
+              {offlineInfo && <label className="block text-sm">PIN actual<input ref={pinInputRef} required type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{6}" maxLength={6} value={pinOfflineAnterior} onChange={event => setPinOfflineAnterior(event.target.value.replace(/\D/g, ''))} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-white" /><small className="text-slate-400">Permite conservar tus copias y capturas guardadas.</small></label>}
+              {(!offlineInfo || renovarPin) && <>
+              <label className="block text-sm">PIN de 6 dígitos<input ref={offlineInfo ? undefined : pinInputRef} type="password" inputMode="numeric" autoComplete="off" required pattern="[0-9]{6}" maxLength={6} value={pinOffline} onChange={event => setPinOffline(event.target.value.replace(/\D/g, ''))} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-white" /></label>
               <label className="block text-sm">Confirmar PIN<input type="password" inputMode="numeric" autoComplete="off" required pattern="[0-9]{6}" maxLength={6} value={pinOfflineConfirmacion} onChange={event => setPinOfflineConfirmacion(event.target.value.replace(/\D/g, ''))} className="mt-1 block w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-white" /></label>
+              </>}
               <p className="text-xs leading-5 text-slate-400">Vigencia de 7 días desde su creación o renovación. Al volver internet, inicia sesión para sincronizar. Úsalo solo en un dispositivo personal: las listas y capturas se guardan cifradas y se bloquean al salir.</p>
               {offlinePinError && <p role="alert" className="text-sm text-red-300">{offlinePinError}</p>}
-              <div className="flex justify-end gap-2 pt-1"><button type="button" onClick={cerrarModalPin} className="rounded-lg px-4 py-2 text-sm text-slate-300 hover:bg-white/5">Cancelar</button><button type="submit" disabled={configurandoPin} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{configurandoPin ? 'Guardando…' : pinActivo ? 'Renovar PIN' : 'Activar PIN'}</button></div>
+              <div className="flex justify-end gap-2 pt-1"><button type="button" onClick={cerrarModalPin} className="rounded-lg px-4 py-2 text-sm text-slate-300 hover:bg-white/5">Cancelar</button><button type="submit" disabled={configurandoPin} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{configurandoPin ? 'Preparando…' : renovarPin ? 'Renovar PIN' : offlineInfo ? 'Continuar' : 'Activar PIN'}</button></div>
             </form>
           </section>
         </div>}
