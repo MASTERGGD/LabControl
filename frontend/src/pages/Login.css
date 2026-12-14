@@ -1,399 +1,273 @@
 .siga-login {
-  --login-page: #0f172a;
-  --login-panel: #1e293b;
-  --login-panel-soft: #263449;
-  --login-field: #111b2d;
-  --login-text: #f8fafc;
-  --login-muted: #cbd5e1;
-  --login-border: rgba(255, 255, 255, .13);
-  --login-green: #007a53;
-  --login-green-hover: #006444;
-  --login-link: #6ee7b7;
-  --login-error-bg: #3b1820;
-  --login-error-border: #92404a;
-  --login-error-text: #fecaca;
-  position: relative;
-  display: flex;
+  --login-hero: #002f29;
+  --login-hero-title: #f1e9d4;
+  --login-panel: #172b26;
+  --login-panel-soft: #213a32;
+  --login-field: #13231f;
+  --login-text: #f1f6ee;
+  --login-muted: #b9cdc3;
+  --login-border: #78968b;
+  --login-divider: #344f45;
+  --login-action: #aee4ca;
+  --login-action-hover: #c8efdc;
+  --login-on-action: #002f29;
+  --login-link: #aee4ca;
+  --login-focus: #f1e9d4;
+  --login-error-bg: #482523;
+  --login-error-text: #ffd1cb;
+  --login-error-border: #db8a81;
   min-height: 100vh;
-  align-items: center;
-  overflow: hidden;
-  padding: 24px;
-  background: var(--login-page);
-  color: var(--login-text);
-  isolation: isolate;
-}
-body.theme-day .siga-login {
-  --login-page: #e8f4f1;
-  --login-panel: #ffffff;
-  --login-panel-soft: #f2f8f5;
-  --login-field: #ffffff;
-  --login-text: #173d39;
-  --login-muted: #526b66;
-  --login-border: #d8e5df;
-  --login-link: #007a53;
-  --login-error-bg: #fff1f0;
-  --login-error-border: #f2b8b2;
-  --login-error-text: #9f2d20;
-}
-.siga-login *,
-.siga-login *::before,
-.siga-login *::after { box-sizing: border-box; }
-.siga-login__dot-grid {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  pointer-events: none;
-  opacity: .25;
-  background-image: radial-gradient(rgba(45, 168, 162, .38) 1px, transparent 1px);
-  background-size: 24px 24px;
-  mask-image: linear-gradient(135deg, transparent 20%, #000 100%);
-}
-.siga-login__page { width: min(100%, 1160px); margin: auto; }
-.siga-login__header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  margin: 0 auto 24px;
-}
-.siga-login__brand { display: flex; align-items: center; gap: 11px; }
-.siga-login__brand-icon {
-  display: grid;
-  width: 42px;
-  height: 42px;
-  place-items: center;
-  overflow: hidden;
-  border: 1px solid var(--login-border);
-  border-radius: 12px;
+  min-height: 100dvh;
   background: var(--login-panel);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, .12);
+  color: var(--login-text);
+  color-scheme: dark;
 }
-.siga-login__brand-icon img { width: 34px; height: 34px; object-fit: contain; }
-.siga-login__brand-name { display: block; font-size: 16px; font-weight: 800; letter-spacing: .13em; }
-.siga-login__brand-subtitle { display: block; margin-top: 1px; color: var(--login-muted); font-size: 12px; }
+
+body.theme-day .siga-login {
+  --login-panel: #fff;
+  --login-panel-soft: #f4f8f5;
+  --login-field: #fff;
+  --login-text: #12352e;
+  --login-muted: #4b625b;
+  --login-border: #70877d;
+  --login-divider: #dce6df;
+  --login-action: #1d5b4e;
+  --login-action-hover: #154639;
+  --login-on-action: #fff;
+  --login-link: #1d5b4e;
+  --login-focus: #1d5b4e;
+  --login-error-bg: #fff0ee;
+  --login-error-text: #8f2724;
+  --login-error-border: #b75b53;
+  color-scheme: light;
+}
+
 .siga-login__layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(360px, .95fr);
-  align-items: stretch;
-  gap: 24px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: "welcome access";
+  min-height: inherit;
 }
-.siga-login__welcome {
-  position: relative;
-  display: flex;
-  min-height: 560px;
-  flex-direction: column;
-  justify-content: center;
-  overflow: hidden;
-  padding: 42px clamp(30px, 5vw, 58px);
-  border: 1px solid rgba(160, 229, 223, .2);
-  border-radius: 26px;
-  background: #1e7772;
-  color: #fff8e7;
-  box-shadow: 0 12px 32px rgba(17, 91, 84, .22);
-}
-.siga-login__welcome::before {
-  position: absolute;
-  right: -75px;
-  bottom: -130px;
-  width: 340px;
-  height: 340px;
-  border: 1px solid rgba(255, 248, 231, .1);
-  border-radius: 50%;
-  background: rgba(43, 168, 162, .2);
-  content: "";
-}
-.siga-login__eyebrow {
-  position: relative;
-  z-index: 1;
-  margin: 0 0 10px;
-  color: #c7f0eb;
-  font-size: 12px;
-  font-weight: 750;
-  letter-spacing: .13em;
-  text-transform: uppercase;
-}
-.siga-login__product-preview {
-  position: relative;
-  z-index: 1;
-  width: min(100%, 390px);
-  margin: 15px 0 25px;
-  padding: 13px;
-  border: 1px solid rgba(218, 247, 239, .2);
-  border-radius: 17px;
-  background: rgba(8, 55, 54, .22);
-  box-shadow: 0 16px 32px rgba(6, 48, 46, .16);
-}
-.siga-login__preview-heading {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 2px 3px 11px;
-  color: #f2fbf8;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: .025em;
-}
-.siga-login__preview-mark { display: flex; align-items: center; gap: 3px; }
-.siga-login__preview-mark span {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #9be4cb;
-}
-.siga-login__preview-status {
-  margin-left: auto;
-  padding: 3px 7px;
-  border: 1px solid rgba(220, 247, 237, .2);
-  border-radius: 999px;
-  color: #c9f0e2;
-  font-size: 9px;
-  letter-spacing: .08em;
-}
-.siga-login__preview-list { display: grid; gap: 6px; }
-.siga-login__preview-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 49px;
-  padding: 6px 9px;
-  border: 1px solid rgba(223, 246, 240, .1);
-  border-radius: 11px;
-  background: rgba(248, 255, 252, .08);
-  color: #f4fbf8;
-}
-.siga-login__preview-icon {
+
+.siga-login__access {
+  grid-area: access;
   display: grid;
-  width: 31px;
-  height: 31px;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 9px;
-  background: rgba(130, 219, 192, .15);
-  color: #a9ead1;
+  grid-template-rows: auto 1fr;
+  justify-items: center;
+  padding: clamp(24px, 3vw, 44px) clamp(20px, 4vw, 60px);
 }
-.siga-login__preview-icon svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.siga-login__preview-row b, .siga-login__preview-row small { display: block; }
-.siga-login__preview-row b { font-size: 10px; font-weight: 700; }
-.siga-login__preview-row small { margin-top: 2px; color: #c2ded7; font-size: 9px; }
-.siga-login__preview-arrow { margin-left: auto; color: #9fcac0; font-size: 20px; line-height: 1; }
-.siga-login__welcome h1 {
-  position: relative;
-  z-index: 1;
-  max-width: 500px;
-  margin: 0 0 12px;
-  color: #fff8e7;
-  font-size: clamp(32px, 4vw, 44px);
-  font-weight: 850;
-  line-height: 1.08;
+
+.siga-login__header, .siga-login__form-panel { width: min(100%, 500px); }
+.siga-login__form-panel { align-self: center; padding-block: clamp(24px, 4vh, 44px); }
+.siga-login__brand { display: flex; align-items: center; gap: 14px; }
+.siga-login__brand-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  place-items: center;
+  border-radius: 13px;
+  background: #fff;
+}
+.siga-login__brand-icon img { width: 42px; height: 42px; object-fit: contain; }
+.siga-login__brand-name, .siga-login__brand-subtitle { display: block; }
+.siga-login__brand-name { font-size: 20px; font-weight: 800; letter-spacing: .065em; }
+.siga-login__brand-subtitle { color: var(--login-muted); font-size: 13px; }
+
+.siga-login__welcome {
+  grid-area: welcome;
+  display: grid;
+  align-items: center;
+  padding: clamp(42px, 6vw, 116px);
+  background: var(--login-hero);
+  color: #e1eee7;
+}
+.siga-login__welcome h2 {
+  max-width: 100%;
+  margin: 0;
+  color: var(--login-hero-title);
+  font-size: clamp(42px, 5vw, 88px);
+  font-weight: 800;
+  line-height: 1.06;
   letter-spacing: -.045em;
 }
-.siga-login__welcome-copy {
-  position: relative;
-  z-index: 1;
-  max-width: 400px;
-  margin: 0;
-  color: #e0f1ed;
-  font-size: 15px;
-  line-height: 1.65;
+.siga-login__welcome-copy { max-width: 34ch; margin: 20px 0 0; font-size: 18px; }
+.siga-login__areas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 30px 0 0;
+  padding: 16px 0 0;
+  border-top: 1px solid #a6c3b4;
+  list-style: none;
+  color: var(--login-hero-title);
+  font-size: 14px;
 }
-.siga-login__access { display: flex; flex-direction: column; justify-content: center; }
-.siga-login__form-panel {
-  padding: 32px;
-  border: 1px solid var(--login-border);
-  border-radius: 24px;
-  background: var(--login-panel);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, .14), 0 3px 18px rgba(43, 168, 162, .08);
-}
-.siga-login__form-eyebrow {
-  margin-bottom: 8px;
-  color: var(--login-link);
-  font-size: 12px;
+.siga-login__form-title {
+  margin: 0 0 9px;
+  color: var(--login-text);
+  font-size: clamp(30px, 2.8vw, 44px);
   font-weight: 800;
-  letter-spacing: .1em;
-  text-transform: uppercase;
+  line-height: 1.14;
+  letter-spacing: -.035em;
 }
-.siga-login__form-title { margin: 0; color: var(--login-text); font-size: 25px; font-weight: 800; letter-spacing: -.035em; }
-.siga-login__form-copy { margin: 0 0 2px; color: var(--login-muted); font-size: 13px; }
-.siga-login__form { display: flex; flex-direction: column; gap: 18px; }
-.siga-login__info {
-  margin: 0;
-  padding: 14px 16px;
-  border: 1px solid var(--login-border);
-  border-radius: 14px;
-  background: var(--login-panel-soft);
-  color: var(--login-muted);
-  font-size: 13px;
-  line-height: 1.6;
-}
-.siga-login__label { display: block; margin-bottom: 7px; color: var(--login-text); font-size: 13px; font-weight: 700; }
+.siga-login__form { display: flex; flex-direction: column; gap: 16px; }
+.siga-login__form-copy { margin: 0 0 5px; color: var(--login-muted); }
+.siga-login__label { display: block; margin-bottom: 7px; font-size: 15px; font-weight: 700; }
 .siga-login__input-wrap { position: relative; }
 .siga-login__input {
   display: block;
   width: 100%;
-  min-height: 48px;
-  padding: 11px 14px;
+  min-height: 52px;
+  padding: 10px 12px;
   border: 1px solid var(--login-border);
-  border-radius: 14px;
-  outline: none;
+  border-radius: 10px;
   background: var(--login-field);
   color: var(--login-text);
   font: inherit;
-  font-size: 14px;
-  transition: border-color .15s ease, box-shadow .15s ease;
+  font-size: 16px;
 }
-.siga-login__input::placeholder { color: var(--login-muted); opacity: .7; }
-.siga-login__input:focus {
-  border-color: #2ba8a2;
-  box-shadow: 0 0 0 3px rgba(43, 168, 162, .2);
-}
-.siga-login__input[aria-invalid="true"] { border-color: #ef6c4a; }
-.siga-login__input--password { padding-right: 52px; }
-.siga-login__input--pin { padding-right: 95px; letter-spacing: .2em; }
+.siga-login__input::placeholder { color: var(--login-muted); opacity: 1; }
+.siga-login__input[aria-invalid="true"] { border-color: var(--login-error-border); }
+.siga-login__input--password { padding-right: 60px; }
+.siga-login__input--pin { padding-right: 90px; letter-spacing: .2em; }
 .siga-login__visibility {
   position: absolute;
   top: 50%;
-  right: 8px;
-  display: inline-flex;
-  min-width: 40px;
-  min-height: 40px;
-  align-items: center;
-  justify-content: center;
+  right: 3px;
+  display: inline-grid;
+  min-width: 46px;
+  min-height: 44px;
+  place-items: center;
   transform: translateY(-50%);
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   color: var(--login-muted);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 650;
 }
-.siga-login__visibility:hover { color: var(--login-link); }
-.siga-login__visibility:focus-visible,
-.siga-login__offline-toggle:focus-visible,
-.siga-login__submit:focus-visible,
-.siga-login__forgot a:focus-visible {
-  outline: 3px solid rgba(43, 168, 162, .52);
-  outline-offset: 3px;
+.siga-login__eye-icon { width: 22px; height: 22px; }
+.siga-login__forgot { margin-top: 3px; text-align: right; }
+.siga-login__forgot a { display: inline-grid; min-height: 44px; align-items: center; }
+.siga-login__forgot a, .siga-login__offline-toggle {
+  color: var(--login-link);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.siga-login__eye-icon { width: 19px; height: 19px; }
-.siga-login__forgot { margin-top: 8px; text-align: right; font-size: 12px; }
-.siga-login__forgot a { color: var(--login-link); font-weight: 700; text-decoration: none; }
-.siga-login__forgot a:hover { text-decoration: underline; }
+.siga-login :is(input, a, button):focus-visible {
+  outline: 3px solid var(--login-focus);
+  outline-offset: 2px;
+}
 .siga-login__submit {
   display: flex;
   width: 100%;
-  min-height: 50px;
+  min-height: 52px;
   align-items: center;
   justify-content: center;
-  margin-top: 1px;
-  padding: 12px 18px;
-  border: 1px solid #006b49;
-  border-radius: 999px;
-  background: var(--login-green);
-  box-shadow: 0 5px 0 rgba(0, 74, 50, .3);
-  color: #ffffff;
-  font-size: 14px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--login-action);
+  color: var(--login-on-action);
   font-weight: 800;
-  transition: background .15s ease, transform .15s ease, box-shadow .15s ease;
 }
-.siga-login__submit:hover:not(:disabled) { transform: translateY(-1px); background: var(--login-green-hover); box-shadow: 0 6px 0 rgba(0, 74, 50, .27); }
-.siga-login__submit:active:not(:disabled) { transform: translateY(1px); box-shadow: 0 3px 0 rgba(0, 74, 50, .27); }
-.siga-login__submit:disabled { cursor: not-allowed; opacity: .65; }
+.siga-login__submit:hover:not(:disabled) { background: var(--login-action-hover); }
+.siga-login__submit:disabled { cursor: wait; opacity: .8; }
 .siga-login__loading { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
 .siga-login__spinner {
-  width: 17px; height: 17px; border: 2px solid rgba(255, 255, 255, .35);
-  border-top-color: #fff; border-radius: 50%; animation: siga-login-spin .7s linear infinite;
+  width: 17px;
+  height: 17px;
+  border: 2px solid transparent;
+  border-top-color: currentColor;
+  border-right-color: currentColor;
+  border-radius: 50%;
+  animation: siga-login-spin .7s linear infinite;
 }
 @keyframes siga-login-spin { to { transform: rotate(360deg); } }
+
+.siga-login__info, .siga-login__error {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--login-divider);
+  border-radius: 10px;
+  background: var(--login-panel-soft);
+  color: var(--login-muted);
+  font-size: 14px;
+}
 .siga-login__error {
-  display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 12px 14px;
-  border: 1px solid var(--login-error-border); border-radius: 13px;
-  background: var(--login-error-bg); color: var(--login-error-text); font-size: 13px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border-color: var(--login-error-border);
+  background: var(--login-error-bg);
+  color: var(--login-error-text);
 }
-.siga-login__error p { margin: 0; }
+.siga-login__error p, .siga-login__fine-print { margin: 0; }
 .siga-login__error-icon { flex: 0 0 auto; width: 18px; height: 18px; }
-.siga-login__fine-print { margin: -6px 0 0; color: var(--login-muted); font-size: 12px; text-align: center; }
-.siga-login__offline-toggle {
-  align-self: flex-start;
-  min-height: 0;
-  margin-top: 13px;
-  padding: 2px 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--login-link);
-  font-size: 12px;
-  font-weight: 650;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.siga-login__offline-toggle:hover { color: var(--login-text); }
-.siga-login__install { margin-top: 6px; }
+.siga-login__fine-print { color: var(--login-muted); font-size: 13px; }
+.siga-login__offline-toggle { min-height: 44px; padding: 0; border: 0; background: transparent; }
+.siga-login__install { margin-top: 7px; }
 .siga-login__install > div {
-  margin: 0 !important;
-  padding: 0 !important;
-  border: 0 !important;
-  background: transparent !important;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--login-muted);
 }
 .siga-login__install button {
-  width: auto !important;
-  min-height: 0 !important;
-  padding: 4px 0 !important;
-  border-radius: 4px !important;
-  background: transparent !important;
-  color: var(--login-muted) !important;
-  font-size: 12px !important;
+  width: auto;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  color: var(--login-link);
+  font-size: 14px;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.siga-login__install button:hover { color: var(--login-link) !important; }
 .siga-login__install > div > p:first-of-type { display: none; }
-.siga-login__install p, .siga-login__install [role="status"] { color: var(--login-muted); }
+.siga-login__install [role="status"] {
+  padding: 12px 14px;
+  border: 1px solid var(--login-divider);
+  border-radius: 10px;
+  background: var(--login-panel-soft);
+  color: var(--login-text);
+  font-size: 14px;
+}
 .siga-login__restricted {
-  margin-top: 21px;
-  padding-top: 15px;
-  border-top: 1px solid var(--login-border);
+  margin-top: 10px;
+  padding-top: 13px;
+  border-top: 1px solid var(--login-divider);
   color: var(--login-muted);
-  font-size: 12px;
-  text-align: center;
-}
-.siga-login__version { margin: 14px 0 0; color: var(--login-muted); font-size: 12px; text-align: center; }
-.siga-login__footer {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 24px;
-  color: var(--login-muted);
-  font-size: 12px;
-}
-body.theme-day .siga-login__form-panel { box-shadow: 0 10px 28px rgba(30, 100, 80, .08), 0 3px 18px rgba(43, 168, 162, .08); }
-body.theme-day .siga-login__welcome { box-shadow: 0 12px 32px rgba(17, 91, 84, .16); }
-@media (max-width: 1024px) {
-  .siga-login { align-items: flex-start; padding: 24px 20px; }
-  .siga-login__page { max-width: 560px; }
-  .siga-login__header { margin-bottom: 18px; }
-  .siga-login__layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .siga-login__access { grid-row: 1; }
-  .siga-login__welcome { min-height: 0; padding: 20px 24px; border-radius: 20px; }
-  .siga-login__welcome h1 { margin-bottom: 8px; font-size: 26px; }
-  .siga-login__welcome-copy { max-width: none; font-size: 14px; line-height: 1.5; }
-  .siga-login__eyebrow,
-  .siga-login__product-preview { display: none; }
-  .siga-login__form-panel { padding: 26px; }
-  .siga-login__form { gap: 16px; }
-  .siga-login__footer { margin-top: 18px; }
-}
-@media (max-width: 520px) {
-  .siga-login { align-items: flex-start; padding: 15px 12px 22px; }
-  .siga-login__header { align-items: flex-start; margin-bottom: 17px; }
-  .siga-login__welcome { display: none; }
-  .siga-login__form-panel { padding: 22px 19px; border-radius: 21px; }
-  .siga-login__footer { flex-direction: column; gap: 4px; }
-  .siga-login__form-title { font-size: 23px; }
-  .siga-login__restricted { font-size: 12px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .siga-login__submit, .siga-login__spinner { animation: none; transition: none; }
+  font-size: 13px;
 }
 
+@media (max-width: 1000px) {
+  .siga-login__layout {
+    width: min(100% - 32px, 610px);
+    margin-inline: auto;
+    padding-block: 24px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "access" "welcome";
+    align-content: start;
+    gap: 14px;
+  }
+  .siga-login__access { padding: 0; }
+  .siga-login__form-panel { padding-block: 25px 10px; }
+  .siga-login__welcome { display: block; padding: 16px; border-radius: 15px; }
+  .siga-login__welcome h2 { max-width: none; font-size: clamp(21px, 3.5vw, 30px); }
+  .siga-login__welcome-copy { max-width: none; margin-top: 7px; font-size: 14px; }
+  .siga-login__areas { display: none; }
+}
+@media (max-width: 520px) {
+  .siga-login__brand-icon { width: 42px; height: 42px; flex-basis: 42px; }
+  .siga-login__brand-icon img { width: 37px; height: 37px; }
+  .siga-login__brand-name { font-size: 18px; }
+  .siga-login__brand-subtitle { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .siga-login__spinner { animation: none; }
+}
 

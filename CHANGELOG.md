@@ -4,6 +4,12 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Login institucional premium — 2026-12-14
+
+Integra la composición aprobada «Tu universidad, conectada.» sobre la versión publicada de integridad offline. Ajusta identidad, formulario, presentación de la ayuda PWA y distribución adaptable en claro y oscuro. El cambio de aplicación se limita al JSX presentacional y CSS de Login.
+
+Compilación Vite y tres pruebas de Login aprobadas. Chrome verificó acceso y redirecciones con API sintética, errores, atributos de autocompletado y presentación adaptable. Publicación pendiente de respaldo Nivel 2 y cotejo posterior.
+
 ## [Preparado] — Coordinación de sincronización offline entre pestañas — 2026-12-11
 
 Dos pestañas del mismo perfil podían leer la misma captura y enviarla en paralelo. La primera confirmaba el cierre y la segunda podía volver a guardar la operación como un conflicto. El cliente coordina el envío por docente y origen mediante Web Locks cuando está disponible, vuelve a leer la cola después de obtener el bloqueo y avisa a las demás pestañas al cambiar el almacenamiento. No cambia los contratos del backend, el formato cifrado ni IndexedDB.
