@@ -1,30 +1,55 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import './Login.css';
 
 export default function SolicitarRecuperacion() {
-  return <AuthShell>
-    <div className="text-center">
-      <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-amber-100 text-amber-700">
-        <svg className="h-8 w-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/>
-        </svg>
-      </div>
-      <h1 className="text-2xl font-bold text-slate-950">Restablecimiento asistido</h1>
-      <p className="mt-3 text-sm leading-6 text-slate-600">
-        Durante la etapa piloto, el restablecimiento de contraseña es atendido por el administrador de SIGA.
-      </p>
-      <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-left text-sm leading-6 text-amber-900">
-        <p className="font-semibold">¿Qué debes hacer?</p>
-        <ol className="mt-2 list-decimal space-y-1 pl-5">
-          <li>Contacta al administrador de SIGA o al responsable de tu área.</li>
-          <li>Indica tu nombre y correo institucional.</li>
-          <li>El administrador generará una contraseña temporal para tu cuenta.</li>
-        </ol>
-      </div>
-      <p className="mt-4 text-xs leading-5 text-slate-500">Por seguridad, nunca envíes tu contraseña actual por correo o mensajería.</p>
-      <Link to="/login" className="mt-6 inline-flex rounded-xl bg-emerald-700 px-5 py-3 font-semibold text-white hover:bg-emerald-800">Volver a iniciar sesión</Link>
+  return (
+    <div className="siga-login">
+      <main className="siga-login__layout">
+        <section className="siga-login__access" aria-labelledby="siga-recovery-title">
+          <header className="siga-login__header">
+            <div className="siga-login__brand">
+              <span className="siga-login__brand-icon">
+                <img src="/icons/icon-192.png" alt="" draggable="false" />
+              </span>
+              <span>
+                <span className="siga-login__brand-name">SIGA UTECAN</span>
+                <span className="siga-login__brand-subtitle">Universidad Tecnológica de Candelaria</span>
+              </span>
+            </div>
+          </header>
+
+          <div className="siga-login__form-panel">
+            <h1 id="siga-recovery-title" className="siga-login__form-title">Recupera el acceso a tu cuenta</h1>
+            <p className="siga-login__form-copy">
+              Durante la etapa piloto, el restablecimiento de contraseña es atendido por el administrador de SIGA.
+            </p>
+
+            <div className="my-5 rounded-xl bg-[#F1E9D4] px-5 py-4 text-sm leading-6 text-[#002F29]">
+              <h2 className="font-bold">¿Qué debes hacer?</h2>
+              <ol className="mt-2 list-decimal space-y-1 pl-5">
+                <li>Contacta al administrador de SIGA o al responsable de tu área.</li>
+                <li>Indica tu nombre y correo institucional.</li>
+                <li>El administrador generará una contraseña temporal para tu cuenta.</li>
+              </ol>
+            </div>
+
+            <p className="siga-login__fine-print">
+              Por seguridad, nunca envíes tu contraseña actual por correo o mensajería.
+            </p>
+            <Link to="/login" className="siga-login__submit mt-5 text-center no-underline">
+              Volver a iniciar sesión
+            </Link>
+            <p className="siga-login__restricted">Conexión segura · Soporte institucional UTECAN</p>
+          </div>
+        </section>
+
+        <section className="siga-login__welcome" aria-labelledby="siga-recovery-welcome">
+          <h2 id="siga-recovery-welcome">Tu acceso, protegido.</h2>
+        </section>
+      </main>
     </div>
-  </AuthShell>;
+  );
 }
 
 export function AuthShell({ children }) {

@@ -4,6 +4,10 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Homologación visual de la recuperación asistida — 2026-12-14
+
+La pantalla de recuperación adopta la composición institucional del login, con tres pasos numerados y la advertencia de seguridad. Conserva el procedimiento asistido y el enlace de regreso. Compilación y navegación probadas en escritorio y móvil, claro y oscuro. Cotejo de despliegue pendiente.
+
 ## [Preparado] — Login institucional premium — 2026-12-14
 
 Integra la composición aprobada «Tu universidad, conectada.» sobre la versión publicada de integridad offline. Ajusta identidad, formulario, presentación de la ayuda PWA y distribución adaptable en claro y oscuro. El cambio de aplicación se limita al JSX presentacional y CSS de Login.
