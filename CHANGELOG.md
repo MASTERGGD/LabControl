@@ -268,6 +268,10 @@ Se documentó el mecanismo para activar una nueva serie con prefijo, consecutivo
 
 Queda pendiente recibir de Finanzas el prefijo, el folio inicial exacto y la fecha operativa. La activación requiere una migración y una validación de backend antes de cualquier publicación.
 
+## [Preparado] — Inicio formal de Cobranza — 2026-12-15
+
+Se separaron documentalmente las tablas operativas de prueba de los conceptos, tarifas y beneficios que deben conservarse. Se describieron dependencias, riesgos y un procedimiento de verificación y limpieza condicionado a la autorización institucional. No se consultó ni modificó producción.
+
 ## [Publicado] — Etapa 3 de Cobranza: apertura y control de caja — 2026-12-05
 
 Los turnos nuevos abren con $0.00. El diálogo muestra el fondo fijo y permite una observación opcional. La API rechaza un fondo distinto de cero al crear un turno y conserva tanto la lectura de fondos históricos como la respuesta a un reintento válido de una apertura previa. Siguen vigentes el turno único por departamento, la titularidad y las reglas de efectivo, transferencia y exención.
