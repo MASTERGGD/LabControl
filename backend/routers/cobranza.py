@@ -19,7 +19,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from database import get_db
 from dependencies import get_current_user, hashear_password, verificar_password
 from models.catalogo import CatalogoAlumno
-from models.cobranza import BeneficioCobro, ConceptoCobro, EventoCobranza, PagoServicio, TarifaCobro, TurnoCaja
+from models.cobranza import BeneficioCobro, ConceptoCobro, EventoCobranza, PagoServicio, SerieFolioCobranza, TarifaCobro, TurnoCaja
 from models.departamento import Departamento
 from models.usuario import RolUsuario, Usuario
 from services.auditoria import registrar as auditar, Recurso
@@ -81,7 +81,7 @@ def _alumno(a):
 def _recibo(p):
     fecha = p.creado_en if p.creado_en.tzinfo else p.creado_en.replace(tzinfo=timezone.utc)
     return {
-        "id": p.id, "folio": f"CJ-{p.id:08d}", "fecha": fecha, "alumno": p.alumno, "matricula": p.matricula,
+        "id": p.id, "folio": p.folio or f"CJ-{p.id:08d}", "fecha": fecha, "alumno": p.alumno, "matricula": p.matricula,
         "periodo": p.periodo, "concepto": p.concepto, "origen_departamento": p.origen_departamento,
         "cajero": p.cajero, "medio": p.medio, "turno_id": p.turno_id, "beneficio": p.beneficio,
         "importe_centavos": p.importe_centavos, "recibido_centavos": p.recibido_centavos,
@@ -92,6 +92,25 @@ def _recibo(p):
         "observaciones_transferencia": p.observaciones_transferencia,
         "observacion_recibo": p.observacion_recibo,
     }
+
+
+def _reservar_folio(db, usuario):
+    """Reserva un folio institucional dentro de la transacción del pago.
+
+    La serie se deja inactiva hasta la ventana aprobada; los pagos anteriores
+    siguen usando su representación histórica derivada del ID.
+    """
+    serie = db.query(SerieFolioCobranza).filter_by(id=1).with_for_update().one_or_none()
+    if not serie or not serie.activa:
+        return None
+    fecha_efectiva = serie.fecha_efectiva
+    if fecha_efectiva and fecha_efectiva.tzinfo is None:
+        fecha_efectiva = fecha_efectiva.replace(tzinfo=timezone.utc)
+    if fecha_efectiva > datetime.now(timezone.utc):
+        return None
+    consecutivo = serie.siguiente_consecutivo
+    serie.siguiente_consecutivo = consecutivo + 1
+    return f"{serie.prefijo}{consecutivo}"
 
 
 class ConceptoIn(BaseModel):
@@ -984,6 +1003,7 @@ def historial(dep_id: int, antes: int | None = Query(default=None, gt=0),
         folio = termino.upper().removeprefix("CJ-")
         if folio.isascii() and folio.isdigit() and len(folio) <= 10 and int(folio) <= 2_147_483_647:
             filtros.append(PagoServicio.id == int(folio))
+        filtros.append(PagoServicio.folio == termino.upper())
         filas = filas.filter(or_(*filtros))
     if desde and hasta and desde > hasta:
         raise HTTPException(422, "La fecha inicial debe ser anterior o igual a la final")
@@ -1364,10 +1384,10 @@ def _movimientos_corte(db, turno_id, recibos):
         ),
     ).order_by(EventoCobranza.id).all()
     return {"recibos": recibos,
-            "rectificaciones": [{"id": e.id, "folio": f"CJ-{e.pago_id:08d}", "fecha": _fecha_utc(e.fecha),
+            "rectificaciones": [{"id": e.id, "folio": _recibo(db.get(PagoServicio, e.pago_id))["folio"], "fecha": _fecha_utc(e.fecha),
                                  "tipo": e.tipo, "medio": medio, "importe_centavos": importe, "usuario": e.usuario}
                                 for e, importe, medio in rectificaciones],
-            "devoluciones": [{"id": e.id, "folio": f"CJ-{e.pago_id:08d}", "fecha": _fecha_utc(e.fecha), "motivo": e.motivo,
+            "devoluciones": [{"id": e.id, "folio": _recibo(db.get(PagoServicio, e.pago_id))["folio"], "fecha": _fecha_utc(e.fecha), "motivo": e.motivo,
                               "importe_centavos": e.importe_centavos, "usuario": e.usuario} for e in devoluciones]}
 
 
@@ -1803,8 +1823,9 @@ def cobrar(dep_id: int, data: PagoIn, db: Session = Depends(get_db), usuario: Us
             PagoServicio.estado != "CANCELADO").first():
         raise HTTPException(409, "Este alumno ya usó un beneficio de reinscripción en el cuatrimestre")
     origen = db.get(Departamento, concepto.origen_departamento_id) if concepto.origen_departamento_id else None
+    folio = _reservar_folio(db, usuario)
     pago = PagoServicio(departamento_id=dep_id, turno_id=turno_id, operacion=str(data.operacion), alumno_id=alumno.id,
-                       concepto_id=concepto.id, cajero_id=usuario.id, matricula=alumno.matricula,
+                       folio=folio, concepto_id=concepto.id, cajero_id=usuario.id, matricula=alumno.matricula,
                        alumno=_alumno(alumno)["nombre"], periodo=alumno.periodo, concepto=concepto.nombre,
                        cajero=usuario.nombre, importe_centavos=data.importe_centavos,
                        origen_departamento=origen.nombre if origen else None,

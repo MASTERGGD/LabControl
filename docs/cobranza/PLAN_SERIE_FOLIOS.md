@@ -17,6 +17,8 @@ Los recibos se presentan como `CJ-########`, derivando el número del identifica
 
 El primer cobro formal debe reservar exactamente `UTECAN-12990`. El consecutivo es independiente del identificador interno, no se reinicia con aperturas o cierres, no se libera al cancelar y solo una operación corregida obtiene un folio nuevo relacionado con el original. La reimpresión conserva el folio almacenado.
 
+La candidata agrega `cobranza_series_folio` y `cobranza_pagos.folio`. La migración deja la serie inactiva; al activarse, la reserva usa bloqueo de fila PostgreSQL dentro de la transacción del pago y la restricción única del folio. Los pagos históricos con `folio` nulo continúan presentándose como `CJ-########`.
+
 ## Mecanismo preparado
 
 La activación debe incorporar una configuración de serie con estos datos:

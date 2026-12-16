@@ -62,6 +62,17 @@ class TurnoCaja(Base):
     corte_snapshot = Column(JSON, nullable=True)
 
 
+class SerieFolioCobranza(Base):
+    __tablename__ = "cobranza_series_folio"
+    id = Column(Integer, primary_key=True)
+    prefijo = Column(String(20), nullable=False)
+    siguiente_consecutivo = Column(BigInteger, nullable=False)
+    fecha_efectiva = Column(DateTime(timezone=True), nullable=False)
+    activa = Column(Boolean, nullable=False, server_default=text("false"))
+    activada_en = Column(DateTime(timezone=True), nullable=True)
+    activada_por_id = Column(Integer, ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True)
+
+
 cobranza_beneficio_conceptos = Table(
     "cobranza_beneficio_conceptos", Base.metadata,
     Column("beneficio_id", ForeignKey("cobranza_beneficios.id"), primary_key=True),
@@ -97,6 +108,7 @@ class PagoServicio(Base):
     )
 
     id = Column(Integer, primary_key=True)
+    folio = Column(String(64), nullable=True, unique=True, index=True)
     departamento_id = Column(Integer, ForeignKey("departamentos.id"), nullable=False)
     operacion = Column(String(36), nullable=False)
     turno_id = Column(Integer, ForeignKey("cobranza_turnos.id", name="fk_cobranza_pago_turno"), nullable=True, index=True)

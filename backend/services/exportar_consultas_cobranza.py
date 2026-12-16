@@ -10,6 +10,10 @@ ESTADOS = {"REGISTRADO": "Registrado", "CANCELADO": "Cancelado", "CANCELACION_PE
            "PENDIENTE": "Pendiente", "AUTORIZADA": "Autorizada", "RECHAZADA": "Rechazada"}
 
 
+def folio_pago(pago):
+    return getattr(pago, "folio", None) or f"CJ-{pago.id:08d}"
+
+
 def marca(valor):
     if isinstance(valor, str):
         valor = datetime.fromisoformat(valor)
@@ -28,7 +32,7 @@ def historial_operativo(pagos, filtros, ingresos, resumen, documentales):
                 "periodo": "Periodo escolar", "usuario": "Usuario", "medio": "Método", "turno": "Caja vinculada",
                 "importe_centavos": "Importe documental", "descuento_centavos": "Descuento",
                 "estado": "Estado documental", "aplicado": "Saldo reaplicado"}
-    filas = [{"fecha": marca(p.creado_en), "folio": f"CJ-{p.id:08d}", "concepto": p.concepto,
+    filas = [{"fecha": marca(p.creado_en), "folio": folio_pago(p), "concepto": p.concepto,
               "area": p.origen_departamento, "periodo": p.periodo, "usuario": p.cajero,
               "medio": MEDIOS.get(p.medio, p.medio), "turno": f"TC-{p.turno_id:06d}" if p.turno_id else None,
               "importe_centavos": p.importe_centavos, "descuento_centavos": (p.beneficio or {}).get("descuento_centavos"),
@@ -56,7 +60,7 @@ def bandeja_operativa(resultados, devoluciones, estado):
     filas = []
     for pago, solicitud in resultados:
         efectivo, banco, fecha = devoluciones.get(pago.id, (0, 0, None))
-        filas.append({"folio": f"CJ-{pago.id:08d}", "fecha": marca(solicitud.fecha), "concepto": pago.concepto,
+        filas.append({"folio": folio_pago(pago), "fecha": marca(solicitud.fecha), "concepto": pago.concepto,
                       "medio": MEDIOS.get(pago.medio, pago.medio), "estado": ESTADOS[estado],
                       "motivo": MOTIVOS_CANCELACION.get(solicitud.motivo, solicitud.motivo), "solicitante": solicitud.usuario,
                       "importe_centavos": pago.importe_centavos, "fecha_devolucion": marca(fecha),

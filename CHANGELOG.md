@@ -4,6 +4,13 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Implementación candidata de serie de folios — 2026-12-15
+
+Se preparó la migración `a1b2c3d4e5f6` con una configuración persistente inactiva (`UTECAN-`, siguiente consecutivo `12990`, fecha propuesta 2026-12-16) y el campo único `cobranza_pagos.folio`. La reserva del folio se ejecuta con bloqueo de fila dentro de la transacción de alta y mantiene el formato histórico cuando el campo es nulo. Historial, búsqueda, reportes, exportaciones y movimientos de corte leen el folio almacenado con retrocompatibilidad.
+
+Validación disponible: prueba del script de preparación y revisión estática de unicidad, rollback transaccional y compatibilidad histórica. No fue posible ejecutar PostgreSQL aislado en este entorno porque no están disponibles `python`/`pytest`; no se aplicó la migración, no se activó la serie y no se publicó.
+
+
 ## [Preparado] — Serie formal UTECAN-12990 — 2026-12-15
 
 Se actualizó la configuración candidata de folios de Cobranza con prefijo `UTECAN-`, consecutivo inicial `12990` y primer folio esperado `UTECAN-12990`; la fecha efectiva propuesta es el 16 de diciembre de 2026 y permanece pendiente de confirmación operativa. La numeración queda documentada como independiente del identificador interno, persistente, única, no reutilizable al cancelar y con folio nuevo relacionado para correcciones.

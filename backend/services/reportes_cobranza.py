@@ -71,7 +71,7 @@ def _marca(valor):
 
 def _etiquetas(pago, categoria):
     return {
-        "folio": f"CJ-{pago.id:08d}", "concepto": pago.concepto,
+        "folio": getattr(pago, "folio", None) or f"CJ-{pago.id:08d}", "concepto": pago.concepto,
         "area": pago.origen_departamento or "Sin área histórica",
         "categoria_actual": categoria or "Sin categoría en catálogo",
         "usuario": pago.cajero, "periodo": pago.periodo, "medio": MEDIOS.get(pago.medio, pago.medio),
