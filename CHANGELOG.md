@@ -17,6 +17,9 @@ Se actualizó la configuración candidata de folios de Cobranza con prefijo `UTE
 
 La validación ejecutada fue únicamente de preparación: el script genera exactamente el primer folio esperado y permanece en modo sin escritura. No se activó la serie, no se limpiaron registros y no se modificó producción.
 
+## [Preparado] — Homologación visual de la recuperación asistida — 2026-12-14
+
+La pantalla de recuperación adopta la composición institucional del login, con tres pasos numerados y la advertencia de seguridad. Conserva el procedimiento asistido y el enlace de regreso. Compilación y navegación probadas en escritorio y móvil, claro y oscuro. Cotejo de despliegue pendiente.
 
 ## [Preparado] — Login institucional premium — 2026-12-14
 
