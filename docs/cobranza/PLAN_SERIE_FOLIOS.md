@@ -2,11 +2,20 @@
 
 ## Estado
 
-Preparado en entorno aislado. No existe un prefijo ni un consecutivo inicial autorizado y no se ha modificado producción.
+Preparado en entorno aislado. Configuración candidata autorizada por Finanzas; no se ha activado ni se ha modificado producción.
 
 ## Comportamiento vigente
 
 Los recibos se presentan como `CJ-########`, derivando el número del identificador interno de `cobranza_pagos`. Los folios históricos deben conservarse aunque se active una nueva serie.
+
+## Configuración candidata autorizada
+
+- Prefijo: `UTECAN-`
+- Consecutivo inicial: `12990`
+- Primer folio esperado: `UTECAN-12990`
+- Fecha efectiva propuesta: `2026-12-16` (pendiente de confirmación operativa)
+
+El primer cobro formal debe reservar exactamente `UTECAN-12990`. El consecutivo es independiente del identificador interno, no se reinicia con aperturas o cierres, no se libera al cancelar y solo una operación corregida obtiene un folio nuevo relacionado con el original. La reimpresión conserva el folio almacenado.
 
 ## Mecanismo preparado
 
@@ -31,9 +40,9 @@ Antes de activar se deben comprobar, en una transacción de lectura:
 
 La operación se registra con el prefijo, el consecutivo inicial, la fecha y hora efectiva y el usuario responsable. La fecha efectiva debe ser el siguiente día hábil o la fecha operativa confirmada por Finanzas.
 
-## Pendiente de Finanzas
+## Pendiente de activación
 
-Faltan el prefijo y el número exacto del primer folio. No se debe ejecutar la activación hasta recibir ambos valores y la fecha operativa.
+Finanzas comunicó el prefijo y el consecutivo inicial. Falta confirmar la fecha efectiva y completar la verificación de turnos abiertos, pagos en proceso, colisiones y ausencia de operaciones pendientes antes de activar. No se debe ejecutar la activación hasta contar con esa confirmación.
 
 ## Reversión
 

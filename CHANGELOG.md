@@ -4,6 +4,13 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Serie formal UTECAN-12990 — 2026-12-15
+
+Se actualizó la configuración candidata de folios de Cobranza con prefijo `UTECAN-`, consecutivo inicial `12990` y primer folio esperado `UTECAN-12990`; la fecha efectiva propuesta es el 16 de diciembre de 2026 y permanece pendiente de confirmación operativa. La numeración queda documentada como independiente del identificador interno, persistente, única, no reutilizable al cancelar y con folio nuevo relacionado para correcciones.
+
+La validación ejecutada fue únicamente de preparación: el script genera exactamente el primer folio esperado y permanece en modo sin escritura. No se activó la serie, no se limpiaron registros y no se modificó producción.
+
+
 ## [Preparado] — Login institucional premium — 2026-12-14
 
 Integra la composición aprobada «Tu universidad, conectada.» sobre la versión publicada de integridad offline. Ajusta identidad, formulario, presentación de la ayuda PWA y distribución adaptable en claro y oscuro. El cambio de aplicación se limita al JSX presentacional y CSS de Login.
