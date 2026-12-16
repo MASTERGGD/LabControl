@@ -4,6 +4,10 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 ---
 
+## [Preparado] — Pestañas visuales de permisos departamentales — 2026-12-16
+
+Se preparó una candidata local sobre `0c096587559aa291f27f837cf773e88b0961ff0d` para organizar la ventana de permisos en General, Inventarios, Cobranza y Comunicados. Las categorías de Cobranza son únicamente visuales; se conservaron las casillas, identificadores, llamadas API y reglas existentes. La compilación Vite directa pasó; no se publicó.
+
 ## [Preparado] — Implementación candidata de serie de folios — 2026-12-15
 
 Se preparó la migración `a1b2c3d4e5f6` con una configuración persistente inactiva (`UTECAN-`, siguiente consecutivo `12990`, fecha propuesta 2026-12-16) y el campo único `cobranza_pagos.folio`. La reserva del folio se ejecuta con bloqueo de fila dentro de la transacción de alta y mantiene el formato histórico cuando el campo es nulo. Historial, búsqueda, reportes, exportaciones y movimientos de corte leen el folio almacenado con retrocompatibilidad.

@@ -245,6 +245,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
   const [loading, setLoading] = useState(true);
   const [errorCarga, setErrorCarga] = useState('');
   const [savingId, setSavingId] = useState(null);
+  const [activeTab, setActiveTab] = useState('general');
   const isSuperAdmin = usuarioActual?.rol === 'SUPER_ADMIN';
   const mostrarServiciosEscolares = esDepartamentoServiciosEscolares(departamento);
   const mostrarCobranza = esDepartamentoFinanzas(departamento);
@@ -325,6 +326,15 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
         </div>
         <div className="p-6 overflow-y-auto min-h-0">
           <p className="mb-3 text-sm text-[color:var(--text-secondary)]">Las casillas marcadas indican permisos asignados. Las casillas deshabilitadas del responsable se conceden por su función, cuando aplican.</p>
+          <div className="mb-5 flex flex-wrap gap-2 border-b border-white/10 pb-3" role="tablist" aria-label="Categorías de permisos">
+            {[['general', 'General'], ['inventarios', 'Inventarios'], ['cobranza', 'Cobranza'], ['comunicados', 'Comunicados']].map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={activeTab === id} onClick={() => setActiveTab(id)} className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${activeTab === id ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'text-slate-400 hover:bg-white/5 hover:text-white border border-transparent'}`}>{label}</button>
+            ))}
+          </div>
+          {activeTab === 'cobranza' && mostrarCobranza && <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4" aria-label="Categorías de Cobranza">
+            {[['Operación de caja', 'Registro de cobros y operación diaria'], ['Consultas y supervisión', 'Historial y consultas del departamento'], ['Cancelaciones y devoluciones', 'Solicitudes, autorizaciones y devoluciones'], ['Configuración financiera', 'Becas y descuentos especiales']].map(([title, description]) => <div key={title} className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"><p className="text-xs font-semibold text-white">{title}</p><p className="mt-1 text-[11px] text-slate-400">{description}</p></div>)}
+          </div>}
+          {activeTab === 'cobranza' && mostrarCobranza && <p className="mb-3 text-xs text-slate-500">Las categorías solo ordenan visualmente permisos existentes; si una no tiene casillas aplicables, queda identificada como mejora futura.</p>}
           {loading ? (
             <div className="h-40 rounded-xl bg-white/5 animate-pulse" />
           ) : errorCarga ? (
@@ -337,15 +347,15 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                 <thead className="sticky top-0 z-10 bg-slate-950/95 backdrop-blur border-b border-white/10">
                   <tr className="text-[11px] uppercase tracking-wide text-slate-400">
                     <th className="px-4 py-3 font-semibold">Usuario</th>
-                    <th className="px-3 py-3 text-center font-semibold" title="Registrar y editar activos del ámbito autorizado.">Captura</th>
-                    <th className="px-3 py-3 text-center font-semibold" title="Revisar y validar activos del departamento.">Validación</th>
-                    {isSuperAdmin && <th className="px-3 py-3 text-center font-semibold" title="Consultar y validar activos con alcance institucional.">Institucional</th>}
-                    {mostrarServiciosEscolares && <th className="px-3 py-3 text-center font-semibold" title="Gestionar alumnos y estudios socioeconómicos.">Escolares</th>}
-                    {mostrarCobranza && <th className="px-3 py-3 text-center font-semibold" title="Registrar cobros en efectivo y consultar los recibos propios.">Cobranza</th>}
-                    {mostrarCobranza && permisosAdicionalesCobranza.map(([nombre, permiso]) =>
+                    {(activeTab === 'general' || activeTab === 'inventarios') && <th className="px-3 py-3 text-center font-semibold" title="Registrar y editar activos del ámbito autorizado.">Captura</th>}
+                    {(activeTab === 'general' || activeTab === 'inventarios') && <th className="px-3 py-3 text-center font-semibold" title="Revisar y validar activos del departamento.">Validación</th>}
+                    {activeTab === 'general' && isSuperAdmin && <th className="px-3 py-3 text-center font-semibold" title="Consultar y validar activos con alcance institucional.">Institucional</th>}
+                    {activeTab === 'inventarios' && mostrarServiciosEscolares && <th className="px-3 py-3 text-center font-semibold" title="Gestionar alumnos y estudios socioeconómicos.">Escolares</th>}
+                    {activeTab === 'cobranza' && mostrarCobranza && <th className="px-3 py-3 text-center font-semibold" title="Registrar cobros en efectivo y consultar los recibos propios.">Operación de caja</th>}
+                    {activeTab === 'cobranza' && mostrarCobranza && permisosAdicionalesCobranza.map(([nombre, permiso]) =>
                       <th key={permiso} className="px-3 py-3 text-center">{nombre}</th>)}
-                    {mostrarDivisionCarrera && <th className="px-3 py-3 text-center font-semibold" title="Gestionar el catálogo académico.">Materias</th>}
-                    <th className="px-3 py-3 text-center font-semibold" title="Emitir y gestionar avisos oficiales del departamento.">Comunicados</th>
+                    {activeTab === 'inventarios' && mostrarDivisionCarrera && <th className="px-3 py-3 text-center font-semibold" title="Gestionar el catálogo académico.">Materias</th>}
+                    {activeTab === 'comunicados' && <th className="px-3 py-3 text-center font-semibold" title="Emitir y gestionar avisos oficiales del departamento.">Comunicados</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
@@ -369,7 +379,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                           </div>
                         </div>
                       </td>
-                      <td className="px-3 py-3 text-center">
+                      {(activeTab === 'general' || activeTab === 'inventarios') && <td className="px-3 py-3 text-center">
                         <input
                           type="checkbox"
                           aria-label={`Captura inventario para ${u.nombre}`}
@@ -378,8 +388,8 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                           disabled={u.es_responsable || savingId === u.id}
                           onChange={() => toggle(u, 'inventario:write', 'puede_gestionar_inventario')}
                         />
-                      </td>
-                      <td className="px-3 py-3 text-center">
+                      </td>}
+                      {(activeTab === 'general' || activeTab === 'inventarios') && <td className="px-3 py-3 text-center">
                         <input
                           type="checkbox"
                           aria-label={`Validar inventario para ${u.nombre}`}
@@ -388,8 +398,8 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                           disabled={savingId === u.id}
                           onChange={() => toggle(u, 'inventario:validar', 'puede_validar_inventario')}
                         />
-                      </td>
-                      {isSuperAdmin && (
+                      </td>}
+                      {activeTab === 'general' && isSuperAdmin && (
                         <td className="px-3 py-3 text-center">
                           <input
                             type="checkbox"
@@ -402,7 +412,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                           />
                         </td>
                       )}
-                      {mostrarServiciosEscolares && (
+                      {activeTab === 'inventarios' && mostrarServiciosEscolares && (
                         <td className="px-3 py-3 text-center">
                           <input
                             type="checkbox"
@@ -415,7 +425,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                           />
                         </td>
                       )}
-                      {mostrarCobranza && (
+                      {activeTab === 'cobranza' && mostrarCobranza && (
                         <td className="px-3 py-3 text-center">
                           <input type="checkbox" className="w-4 h-4 rounded accent-emerald-600" aria-label={'Cobranza para ' + u.nombre}
                             title="Registrar cobros y operar caja"
@@ -424,13 +434,13 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                             onChange={() => toggle(u, 'cobranza:operar', 'puede_cobrar')} />
                         </td>
                       )}
-                      {mostrarCobranza && permisosAdicionalesCobranza.map(([nombre, permiso, campo = permiso]) =>
+                      {activeTab === 'cobranza' && mostrarCobranza && permisosAdicionalesCobranza.map(([nombre, permiso, campo = permiso]) =>
                         <td key={permiso} className="px-3 py-3 text-center">
                           <input type="checkbox" className="accent-emerald-600" aria-label={nombre + ' para ' + u.nombre}
                             checked={!!u[campo]} disabled={u.rol !== 'ADMINISTRATIVO' || savingId === u.id}
                             onChange={() => toggle(u, permiso, campo)} />
                         </td>)}
-                      {mostrarDivisionCarrera && (
+                      {activeTab === 'inventarios' && mostrarDivisionCarrera && (
                         <td className="px-3 py-3 text-center">
                           <input
                             type="checkbox"
@@ -443,7 +453,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                           />
                         </td>
                       )}
-                      <td className="px-3 py-3 text-center">
+                      {activeTab === 'comunicados' && <td className="px-3 py-3 text-center">
                         <input
                           type="checkbox"
                           aria-label={`Comunicados para ${u.nombre}`}
@@ -452,7 +462,7 @@ export function ModalPermisosComunicados({ departamento, onClose }) {
                           disabled={u.es_responsable || savingId === u.id}
                           onChange={() => toggle(u, 'comunicados:write', 'puede_enviar_comunicados')}
                         />
-                      </td>
+                      </td>}
                     </tr>
                   ))}
                 </tbody>
