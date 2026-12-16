@@ -17,11 +17,11 @@ SELECT estado, medio, count(*)::bigint AS cantidad FROM cobranza_pagos GROUP BY 
 SELECT CASE WHEN cerrado_en IS NULL THEN 'ABIERTO' ELSE 'CERRADO' END AS estado, count(*)::bigint AS cantidad
 FROM cobranza_turnos GROUP BY 1 ORDER BY 1;
 SELECT tipo, count(*)::bigint AS cantidad FROM cobranza_eventos GROUP BY tipo ORDER BY tipo;
-SELECT count(*) FILTER (WHERE reemplaza_id IS NOT NULL)::bigint AS correcciones,
-       count(*) FILTER (WHERE estado = 'CANCELADO')::bigint AS cancelados,
-       count(*) FILTER (WHERE medio = 'EXENTO')::bigint AS exentos,
-       count(*) FILTER (WHERE estado IN ('PENDIENTE','CANCELACION_PENDIENTE'))::bigint AS pendientes,
-       count(*) FILTER (WHERE reemplaza_id IS NOT NULL AND original.id IS NULL)::bigint AS referencias_huerfanas
+SELECT count(*) FILTER (WHERE pago.reemplaza_id IS NOT NULL)::bigint AS correcciones,
+       count(*) FILTER (WHERE pago.estado = 'CANCELADO')::bigint AS cancelados,
+       count(*) FILTER (WHERE pago.medio = 'EXENTO')::bigint AS exentos,
+       count(*) FILTER (WHERE pago.estado IN ('PENDIENTE','CANCELACION_PENDIENTE'))::bigint AS pendientes,
+       count(*) FILTER (WHERE pago.reemplaza_id IS NOT NULL AND original.id IS NULL)::bigint AS referencias_huerfanas
 FROM cobranza_pagos pago LEFT JOIN cobranza_pagos original ON original.id = pago.reemplaza_id;
 SELECT count(*)::bigint AS eventos_sin_pago FROM cobranza_eventos evento
 LEFT JOIN cobranza_pagos pago ON pago.id = evento.pago_id WHERE pago.id IS NULL;
