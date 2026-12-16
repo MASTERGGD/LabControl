@@ -8,7 +8,7 @@ Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachang
 
 Se preparó la migración `a1b2c3d4e5f6` con una configuración persistente inactiva (`UTECAN-`, siguiente consecutivo `12990`, fecha propuesta 2026-12-16) y el campo único `cobranza_pagos.folio`. La reserva del folio se ejecuta con bloqueo de fila dentro de la transacción de alta y mantiene el formato histórico cuando el campo es nulo. Historial, búsqueda, reportes, exportaciones y movimientos de corte leen el folio almacenado con retrocompatibilidad.
 
-Validación disponible: prueba del script de preparación y revisión estática de unicidad, rollback transaccional y compatibilidad histórica. No fue posible ejecutar PostgreSQL aislado en este entorno porque no están disponibles `python`/`pytest`; no se aplicó la migración, no se activó la serie y no se publicó.
+Validación disponible: prueba del script de preparación y revisión estática de unicidad, rollback transaccional y compatibilidad histórica. Con el entorno virtual existente se ejecutaron 8 pruebas SQLite dirigidas de Cobranza, todas aprobadas. Las 14 pruebas PostgreSQL se descubrieron pero quedaron omitidas porque Docker no tiene el daemon activo ni está definida `SIGA_COBRANZA_POSTGRES_TEST_URL`. No se aplicó la migración, no se activó la serie y no se publicó.
 
 
 ## [Preparado] — Serie formal UTECAN-12990 — 2026-12-15
