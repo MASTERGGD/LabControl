@@ -84,7 +84,7 @@ def responder(evaluacion_id: int, data: Envio, db: Session = Depends(get_db), us
 
 @router.get("/admin", dependencies=[Depends(ADMIN)])
 def listar(db: Session = Depends(get_db)):
-    return [{"id": e.id, "clave": e.clave, "titulo": e.titulo, "estado": e.estado.value, "fecha_inicio": e.fecha_inicio, "fecha_fin": e.fecha_fin, "perfiles": e.perfiles or [], "preguntas": e.preguntas or []} for e in db.query(Evaluacion).order_by(Evaluacion.id.desc()).all()]
+    return [{"id": e.id, "clave": e.clave, "titulo": e.titulo, "estado": e.estado.value, "fecha_inicio": e.fecha_inicio, "fecha_fin": e.fecha_fin, "perfiles": e.perfiles or [], "preguntas": e.preguntas or [], "participaciones": db.query(EvaluacionParticipacion).filter_by(evaluacion_id=e.id).count(), "respuestas": db.query(EvaluacionRespuesta).filter_by(evaluacion_id=e.id).count()} for e in db.query(Evaluacion).order_by(Evaluacion.id.desc()).all()]
 
 @router.patch("/admin/{evaluacion_id}", dependencies=[Depends(ADMIN)])
 def configurar(evaluacion_id: int, data: Configuracion, db: Session = Depends(get_db)):
@@ -108,6 +108,8 @@ def resultados(evaluacion_id: int, db: Session = Depends(get_db)):
     e = db.get(Evaluacion, evaluacion_id)
     if not e: raise HTTPException(404, "No encontrada")
     total = db.query(EvaluacionParticipacion).filter_by(evaluacion_id=e.id).count()
+    usuarios = db.query(Usuario).filter(Usuario.activo == True).all()
+    elegibles = sum(1 for u in usuarios if elegible(db, e, u))
     filas = db.query(EvaluacionRespuesta).filter_by(evaluacion_id=e.id).all()
     agregados = {}; no_aplica = {}; promedios = {}
     escala = {"Totalmente en desacuerdo": 1, "En desacuerdo": 2, "Ni de acuerdo ni en desacuerdo": 3, "De acuerdo": 4, "Totalmente de acuerdo": 5}
@@ -117,10 +119,13 @@ def resultados(evaluacion_id: int, db: Session = Depends(get_db)):
         if f.opcion in ("No aplica / No tengo elementos para opinar", "No tengo elementos para opinar", "No podría determinarlo"): no_aplica[f.pregunta_id] = no_aplica.get(f.pregunta_id, 0) + 1
         if f.opcion in escala: promedios.setdefault(f.pregunta_id, []).append(escala[f.opcion])
     promedios = {k: {"promedio": round(sum(v)/len(v), 2), "denominador": len(v)} for k,v in promedios.items()}
-    # No hay segmentación por diseño; se evita exponer cruces o grupos pequeños.
+    # Sin relación directa identidad-respuesta, el denominador observable es la
+    # participación registrada; no se inventa una precisión por pregunta.
     denominadores = {pid: total for pid in agregados}
     porcentajes = {pid: {op: round(n / denominadores[pid] * 100, 2) if denominadores[pid] else 0 for op,n in opciones.items()} for pid,opciones in agregados.items()}
-    return {"evaluacion_id": e.id, "usuarios_elegibles": None, "participaciones": total, "respuestas_validas": len(filas), "resultados": agregados, "porcentajes": porcentajes, "promedios": promedios, "no_aplica": no_aplica, "denominadores": denominadores, "seleccion_multiple": {"porcentajes_sobre": "participantes_que_respondieron", "puede_superar_100": True}, "segmentacion": {"permitida": False, "minimo": 5}}
+    protegido = total < 5
+    ultima = max((f.respondida_en for f in filas), default=None)
+    return {"evaluacion_id": e.id, "estado": e.estado.value, "usuarios_elegibles": elegibles, "participaciones": total, "respuestas_validas": len(filas), "ultima_actualizacion": ultima, "resultados": {} if protegido else agregados, "porcentajes": {} if protegido else porcentajes, "promedios": {} if protegido else promedios, "no_aplica": {} if protegido else no_aplica, "denominadores": {} if protegido else denominadores, "privacidad": {"protegido": protegido, "minimo_detalle": 5, "motivo": "Se requiere un mínimo de cinco participantes para mostrar distribuciones detalladas." if protegido else None}, "seleccion_multiple": {"porcentajes_sobre": "participaciones_con_respuesta_registrada", "puede_superar_100": True}, "segmentacion": {"permitida": False, "minimo": 5}}
 
 @router.get("/admin/{evaluacion_id}/exportar", dependencies=[Depends(ADMIN)])
 def exportar(evaluacion_id: int, db: Session = Depends(get_db)):
@@ -130,6 +135,11 @@ def exportar(evaluacion_id: int, db: Session = Depends(get_db)):
     wb = Workbook(); ws = wb.active; ws.title = "Resumen"
     total = db.query(EvaluacionParticipacion).filter_by(evaluacion_id=e.id).count()
     ws.append(["Evaluación", e.titulo]); ws.append(["Participaciones", total]); ws.append([])
+    ws.append(["Privacidad", "Las distribuciones detalladas se reservan hasta alcanzar cinco participantes."])
+    if total < 5:
+        ws.append(["Resultados detallados", "Protegidos por privacidad: se requieren al menos cinco participantes."])
+        out = BytesIO(); wb.save(out); out.seek(0)
+        return StreamingResponse(out, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="evaluacion-{e.id}.xlsx"'})
     ws.append(["Pregunta", "Opción", "Cantidad"])
     filas = db.query(EvaluacionRespuesta).filter_by(evaluacion_id=e.id).all(); conteo = {}
     for f in filas: conteo[(f.pregunta_id, f.opcion or f.valor or "(sin respuesta)")] = conteo.get((f.pregunta_id, f.opcion or f.valor or "(sin respuesta)"), 0) + 1
