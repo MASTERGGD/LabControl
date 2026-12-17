@@ -124,7 +124,8 @@ def resultados(evaluacion_id: int, db: Session = Depends(get_db)):
     denominadores = {pid: total for pid in agregados}
     porcentajes = {pid: {op: round(n / denominadores[pid] * 100, 2) if denominadores[pid] else 0 for op,n in opciones.items()} for pid,opciones in agregados.items()}
     protegido = total < 5
-    ultima = max((f.respondida_en for f in filas), default=None)
+    ultima = db.query(EvaluacionParticipacion.respondida_en).filter_by(evaluacion_id=e.id).order_by(EvaluacionParticipacion.respondida_en.desc()).first()
+    ultima = ultima[0] if ultima else None
     return {"evaluacion_id": e.id, "estado": e.estado.value, "usuarios_elegibles": elegibles, "participaciones": total, "respuestas_validas": len(filas), "ultima_actualizacion": ultima, "resultados": {} if protegido else agregados, "porcentajes": {} if protegido else porcentajes, "promedios": {} if protegido else promedios, "no_aplica": {} if protegido else no_aplica, "denominadores": {} if protegido else denominadores, "privacidad": {"protegido": protegido, "minimo_detalle": 5, "motivo": "Se requiere un mínimo de cinco participantes para mostrar distribuciones detalladas." if protegido else None}, "seleccion_multiple": {"porcentajes_sobre": "participaciones_con_respuesta_registrada", "puede_superar_100": True}, "segmentacion": {"permitida": False, "minimo": 5}}
 
 @router.get("/admin/{evaluacion_id}/exportar", dependencies=[Depends(ADMIN)])
