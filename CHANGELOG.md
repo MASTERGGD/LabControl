@@ -2,6 +2,12 @@
 
 Historial de desarrollo del sistema. Sigue [Keep a Changelog](https://keepachangelog.com/es/1.0.0/).
 
+## [Preparado] — Candidata limpia de Evaluaciones sobre producción — 2026-12-17
+
+Se creó `codex/evaluaciones-integracion-produccion` desde `0f2082925b456b0b4dfd48fa9e01d7cd807d4a39` y se aplicaron selectivamente los cambios de Evaluaciones, sin merge indiscriminado. La migración nueva quedó encadenada después del head productivo `a1b2c3d4e5f6`; Alembic tiene un único head `f1a2b3c4d5e7`. PostgreSQL 18.7 aislado aplicó todo el historial desde cero y confirmó la encuesta inicial en `BORRADOR`, con 19 preguntas, cero participaciones y cero respuestas.
+
+El diff contra producción contiene únicamente archivos de continuidad, migraciones/modelos/rutas/seed de Evaluaciones y los puntos compartidos de navegación. No contiene eliminaciones ni cambios en Cobranza, folios, recibos, cortes, reportes financieros, permisos existentes u operaciones offline. Backend y frontend compilaron en imágenes Docker locales; el backend respondió HTTP 200 en `/health`. No se publicó ni se hizo push.
+
 ---
 
 ## [Preparado] — Pestañas visuales de permisos departamentales — 2026-12-16
