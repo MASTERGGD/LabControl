@@ -1832,3 +1832,10 @@ Primera versión completa del sistema. Todos los módulos core implementados.
 - [ ] CI/CD con GitHub Actions
 - [ ] Login de alumnos para ver asignación activa
 - [ ] Modo oscuro/claro toggle
+# 2026-12-17 — Evaluaciones y encuestas: cierre QA de candidata
+
+- Problema: faltaba cerrar la validación limpia y mostrar en administración las responsabilidades institucionales acumulables.
+- Resultado: el selector admite perfiles técnicos y responsabilidades adicionales; la elegibilidad conserva coincidencia OR y deduplicación por usuario.
+- Validación: PostgreSQL `18.7` aislado desde cero, migración `f1a2b3c4d5e7`, encuesta inicial `BORRADOR` con exactamente 19 preguntas, cero participaciones/respuestas; recorrido sintético con selección múltiple, duplicado `409`, resultados, Excel `200` y cierre; concurrencia independiente `200/409`, una participación, 21 respuestas y cero huérfanas.
+- Publicación: no publicada ni enviada a remoto. La encuesta institucional permanece en `BORRADOR`.
+- Pendientes: confirmar mediante consultas de solo lectura el SHA y la salud de LabControl/dazzling-trust; ejecutar el respaldo Nivel 3 únicamente dentro de la ventana autorizada.
