@@ -1,4 +1,5 @@
 import datetime
+import json
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from io import BytesIO
@@ -9,6 +10,7 @@ from database import get_db
 from dependencies import get_current_user, require_roles
 from models.evaluacion import Evaluacion, EvaluacionParticipacion, EvaluacionRespuesta, EstadoEvaluacion
 from models.usuario import Usuario, RolUsuario
+from models.departamento import Departamento
 
 router = APIRouter(prefix="/evaluaciones", tags=["Evaluaciones"])
 ADMIN = require_roles(RolUsuario.SUPER_ADMIN)
@@ -24,13 +26,23 @@ class Configuracion(BaseModel):
 
 def ahora(): return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
 
+def perfiles_usuario(db: Session, usuario: Usuario) -> set[str]:
+    perfiles = {usuario.rol.value}
+    try: perfiles.update(json.loads(usuario.roles_adicionales or "[]"))
+    except (TypeError, ValueError): pass
+    if usuario.departamento_id and db.query(Departamento).filter_by(id=usuario.departamento_id, responsable_id=usuario.id, activo=True).first(): perfiles.add("RESPONSABLE_DEPARTAMENTO")
+    return {str(p) for p in perfiles}
+
+def elegible(db: Session, evaluacion: Evaluacion, usuario: Usuario) -> bool:
+    return not evaluacion.perfiles or bool(perfiles_usuario(db, usuario) & set(evaluacion.perfiles))
+
 @router.get("/pendiente")
 def pendiente(db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     q = db.query(Evaluacion).filter(Evaluacion.estado == EstadoEvaluacion.ACTIVA)
     for e in q.all():
         if e.fecha_inicio and ahora() < e.fecha_inicio: continue
         if e.fecha_fin and ahora() > e.fecha_fin: continue
-        if e.perfiles and usuario.rol.value not in e.perfiles: continue
+        if not elegible(db, e, usuario): continue
         if not db.query(EvaluacionParticipacion).filter_by(evaluacion_id=e.id, usuario_id=usuario.id).first():
             return {"id": e.id, "titulo": e.titulo, "descripcion": e.descripcion, "preguntas": e.preguntas}
     return None
@@ -39,15 +51,16 @@ def pendiente(db: Session = Depends(get_db), usuario: Usuario = Depends(get_curr
 def responder(evaluacion_id: int, data: Envio, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     e = db.get(Evaluacion, evaluacion_id)
     if not e or e.estado != EstadoEvaluacion.ACTIVA: raise HTTPException(404, "La evaluación no está disponible")
-    if e.perfiles and usuario.rol.value not in e.perfiles: raise HTTPException(403, "No elegible")
+    if not elegible(db, e, usuario): raise HTTPException(403, "No elegible")
     if db.query(EvaluacionParticipacion).filter_by(evaluacion_id=e.id, usuario_id=usuario.id).first(): raise HTTPException(409, "Ya existe una participación")
     validos = {str(p.get("id")): p for p in (e.preguntas or [])}
     for r in data.respuestas:
         p = validos.get(str(r.get("pregunta_id")))
         if not p: raise HTTPException(422, "Pregunta inválida")
         valor = r.get("valor")
+        valores = valor if isinstance(valor, list) else [valor]
         opciones = p.get("opciones") or []
-        if opciones and valor not in opciones: raise HTTPException(422, "Opción inválida")
+        if opciones and (not valores or any(v not in opciones for v in valores)): raise HTTPException(422, "Opción inválida")
     try:
         marca = ahora()
         db.add(EvaluacionParticipacion(evaluacion_id=e.id, usuario_id=usuario.id, respondida_en=marca))
@@ -55,7 +68,9 @@ def responder(evaluacion_id: int, data: Envio, db: Session = Depends(get_db), us
         for r in data.respuestas:
             # La respuesta no conserva la marca precisa de envío: evita correlación
             # temporal con la tabla de participación, que sí es operacional.
-            db.add(EvaluacionRespuesta(evaluacion_id=e.id, pregunta_id=str(r["pregunta_id"]), valor=str(r.get("valor")) if r.get("valor") is not None else None, opcion=r.get("valor") if isinstance(r.get("valor"), str) else None, respondida_en=marca.replace(hour=0, minute=0, second=0, microsecond=0)))
+            valores = r.get("valor") if isinstance(r.get("valor"), list) else [r.get("valor")]
+            for valor in valores:
+                db.add(EvaluacionRespuesta(evaluacion_id=e.id, pregunta_id=str(r["pregunta_id"]), valor=str(valor) if valor is not None else None, opcion=valor if isinstance(valor, str) else None, respondida_en=marca.replace(hour=0, minute=0, second=0, microsecond=0)))
         db.commit()
     except IntegrityError:
         db.rollback(); raise HTTPException(409, "Ya existe una participación")
@@ -97,7 +112,9 @@ def resultados(evaluacion_id: int, db: Session = Depends(get_db)):
         if f.opcion in escala: promedios.setdefault(f.pregunta_id, []).append(escala[f.opcion])
     promedios = {k: {"promedio": round(sum(v)/len(v), 2), "denominador": len(v)} for k,v in promedios.items()}
     # No hay segmentación por diseño; se evita exponer cruces o grupos pequeños.
-    return {"evaluacion_id": e.id, "usuarios_elegibles": None, "participaciones": total, "respuestas_validas": len(filas), "resultados": agregados, "promedios": promedios, "no_aplica": no_aplica, "segmentacion": {"permitida": False, "minimo": 5}}
+    denominadores = {pid: total for pid in agregados}
+    porcentajes = {pid: {op: round(n / denominadores[pid] * 100, 2) if denominadores[pid] else 0 for op,n in opciones.items()} for pid,opciones in agregados.items()}
+    return {"evaluacion_id": e.id, "usuarios_elegibles": None, "participaciones": total, "respuestas_validas": len(filas), "resultados": agregados, "porcentajes": porcentajes, "promedios": promedios, "no_aplica": no_aplica, "denominadores": denominadores, "seleccion_multiple": {"porcentajes_sobre": "participantes_que_respondieron", "puede_superar_100": True}, "segmentacion": {"permitida": False, "minimo": 5}}
 
 @router.get("/admin/{evaluacion_id}/exportar", dependencies=[Depends(ADMIN)])
 def exportar(evaluacion_id: int, db: Session = Depends(get_db)):
