@@ -88,10 +88,16 @@ def resultados(evaluacion_id: int, db: Session = Depends(get_db)):
     if not e: raise HTTPException(404, "No encontrada")
     total = db.query(EvaluacionParticipacion).filter_by(evaluacion_id=e.id).count()
     filas = db.query(EvaluacionRespuesta).filter_by(evaluacion_id=e.id).all()
-    agregados = {}
+    agregados = {}; no_aplica = {}; promedios = {}
+    escala = {"Totalmente en desacuerdo": 1, "En desacuerdo": 2, "Ni de acuerdo ni en desacuerdo": 3, "De acuerdo": 4, "Totalmente de acuerdo": 5}
     for f in filas:
-        if f.opcion is not None: agregados.setdefault(f.pregunta_id, {})[f.opcion] = agregados.setdefault(f.pregunta_id, {}).get(f.opcion, 0) + 1
-    return {"evaluacion_id": e.id, "usuarios_elegibles": None, "participaciones": total, "respuestas_validas": len(filas), "resultados": agregados}
+        if f.opcion is None: continue
+        agregados.setdefault(f.pregunta_id, {})[f.opcion] = agregados.setdefault(f.pregunta_id, {}).get(f.opcion, 0) + 1
+        if f.opcion in ("No aplica / No tengo elementos para opinar", "No tengo elementos para opinar", "No podría determinarlo"): no_aplica[f.pregunta_id] = no_aplica.get(f.pregunta_id, 0) + 1
+        if f.opcion in escala: promedios.setdefault(f.pregunta_id, []).append(escala[f.opcion])
+    promedios = {k: {"promedio": round(sum(v)/len(v), 2), "denominador": len(v)} for k,v in promedios.items()}
+    # No hay segmentación por diseño; se evita exponer cruces o grupos pequeños.
+    return {"evaluacion_id": e.id, "usuarios_elegibles": None, "participaciones": total, "respuestas_validas": len(filas), "resultados": agregados, "promedios": promedios, "no_aplica": no_aplica, "segmentacion": {"permitida": False, "minimo": 5}}
 
 @router.get("/admin/{evaluacion_id}/exportar", dependencies=[Depends(ADMIN)])
 def exportar(evaluacion_id: int, db: Session = Depends(get_db)):

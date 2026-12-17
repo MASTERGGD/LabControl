@@ -37,6 +37,8 @@ Dos pestañas del mismo perfil podían leer la misma captura y enviarla en paral
 
 En Chromium con PostgreSQL 18.7 QA, las dos pestañas solicitaron sincronizar una misma captura. La cola conservó su identificador mientras el envío estaba pendiente. Se verificaron un envío, un cierre y una falta. En el caso con seguimiento se comprobó también un reporte y una notificación de tutoría. Pasaron 310 pruebas de frontend y la compilación Vite. La instalación PWA independiente y los requisitos operativos Nivel 3 se registran en la evidencia de validación. Candidata local sin publicación.
 
+Corrección de cierre: el seeder ya genera las 18 preguntas también cuando el administrador ya existía; el resultado agregado incluye promedios y denominadores por pregunta, cuenta No aplica por separado y mantiene la segmentación deshabilitada con mínimo documentado de cinco participantes. `git diff --check` pasó. No fue posible ejecutar Python ni levantar Docker en este entorno; el compose local referencia PostgreSQL 16, por lo que la prueba requerida sobre PostgreSQL 18 aislado y las capturas visuales permanecen pendientes. El candidato no está listo para publicación hasta completar esas evidencias.
+
 ---
 
 ## [Preparado] — Integridad de la preparación offline docente — 2026-12-11
