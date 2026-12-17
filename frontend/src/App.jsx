@@ -12,7 +12,7 @@ import { rutaInicialUsuario } from './config/rutaInicialUsuario';
 import AvisoInicio from './components/AvisoInicioDocente';
 import InvitacionEvaluacion from './components/InvitacionEvaluacion';
 import Evaluacion from './pages/Evaluacion';
-import Evaluaciones from './pages/admin/Evaluaciones';
+import Evaluaciones from './pages/admin/EvaluacionesIntegradas';
 
 // Páginas
 import Login from './pages/Login';
