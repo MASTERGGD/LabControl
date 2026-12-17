@@ -47,6 +47,8 @@ El panel docente podía requerir una copia cifrada antes de configurar el primer
 
 Nivel 3. Se ejecutaron las regresiones de frontend y la compilación Vite, pruebas sintéticas de almacenamiento y la preparación y reapertura offline en Chromium contra PostgreSQL aislado. Tres pruebas de docencia fallaron también en el SHA base. La conciliación extendida, la instalación PWA y las pruebas de concurrencia deben revisarse con el informe de QA antes de decidir una publicación. Sin cambios de esquema, API ni configuración productiva. Candidata local sin publicación.
 
+Validación final de pendientes: dos envíos simultáneos independientes al mismo usuario/encuesta devolvieron HTTP 200 y HTTP 409; PostgreSQL confirmó una participación, 18 respuestas y cero huérfanas. Se corrigió el acceso discreto después de posponer y el error de `useEffect` del panel administrativo; la compilación frontend afectada volvió a pasar. Se conservaron capturas reales en la carpeta externa de evidencias. `npm audit` reportó 14 vulnerabilidades (10 moderadas, 2 altas, 2 críticas) y `npm audit --omit=dev` reportó cero; las altas/críticas corresponden a `cross-spawn`, `minimatch`, `ws` y `vite`, todas dentro de herramientas de desarrollo/compilación, sin vulnerabilidades de runtime de producción según la auditoría omit-dev. No se ejecutó `npm audit fix`.
+
 ---
 
 ## [Preparado] — Clases pendientes de asignaciones anteriores — 2026-12-09
