@@ -11,6 +11,7 @@ from dependencies import get_current_user, require_roles
 from models.evaluacion import Evaluacion, EvaluacionParticipacion, EvaluacionRespuesta, EstadoEvaluacion
 from models.usuario import Usuario, RolUsuario
 from models.departamento import Departamento
+from services.user_permissions import permisos_efectivos
 
 router = APIRouter(prefix="/evaluaciones", tags=["Evaluaciones"])
 ADMIN = require_roles(RolUsuario.SUPER_ADMIN)
@@ -30,6 +31,11 @@ def perfiles_usuario(db: Session, usuario: Usuario) -> set[str]:
     perfiles = {usuario.rol.value}
     try: perfiles.update(json.loads(usuario.roles_adicionales or "[]"))
     except (TypeError, ValueError): pass
+    permisos = set(permisos_efectivos(db, usuario) or [])
+    if any(p.startswith("inventario:") for p in permisos): perfiles.add("RESPONSABLE_INVENTARIOS")
+    if any(p.startswith("cobranza:") for p in permisos): perfiles.add("PERSONAL_FINANZAS")
+    if "tutoria:manage" in permisos: perfiles.add("RESPONSABLE_TUTORIAS")
+    if "materias:manage" in permisos: perfiles.add("PRESIDENTE_ACADEMIA")
     if usuario.departamento_id and db.query(Departamento).filter_by(id=usuario.departamento_id, responsable_id=usuario.id, activo=True).first(): perfiles.add("RESPONSABLE_DEPARTAMENTO")
     return {str(p) for p in perfiles}
 

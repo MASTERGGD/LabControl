@@ -51,6 +51,8 @@ Validación final de pendientes: dos envíos simultáneos independientes al mism
 
 Actualización solicitada de funciones múltiples: la encuesta se amplía a 19 preguntas, sustituyendo función principal por selección múltiple de funciones y agregando módulos utilizados; las respuestas múltiples se almacenan como filas separadas sin identidad y los porcentajes usan el total de participantes que respondieron la pregunta, con suma potencial superior a 100%. La elegibilidad combina rol, roles adicionales y responsabilidad departamental con lógica OR, mientras la restricción única por usuario/encuesta deduplica la participación. La migración `f1a2b3c4d5e7` transforma únicamente la encuesta institucional en Borrador sin participaciones; las versiones respondidas permanecen intactas. La sintaxis backend pasó dentro de la imagen QA y la compilación frontend pasó. Queda pendiente completar la exposición visual de fechas/perfiles en el panel administrativo y validar una encuesta fresca de 19 preguntas en PostgreSQL aislado.
 
+La elegibilidad también reconoce funciones derivadas de permisos existentes (`inventario:*`, `cobranza:*`, tutoría y materias) sin cambiar esos permisos ni inferir uso efectivo del módulo; el uso continúa siendo una respuesta declarada por el usuario.
+
 ---
 
 ## [Preparado] — Clases pendientes de asignaciones anteriores — 2026-12-09
