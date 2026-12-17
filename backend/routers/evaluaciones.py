@@ -1,0 +1,110 @@
+import datetime
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from io import BytesIO
+from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from database import get_db
+from dependencies import get_current_user, require_roles
+from models.evaluacion import Evaluacion, EvaluacionParticipacion, EvaluacionRespuesta, EstadoEvaluacion
+from models.usuario import Usuario, RolUsuario
+
+router = APIRouter(prefix="/evaluaciones", tags=["Evaluaciones"])
+ADMIN = require_roles(RolUsuario.SUPER_ADMIN)
+
+class Envio(BaseModel):
+    respuestas: list[dict] = Field(default_factory=list)
+
+class Configuracion(BaseModel):
+    estado: str | None = None
+    fecha_inicio: datetime.datetime | None = None
+    fecha_fin: datetime.datetime | None = None
+    perfiles: list[str] | None = None
+
+def ahora(): return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+
+@router.get("/pendiente")
+def pendiente(db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    q = db.query(Evaluacion).filter(Evaluacion.estado == EstadoEvaluacion.ACTIVA)
+    for e in q.all():
+        if e.fecha_inicio and ahora() < e.fecha_inicio: continue
+        if e.fecha_fin and ahora() > e.fecha_fin: continue
+        if e.perfiles and usuario.rol.value not in e.perfiles: continue
+        if not db.query(EvaluacionParticipacion).filter_by(evaluacion_id=e.id, usuario_id=usuario.id).first():
+            return {"id": e.id, "titulo": e.titulo, "descripcion": e.descripcion, "preguntas": e.preguntas}
+    return None
+
+@router.post("/{evaluacion_id}/responder")
+def responder(evaluacion_id: int, data: Envio, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
+    e = db.get(Evaluacion, evaluacion_id)
+    if not e or e.estado != EstadoEvaluacion.ACTIVA: raise HTTPException(404, "La evaluación no está disponible")
+    if e.perfiles and usuario.rol.value not in e.perfiles: raise HTTPException(403, "No elegible")
+    if db.query(EvaluacionParticipacion).filter_by(evaluacion_id=e.id, usuario_id=usuario.id).first(): raise HTTPException(409, "Ya existe una participación")
+    validos = {str(p.get("id")): p for p in (e.preguntas or [])}
+    for r in data.respuestas:
+        p = validos.get(str(r.get("pregunta_id")))
+        if not p: raise HTTPException(422, "Pregunta inválida")
+        valor = r.get("valor")
+        opciones = p.get("opciones") or []
+        if opciones and valor not in opciones: raise HTTPException(422, "Opción inválida")
+    try:
+        marca = ahora()
+        db.add(EvaluacionParticipacion(evaluacion_id=e.id, usuario_id=usuario.id, respondida_en=marca))
+        db.flush()
+        for r in data.respuestas:
+            # La respuesta no conserva la marca precisa de envío: evita correlación
+            # temporal con la tabla de participación, que sí es operacional.
+            db.add(EvaluacionRespuesta(evaluacion_id=e.id, pregunta_id=str(r["pregunta_id"]), valor=str(r.get("valor")) if r.get("valor") is not None else None, opcion=r.get("valor") if isinstance(r.get("valor"), str) else None, respondida_en=marca.replace(hour=0, minute=0, second=0, microsecond=0)))
+        db.commit()
+    except IntegrityError:
+        db.rollback(); raise HTTPException(409, "Ya existe una participación")
+    return {"ok": True}
+
+@router.get("/admin", dependencies=[Depends(ADMIN)])
+def listar(db: Session = Depends(get_db)):
+    return [{"id": e.id, "clave": e.clave, "titulo": e.titulo, "estado": e.estado.value, "fecha_inicio": e.fecha_inicio, "fecha_fin": e.fecha_fin, "perfiles": e.perfiles or [], "preguntas": e.preguntas or []} for e in db.query(Evaluacion).order_by(Evaluacion.id.desc()).all()]
+
+@router.patch("/admin/{evaluacion_id}", dependencies=[Depends(ADMIN)])
+def configurar(evaluacion_id: int, data: Configuracion, db: Session = Depends(get_db)):
+    e = db.get(Evaluacion, evaluacion_id)
+    if not e: raise HTTPException(404, "No encontrada")
+    if db.query(EvaluacionRespuesta).filter_by(evaluacion_id=e.id).first() and data.estado is None:
+        raise HTTPException(409, "No se puede modificar una evaluación con respuestas")
+    if data.estado is not None:
+        try: nuevo = EstadoEvaluacion(data.estado)
+        except ValueError: raise HTTPException(422, "Estado inválido")
+        if nuevo == EstadoEvaluacion.ACTIVA and e.estado not in (EstadoEvaluacion.BORRADOR, EstadoEvaluacion.PROGRAMADA): raise HTTPException(409, "Transición inválida")
+        if nuevo == EstadoEvaluacion.FINALIZADA and e.estado not in (EstadoEvaluacion.ACTIVA, EstadoEvaluacion.PROGRAMADA): raise HTTPException(409, "Transición inválida")
+        e.estado = nuevo
+    if data.fecha_inicio is not None: e.fecha_inicio = data.fecha_inicio
+    if data.fecha_fin is not None: e.fecha_fin = data.fecha_fin
+    if data.perfiles is not None: e.perfiles = data.perfiles
+    db.commit(); return {"id": e.id, "estado": e.estado.value}
+
+@router.get("/admin/{evaluacion_id}/resultados", dependencies=[Depends(ADMIN)])
+def resultados(evaluacion_id: int, db: Session = Depends(get_db)):
+    e = db.get(Evaluacion, evaluacion_id)
+    if not e: raise HTTPException(404, "No encontrada")
+    total = db.query(EvaluacionParticipacion).filter_by(evaluacion_id=e.id).count()
+    filas = db.query(EvaluacionRespuesta).filter_by(evaluacion_id=e.id).all()
+    agregados = {}
+    for f in filas:
+        if f.opcion is not None: agregados.setdefault(f.pregunta_id, {})[f.opcion] = agregados.setdefault(f.pregunta_id, {}).get(f.opcion, 0) + 1
+    return {"evaluacion_id": e.id, "usuarios_elegibles": None, "participaciones": total, "respuestas_validas": len(filas), "resultados": agregados}
+
+@router.get("/admin/{evaluacion_id}/exportar", dependencies=[Depends(ADMIN)])
+def exportar(evaluacion_id: int, db: Session = Depends(get_db)):
+    e = db.get(Evaluacion, evaluacion_id)
+    if not e: raise HTTPException(404, "No encontrada")
+    from openpyxl import Workbook
+    wb = Workbook(); ws = wb.active; ws.title = "Resumen"
+    total = db.query(EvaluacionParticipacion).filter_by(evaluacion_id=e.id).count()
+    ws.append(["Evaluación", e.titulo]); ws.append(["Participaciones", total]); ws.append([])
+    ws.append(["Pregunta", "Opción", "Cantidad"])
+    filas = db.query(EvaluacionRespuesta).filter_by(evaluacion_id=e.id).all(); conteo = {}
+    for f in filas: conteo[(f.pregunta_id, f.opcion or f.valor or "(sin respuesta)")] = conteo.get((f.pregunta_id, f.opcion or f.valor or "(sin respuesta)"), 0) + 1
+    textos = {str(p.get("id")): p.get("texto") for p in (e.preguntas or [])}
+    for (pid, opcion), n in conteo.items(): ws.append([textos.get(pid, pid), opcion, n])
+    out = BytesIO(); wb.save(out); out.seek(0)
+    return StreamingResponse(out, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="evaluacion-{e.id}.xlsx"'})

@@ -316,6 +316,7 @@ const NAV_ITEMS = [
     label: 'Cobranza', path: '/admin/cobranza', roles: ['SUPER_ADMIN'], permiso: ['cobranza:operar', 'cobranza:supervisar', 'cobranza:consultar_departamento', 'cobranza:autorizar_cancelacion'],
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" className="h-5 w-5"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18m-14 5h4" /></svg>,
   },
+  { label: 'Evaluaciones y encuestas', path: '/admin/evaluaciones', roles: ['SUPER_ADMIN'], inGroup: true, icon: <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path strokeWidth="2" d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg> },
   {
     label: 'Departamentos', path: '/admin/departamentos', roles: [],
     icon: <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V7a2 2 0 00-2-2h-3V3H10v2H7a2 2 0 00-2 2v14m14 0h2M5 21H3m4-8h2m-2 4h2m6-4h2m-2 4h2M9 9h6"/></svg>,

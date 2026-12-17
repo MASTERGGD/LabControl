@@ -50,6 +50,7 @@ from routers import docencia as docencia_router
 from routers import expediente_academico as expediente_academico_router
 from routers import reportes_academicos as reportes_academicos_router
 from routers import practicas_laboratorio as practicas_laboratorio_router
+from routers import evaluaciones as evaluaciones_router
 
 from ws.mapa import websocket_mapa
 
@@ -229,6 +230,7 @@ app.include_router(calendario_academico_router.router)
 app.include_router(cierre_academico_router.router)
 app.include_router(reportes_academicos_router.router)
 app.include_router(practicas_laboratorio_router.router)
+app.include_router(evaluaciones_router.router)
 
 app.add_api_websocket_route("/ws/mapa/{lab_id}", websocket_mapa)
 

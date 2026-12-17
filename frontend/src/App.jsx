@@ -10,6 +10,9 @@ import { PWAInstallProvider } from './hooks/usePWAInstall';
 import { ROUTE_PERMISSIONS } from './config/permissions';
 import { rutaInicialUsuario } from './config/rutaInicialUsuario';
 import AvisoInicio from './components/AvisoInicioDocente';
+import InvitacionEvaluacion from './components/InvitacionEvaluacion';
+import Evaluacion from './pages/Evaluacion';
+import Evaluaciones from './pages/admin/Evaluaciones';
 
 // Páginas
 import Login from './pages/Login';
@@ -167,6 +170,8 @@ function AppRoutes() {
       <Route path="/autoasignacion/:token" element={<AutoAsignacion />} />
       <Route path="/validar/consulta/:token" element={<ValidarConsulta />} />
       <Route path="/validar/activo/:token" element={<ValidarActivo />} />
+      <Route path="/evaluaciones/:id" element={<RutaProtegida><Evaluacion /></RutaProtegida>} />
+      <Route path="/admin/evaluaciones" element={<RutaProtegida rolesPermitidos={['SUPER_ADMIN']}><Evaluaciones /></RutaProtegida>} />
 
       {/* Cambio de contraseña obligatorio (requiere sesión, sin rol) */}
       <Route path="/cambiar-password" element={<CambiarPasswordObligatorio />} />
@@ -543,8 +548,9 @@ function AppRoutes() {
 
 function AvisosAplicacion() {
   const { pathname } = useLocation();
+  const { usuario } = useAuth();
   if (pathname.startsWith('/verificar-recibo/')) return null;
-  return <><PWAInstallBanner /><AppUpdateNotice /></>;
+  return <><PWAInstallBanner /><AppUpdateNotice />{usuario && !pathname.startsWith('/evaluaciones/') && !pathname.startsWith('/admin/evaluaciones') && <div className="pointer-events-none fixed bottom-5 right-4 z-[100] w-[min(430px,calc(100vw-2rem))] [&>*]:pointer-events-auto"><InvitacionEvaluacion usuarioId={usuario.id} /></div>}</>;
 }
 
 export default function App() {

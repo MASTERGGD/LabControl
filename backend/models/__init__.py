@@ -47,3 +47,4 @@ from .practica_laboratorio import (
     PlantillaPractica, MaterialPlantillaPractica, MaterialPractica,
     AsistenciaPractica, IncidentePractica, ResiduoPractica,
 )
+from .evaluacion import Evaluacion, EvaluacionParticipacion, EvaluacionRespuesta, EstadoEvaluacion
