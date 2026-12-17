@@ -550,7 +550,7 @@ function AvisosAplicacion() {
   const { pathname } = useLocation();
   const { usuario } = useAuth();
   if (pathname.startsWith('/verificar-recibo/')) return null;
-  return <><PWAInstallBanner /><AppUpdateNotice />{usuario && !pathname.startsWith('/evaluaciones/') && !pathname.startsWith('/admin/evaluaciones') && <div className="pointer-events-none fixed bottom-5 right-4 z-[100] w-[min(430px,calc(100vw-2rem))] [&>*]:pointer-events-auto"><InvitacionEvaluacion usuarioId={usuario.id} /></div>}</>;
+  return <><PWAInstallBanner /><AppUpdateNotice />{usuario && !pathname.startsWith('/evaluaciones/') && !pathname.startsWith('/admin/evaluaciones') && <div className="pointer-events-none fixed bottom-24 right-4 z-[100] w-[min(430px,calc(100vw-2rem))] [&>*]:pointer-events-auto"><InvitacionEvaluacion usuarioId={usuario.id} /></div>}</>;
 }
 
 export default function App() {
